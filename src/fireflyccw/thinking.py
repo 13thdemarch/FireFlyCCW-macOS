@@ -185,7 +185,8 @@ _LABELS = {
     "stop_background_command": "停止后台命令", "list_background_commands": "查看后台任务",
     "save_code_memory": "保存工程记忆", "query_code_memory": "查询工程记忆",
     "list_code_memory": "查看工程记忆",
-    "edit_file": "编辑文件", "glob": "查找文件", "grep": "搜索文件", "task": "执行子任务",
+    "edit_file": "编辑文件", "glob": "查找文件", "grep": "搜索文件", "delete": "删除文件",
+    "task": "执行子任务",
 }
 
 
@@ -270,10 +271,14 @@ def tool_step(call):
         for key, label in (("edits", "处编辑"), ("blocks", "个段落")):
             if isinstance(args.get(key), list):
                 detail = f"{detail} · {len(args[key])} {label}".strip(" ·")
+    elif name == "delete":
+        detail = safe_detail(args.get("path") or args.get("file_path"))
     elif name == "write_todos" and isinstance(args.get("todos"), list):
-        detail = f"{len(args['todos'])} 项任务"
+        detail = f"共 {len(args['todos'])} 项任务"
     elif name == "task":
-        detail = safe_detail(args.get("subagent_type"))
+        subagent = safe_detail(args.get("subagent_type"))
+        description = safe_detail(args.get("description"))
+        detail = " · ".join(part for part in (subagent, description) if part)
     return {
         "id": clipped(call.get("id"), 160), "tool": safe_detail(name),
         "label": _LABELS.get(name, "执行工具"), "detail": detail,
@@ -333,6 +338,10 @@ class ThinkingStream:
         self.parser = ThinkParser()
         self.has_tools = False
         self.completed_turns = set()
+        self.todos: list[dict] = []
+        self.rubric: dict | None = None
+        self._namespace_labels: dict[str, str] = {}
+        self._task_labels: dict[str, str] = {}
 
     def _turn(self, key):
         if key == self.turn_id:
@@ -351,12 +360,87 @@ class ThinkingStream:
         if not self.has_tools:
             self.content += content
 
-    def consume(self, kind, data):
+    def _namespace_key(self, namespace):
+        return "/".join(str(part) for part in namespace)
+
+    def _step_key(self, call_key, namespace):
+        return call_key if not namespace else f"{self._namespace_key(namespace)}::{call_key}"
+
+    def _subgraph_label(self, namespace):
+        key = self._namespace_key(namespace)
+        if key in self._namespace_labels:
+            return self._namespace_labels[key]
+        for task_id, label in self._task_labels.items():
+            if task_id in key:
+                self._namespace_labels[key] = label
+                return label
+        for step in reversed(list(self.steps.values())):
+            if step.get("tool") == "task" and step.get("status") == "running" and not step.get("subgraph"):
+                label = self._task_labels.get(step.get("id", ""))
+                if label:
+                    self._namespace_labels[key] = label
+                    return label
+        return "子代理"
+
+    def _extract_state(self, update):
+        if not isinstance(update, dict):
+            return
+        todos = update.get("todos")
+        if isinstance(todos, list) and all(
+            isinstance(item, dict)
+            and isinstance(item.get("content"), str)
+            and item.get("status") in {"pending", "in_progress", "completed"}
+            for item in todos
+        ):
+            self.todos = [
+                {"content": item["content"], "status": item["status"]}
+                for item in todos
+            ]
+        status = update.get("_rubric_status")
+        iterations = update.get("_rubric_iterations")
+        if status is not None or iterations is not None:
+            self.rubric = {
+                **(self.rubric or {}),
+                **({"status": status} if isinstance(status, str) else {}),
+                **({"iterations": iterations} if isinstance(iterations, int) else {}),
+            }
+
+    def _record_tool_calls(self, message, *, namespace=(), call_prefix=None):
+        immediate = False
+        for index, call in enumerate(message.tool_calls):
+            if not isinstance(call, dict):
+                continue
+            call_key = call.get("id") or f"{call_prefix or message.id or 'model'}-tool-{index}"
+            step_key = self._step_key(call_key, namespace)
+            if step_key in self.steps or len(self.steps) >= MAX_STEPS:
+                continue
+            call = {**call, "id": step_key}
+            step = tool_step(call)
+            step["subgraph"] = bool(namespace)
+            step["agent_label"] = self._subgraph_label(namespace) if namespace else ""
+            self.steps[step_key] = step
+            if call.get("name") == "task" and not namespace:
+                args = call.get("args") if isinstance(call.get("args"), dict) else {}
+                self._task_labels[str(call_key)] = (
+                    safe_detail(args.get("subagent_type")) or "子代理"
+                )
+            if call.get("name") == "write_todos":
+                args = call.get("args") if isinstance(call.get("args"), dict) else {}
+                if isinstance(args.get("todos"), list):
+                    self._extract_state({"todos": args["todos"]})
+            immediate = True
+        return immediate
+
+    def consume(self, kind, data, *, namespace=()):
         """Return True for tool boundaries that must bypass token throttling."""
         immediate = False
+        is_subgraph = bool(namespace)
         if kind == "messages":
             message, metadata = data
+            metadata = metadata if isinstance(metadata, dict) else {}
             if not isinstance(message, AIMessageChunk) or metadata.get("langgraph_node") != "model":
+                return False
+            if is_subgraph:
                 return False
             key = message.id or f"model-{metadata.get('langgraph_step')}"
             if key in self.completed_turns:
@@ -371,14 +455,21 @@ class ThinkingStream:
             if not self.has_tools:
                 self.content += plain
         elif kind == "updates":
+            if not is_subgraph:
+                self._extract_state(data)
             for node, update in data.items():
                 if not isinstance(update, dict):
                     continue
+                if not is_subgraph:
+                    self._extract_state(update)
                 messages = update.get("messages") or []
                 if isinstance(messages, (AIMessage, ToolMessage)):
                     messages = [messages]
                 for message in messages:
                     if node == "model" and isinstance(message, AIMessage):
+                        if is_subgraph:
+                            immediate |= self._record_tool_calls(message, namespace=namespace)
+                            continue
                         active_key = self.turn_id
                         reconcile = active_key is not None and active_key not in self.completed_turns
                         key = active_key if reconcile else (message.id or active_key or "model")
@@ -397,16 +488,14 @@ class ThinkingStream:
                             self.completed_turns.add(active_key)
                             if message.id:
                                 self.completed_turns.add(message.id)
-                        for index, call in enumerate(message.tool_calls):
-                            if not isinstance(call, dict):
-                                continue
-                            call_key = call.get("id") or f"{key}-tool-{index}"
-                            if call_key not in self.steps and len(self.steps) < MAX_STEPS:
-                                call = {**call, "id": call_key}
-                                self.steps[call_key] = tool_step(call)
-                                immediate = True
-                    elif isinstance(message, ToolMessage) and message.tool_call_id in self.steps:
-                        step = self.steps[message.tool_call_id]
+                        immediate |= self._record_tool_calls(message, call_prefix=key)
+                    elif isinstance(message, ToolMessage):
+                        step_key = self._step_key(message.tool_call_id, namespace)
+                        if step_key not in self.steps and not namespace:
+                            step_key = message.tool_call_id
+                        if step_key not in self.steps:
+                            continue
+                        step = self.steps[step_key]
                         step["status"], step["result"] = tool_result(message)
                         immediate = True
         return immediate
@@ -423,4 +512,6 @@ class ThinkingStream:
             "steps": [dict(step) for step in self.steps.values()],
             "content": self.content,
             "duration_ms": round((time.monotonic() - self.started) * 1000),
+            "todos": list(self.todos),
+            **({"rubric": dict(self.rubric)} if self.rubric is not None else {}),
         }

@@ -523,7 +523,7 @@ class MemoryUIContractTests(unittest.TestCase):
             self.assertEqual(attrs["aria-live"], "polite")
         sections = [attrs["data-settings-section"] for _, attrs, _ in self.page.elements
                     if "data-settings-section" in attrs]
-        self.assertEqual(sections, ["general", "models", "search", "usage", "chat", "writing", "avatar", "storage"])
+        self.assertEqual(sections, ["general", "models", "search", "usage", "chat", "writing", "code", "avatar", "storage"])
         for section in sections:
             target = "provider-home" if section == "models" else f"{section}-settings"
             self.assertIn(target, self.ids.keys())
@@ -557,7 +557,7 @@ class MemoryUIContractTests(unittest.TestCase):
             self.assertNotIn("topbar", [attrs.get("class") for _, attrs in parents])
             self.assertEqual(self.ids[key][1]["aria-expanded"], "false")
         self.assertNotIn("archived-toggle", self.ids)
-        for mode in ("chat", "writing"):
+        for mode in ("chat", "writing", "code"):
             tag, attrs, parents = self.ids[f"{mode}-archived-drawer"]
             self.assertEqual(tag, "details")
             self.assertNotIn("open", attrs)

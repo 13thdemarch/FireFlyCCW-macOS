@@ -6,6 +6,7 @@ import gc
 import html
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -38,7 +39,7 @@ from PySide6.QtGui import (
     QPixmap,
     QRadialGradient,
 )
-from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
     QApplication,
@@ -1063,6 +1064,7 @@ class FireflySpeechBubble(QWidget):
                 (content_width - 5) // 2
                 if len(texts) == 2 else content_width
             )
+            column_span = 2 if len(texts) == 1 else 1
             for column, text in enumerate(texts):
                 button = QPushButton(text, self.quick_replies)
                 button.setObjectName("bubbleQuickReply")
@@ -1075,7 +1077,7 @@ class FireflySpeechBubble(QWidget):
                 button.setText(metrics.elidedText(text, Qt.TextElideMode.ElideRight, cell_width - 14))
                 button.setToolTip(text)
                 button.clicked.connect(lambda _checked=False, value=text: self._submit_reply(value))
-                self.quick_reply_layout.addWidget(button, row, column)
+                self.quick_reply_layout.addWidget(button, row, column, 1, column_span)
 
     def _begin_editing(self, *, activate: bool = True):
         if not self._editing:
@@ -1184,15 +1186,18 @@ class FireflySpeechBubble(QWidget):
             card_width = max(216, self.card.width())
         margins = self._card_layout.contentsMargins()
         body_width = max(120, card_width - margins.left() - margins.right())
+        # Reset prior height bounds before measuring; QLabel.heightForWidth() clamps to minimumHeight().
+        self.body.setMinimumHeight(0)
+        self.body.setMaximumHeight(16777215)
+        self.body.ensurePolished()
         self.body.setFixedWidth(body_width)
         self.body.updateGeometry()
         body_height = self.body.heightForWidth(body_width)
         if body_height > 0:
             self.body.setMinimumHeight(body_height)
             self.body.setMaximumHeight(body_height)
-        else:
-            self.body.setMinimumHeight(0)
-            self.body.setMaximumHeight(16777215)
+        self.setMinimumHeight(0)
+        self.setMaximumHeight(16777215)
         self._card_layout.invalidate()
         self._card_layout.activate()
         outer_layout = self.layout()
@@ -1308,6 +1313,11 @@ class FireflySpeechBubble(QWidget):
         self._hovered = False
         self._set_engaged(False)
         self._restore_non_activating()
+        if not self._waiting:
+            companion = getattr(self.owner, "screen_companion", None)
+            session = getattr(companion, "session", None)
+            if session is not None and getattr(session, "jpeg_bytes", b""):
+                session.jpeg_bytes = b""
         super().hideEvent(event)
 
 
@@ -1398,6 +1408,7 @@ class Live2DWindow(QWidget):
                 on_metrics=self._record_companion_metrics,
                 data_root=self.data_root,
             )
+            self.screen_companion.memoryUpdated.connect(self._on_companion_memory_updated)
             self.screen_companion.interactionReady.connect(self._on_companion_interaction)
             self.screen_companion.loadingRequested.connect(self._on_companion_loading)
             self.screen_companion.notice.connect(self._on_companion_notice)
@@ -1405,6 +1416,16 @@ class Live2DWindow(QWidget):
             self.screen_companion.bubbleReplyStarted.connect(self._on_bubble_reply_started)
             self.screen_companion.bubbleReplyStatus.connect(self._on_bubble_reply_status)
             self.screen_companion.bubbleReplyFailed.connect(self._on_bubble_reply_failed)
+
+    def _on_companion_memory_updated(self, _kind: str):
+        conv = self.conversation_window
+        bridge = getattr(conv, "bridge", None) if conv is not None else None
+        signal = getattr(bridge, "memoryUpdated", None)
+        if signal is not None:
+            try:
+                signal.emit("chat")
+            except RuntimeError:
+                pass
 
     def loaded(self, success: bool):
         if success:
@@ -1691,6 +1712,7 @@ class Live2DWindow(QWidget):
             style=str(prefs.get("screen_companion_style", "canon")),
             skip_fullscreen=bool(prefs.get("screen_companion_skip_fullscreen", True)),
             ignore_keywords=str(prefs.get("screen_companion_ignore", "")),
+            memory_mode=str(prefs.get("screen_companion_memory_mode", "replies_and_habits")),
         )
 
     def is_screen_companion_active(self) -> bool:
@@ -1939,13 +1961,47 @@ class Live2DWindow(QWidget):
         event.accept()
 
 
+_WEBENGINE_MEMORY_FLAGS = (
+    "--js-flags=--max-old-space-size=192",
+    "--disable-extensions",
+    "--disable-background-networking",
+    "--disable-component-update",
+)
+
+
+def _configure_webengine_memory() -> str:
+    """Apply conservative Chromium memory flags before QApplication initializes WebEngine."""
+    existing = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "").strip()
+    tokens = existing.split() if existing else []
+    for flag in _WEBENGINE_MEMORY_FLAGS:
+        prefix = flag.split("=", 1)[0]
+        if not any(token == flag or token.startswith(prefix + "=") for token in tokens):
+            tokens.append(flag)
+    merged = " ".join(tokens)
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = merged
+    return merged
+
+
+def _configure_webengine_profile() -> None:
+    """Keep default WebEngine cache small and disable unused browser dictionaries."""
+    profile = QWebEngineProfile.defaultProfile()
+    profile.setHttpCacheType(QWebEngineProfile.HttpCacheType.MemoryHttpCache)
+    profile.setHttpCacheMaximumSize(8 * 1024 * 1024)
+    profile.setPersistentCookiesPolicy(
+        QWebEngineProfile.PersistentCookiesPolicy.NoPersistentCookies
+    )
+    profile.setSpellCheckEnabled(False)
+
+
 def run_desktop(*, check: bool = False, screenshot: Path | None = None) -> int:
     DATA_ROOT.mkdir(parents=True, exist_ok=True)
     lock = QLockFile(str(DATA_ROOT / ("live2d-check.lock" if check else "desktop.lock")))
     if not lock.tryLock(0):
         raise ValueError("FireFlyCCW Live2D 已在运行。")
+    _configure_webengine_memory()
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication([])
+    _configure_webengine_profile()
     app.setApplicationName("FireFlyCCW")
     icon_path = Path(__file__).resolve().parent / "conversation" / "web" / "assets" / "firefly_avatar.ico"
     if icon_path.is_file():

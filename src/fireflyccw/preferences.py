@@ -32,12 +32,25 @@ MIN_SCREEN_INTERVAL = 20
 MAX_SCREEN_INTERVAL = 1800
 SCREEN_COMPANION_MODES = {"smart", "interval", "manual"}
 SCREEN_COMPANION_STYLES = {"canon", "lively", "quiet", "warm"}
+SCREEN_COMPANION_MEMORY_MODES = {"off", "replies_only", "replies_and_habits"}
+DEFAULT_SCREEN_MEMORY_MODE = "replies_and_habits"
 DEFAULT_SCREEN_STYLE = "canon"
 DEFAULT_BUBBLE_DURATION = 11
 MIN_BUBBLE_DURATION = 4
 MAX_BUBBLE_DURATION = 60
 DEFAULT_RANDOM_INTERVAL_MIN = 120
 DEFAULT_RANDOM_INTERVAL_MAX = 600
+CODE_DEFAULT_MODES = {"implement", "plan", "debug", "review"}
+CODE_SETTING_DEFAULTS = {
+    "code_default_mode": "implement",
+    "code_permission_mode": "request_review",
+    "code_default_web_search": False,
+    "code_protect_sensitive_files": True,
+    "code_subagents_enabled": True,
+    "code_rubric_enabled": False,
+    "code_load_agents_md": False,
+    "code_discover_workspace_skills": True,
+}
 COLOR_PRESETS = {
     "firefly": {"dark": {"accent": "#5ce5c2", "code": "#f0b27a"}, "light": {"accent": "#148468", "code": "#b84a27"}},
     "ocean": {"dark": {"accent": "#72c7ff", "code": "#8bd5ff"}, "light": {"accent": "#1769aa", "code": "#1667a8"}},
@@ -127,6 +140,14 @@ def _parse_persisted_int(value, minimum, maximum):
     return number if minimum <= number <= maximum else None
 
 
+def _parse_code_bool(value):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lower() in {"true", "false"}:
+        return value.strip().lower() == "true"
+    return None
+
+
 class PreferencesBridge(QObject):
     changed = Signal(str)
     themeChanged = Signal(str)
@@ -143,10 +164,20 @@ class PreferencesBridge(QObject):
         start_mode = self.settings.value("start_mode", "chat")
         if not isinstance(start_mode, str) or start_mode not in {"chat", "writing", "code"}:
             start_mode = "chat"
-        code_permission_mode = self.settings.value("code_permission_mode", "request_review")
-        if (not isinstance(code_permission_mode, str)
-                or code_permission_mode not in {"request_review", "turbo"}):
-            code_permission_mode = "request_review"
+        code_default_mode = self.settings.value("code_default_mode", CODE_SETTING_DEFAULTS["code_default_mode"])
+        if code_default_mode not in CODE_DEFAULT_MODES:
+            code_default_mode = CODE_SETTING_DEFAULTS["code_default_mode"]
+        code_permission_mode = self.settings.value("code_permission_mode", CODE_SETTING_DEFAULTS["code_permission_mode"])
+        if code_permission_mode not in {"request_review", "turbo"}:
+            code_permission_mode = CODE_SETTING_DEFAULTS["code_permission_mode"]
+        code_settings = {
+            name: _parse_code_bool(self.settings.value(name, default))
+            for name, default in CODE_SETTING_DEFAULTS.items()
+            if isinstance(default, bool)
+        }
+        for name, default in CODE_SETTING_DEFAULTS.items():
+            if isinstance(default, bool) and code_settings[name] is None:
+                code_settings[name] = default
         theme = self.settings.value("theme", "dark")
         if theme not in {"dark", "light"}:
             theme = "dark"
@@ -165,6 +196,11 @@ class PreferencesBridge(QObject):
         screen_mode = self.settings.value("screen_companion_mode", "smart")
         if screen_mode not in SCREEN_COMPANION_MODES:
             screen_mode = "smart"
+        screen_memory_mode = self.settings.value(
+            "screen_companion_memory_mode", DEFAULT_SCREEN_MEMORY_MODE,
+        )
+        if not isinstance(screen_memory_mode, str) or screen_memory_mode not in SCREEN_COMPANION_MEMORY_MODES:
+            screen_memory_mode = DEFAULT_SCREEN_MEMORY_MODE
         screen_interval = _parse_screen_interval(self.settings.value("screen_companion_interval", DEFAULT_SCREEN_INTERVAL))
         if screen_interval is None:
             screen_interval = DEFAULT_SCREEN_INTERVAL
@@ -194,7 +230,9 @@ class PreferencesBridge(QObject):
         screen_ignore = str(self.settings.value("screen_companion_ignore", "") or "").strip()[:500]
         return {
             "start_mode": start_mode,
+            "code_default_mode": code_default_mode,
             "code_permission_mode": code_permission_mode,
+            **code_settings,
             "send_key": self.settings.value("send_key", "enter"),
             "theme": theme,
             "font_size": font_size,
@@ -203,6 +241,7 @@ class PreferencesBridge(QObject):
             "avatar_on_top": self.desktop.always_on_top if self.desktop else True,
             "screen_companion_enabled": screen_enabled,
             "screen_companion_mode": screen_mode,
+            "screen_companion_memory_mode": screen_memory_mode,
             "screen_companion_interval": screen_interval,
             "screen_companion_style": screen_style,
             "screen_companion_bubble_duration": bubble_duration,
@@ -241,10 +280,25 @@ class PreferencesBridge(QObject):
             stored = _parse_color_preset(value)
             if stored is None:
                 return self.result(False, "配色预设无效。")
+        elif name == "code_default_mode":
+            if not isinstance(value, str) or value not in CODE_DEFAULT_MODES:
+                return self.result(False, "编程默认模式无效。")
+            stored = value
+        elif name == "code_permission_mode":
+            if not isinstance(value, str) or value not in {"request_review", "turbo"}:
+                return self.result(False, "设置值无效。")
+            stored = value
+        elif name in {
+            "code_default_web_search", "code_protect_sensitive_files",
+            "code_subagents_enabled", "code_rubric_enabled",
+            "code_load_agents_md", "code_discover_workspace_skills",
+        }:
+            stored = _parse_code_bool(value)
+            if stored is None:
+                return self.result(False, "设置值无效。")
         else:
             allowed = {
                 "start_mode": {"chat", "writing", "code"},
-                "code_permission_mode": {"request_review", "turbo"},
                 "send_key": {"enter", "ctrl_enter"},
                 "theme": {"dark", "light"},
             }
@@ -282,6 +336,50 @@ class PreferencesBridge(QObject):
     @Slot(str, str, result=str)
     def save(self, name, value):
         return self.setValue(name, value)
+
+    @Slot(str, result=str)
+    def setCodeSettings(self, payload_json: str):
+        try:
+            payload = json.loads(payload_json)
+        except (TypeError, ValueError):
+            return self.result(False, "编程模式设置无效。")
+        if not isinstance(payload, dict):
+            return self.result(False, "编程模式设置无效。")
+        current = self.current()
+        updates = {}
+        for name, default in CODE_SETTING_DEFAULTS.items():
+            if name not in payload:
+                updates[name] = current[name]
+                continue
+            value = payload[name]
+            if name == "code_default_mode":
+                if not isinstance(value, str) or value not in CODE_DEFAULT_MODES:
+                    return self.result(False, "编程默认模式无效。")
+                updates[name] = value
+            elif name == "code_permission_mode":
+                if not isinstance(value, str) or value not in {"request_review", "turbo"}:
+                    return self.result(False, "设置值无效。")
+                updates[name] = value
+            else:
+                parsed = _parse_code_bool(value)
+                if parsed is None:
+                    return self.result(False, "设置值无效。")
+                updates[name] = parsed
+        old = {key: self.settings.value(key) for key in updates}
+        for key, value in updates.items():
+            self.settings.setValue(key, value)
+        self.settings.sync()
+        if self.settings.status() != QSettings.Status.NoError:
+            for key, value in old.items():
+                if value is None:
+                    self.settings.remove(key)
+                else:
+                    self.settings.setValue(key, value)
+            self.settings.sync()
+            return self.result(False, "设置未能保存，请检查本地目录是否可写。")
+        snap = self.current()
+        self.changed.emit(json.dumps(snap, ensure_ascii=False))
+        return self.result(True, "编程模式设置已保存并生效。", preferences=snap)
 
     @Slot(str, result=str)
     def setThemeColors(self, payload_json: str):
@@ -486,6 +584,9 @@ class PreferencesBridge(QObject):
         mode = str(payload.get("mode", current["screen_companion_mode"]) or "smart").strip()
         if mode not in SCREEN_COMPANION_MODES:
             return self.result(False, "互动触发方式无效。")
+        memory_mode = payload.get("memory_mode", current["screen_companion_memory_mode"])
+        if not isinstance(memory_mode, str) or memory_mode not in SCREEN_COMPANION_MEMORY_MODES:
+            return self.result(False, "陪伴记忆写入模式无效。")
         interval = _parse_screen_interval(payload.get("interval", current["screen_companion_interval"]))
         if interval is None:
             return self.result(False, f"互动间隔应在 {MIN_SCREEN_INTERVAL}–{MAX_SCREEN_INTERVAL} 秒之间。")
@@ -527,6 +628,7 @@ class PreferencesBridge(QObject):
         updates = {
             "screen_companion_enabled": enabled,
             "screen_companion_mode": mode,
+            "screen_companion_memory_mode": memory_mode,
             "screen_companion_interval": interval,
             "screen_companion_style": style,
             "screen_companion_bubble_duration": bubble_duration,

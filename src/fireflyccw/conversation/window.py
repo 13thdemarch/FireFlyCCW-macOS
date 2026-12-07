@@ -3,6 +3,7 @@
 import base64
 import binascii
 import ctypes
+import gc
 import json
 import logging
 import os
@@ -11,6 +12,7 @@ import sqlite3
 import stat
 import sys
 import time
+import inspect
 from datetime import datetime
 from collections import Counter, defaultdict, OrderedDict
 from pathlib import Path
@@ -41,6 +43,10 @@ from fireflyccw.coding.context import (
     search_context_items,
 )
 from fireflyccw.coding.tools import resolve_path
+try:
+    from fireflyccw.coding.harness import CODE_DEFAULT_RUBRIC
+except (ImportError, AttributeError):
+    CODE_DEFAULT_RUBRIC = "检查实现是否满足需求、是否存在回归，并给出必要的验证结果。"
 from fireflyccw.settings import (
     SettingsBridge,
     connection_error,
@@ -69,6 +75,16 @@ READING_MODES = {"", "map", "deconstruct", "critique", "figure", "polish"}
 WRITING_TRACKS = {"academic", "novel"}
 NOVEL_MODES = {"draft", "outline", "bible", "polish"}
 logger = logging.getLogger(__name__)
+
+
+def _supported_agent_kwargs(kwargs):
+    try:
+        parameters = inspect.signature(open_agent).parameters
+    except (TypeError, ValueError):
+        return kwargs
+    if any(parameter.kind == inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()):
+        return kwargs
+    return {key: value for key, value in kwargs.items() if key in parameters}
 
 
 def _is_link(path: Path) -> bool:
@@ -215,7 +231,12 @@ class RequestWorker(QThread):
                  desktop_context: dict | None = None,
                  permission_state: SessionPermissionState | None = None,
                  background_manager: BackgroundProcessManager | None = None,
-                 code_mode: str = "implement", code_web_search: bool = True,
+                 code_mode: str = "implement", code_web_search: bool = False,
+                 code_subagents_enabled: bool = True,
+                 code_protect_sensitive_files: bool = True,
+                 code_load_agents_md: bool = False,
+                 code_discover_workspace_skills: bool = True,
+                 code_rubric_enabled: bool = False,
                  code_context_refs: list[dict] | None = None,
                  terminal_logs: list[dict] | None = None, usage_store=None):
         super().__init__(parent)
@@ -242,6 +263,11 @@ class RequestWorker(QThread):
         self.background_manager = background_manager
         self.code_mode = code_mode if code_mode in CODE_MODES else "implement"
         self.code_web_search = bool(code_web_search)
+        self.code_subagents_enabled = bool(code_subagents_enabled)
+        self.code_protect_sensitive_files = bool(code_protect_sensitive_files)
+        self.code_load_agents_md = bool(code_load_agents_md)
+        self.code_discover_workspace_skills = bool(code_discover_workspace_skills)
+        self.code_rubric_enabled = bool(code_rubric_enabled)
         self.code_context_refs = list(code_context_refs or [])
         self.terminal_logs = list(terminal_logs or [])
         self.cancel_event = Event()
@@ -345,22 +371,28 @@ class RequestWorker(QThread):
         if self.compose:
             try:
                 from deepagents.backends import FilesystemBackend
-                with open_agent(
-                    item["mode"], session=item["id"],
-                    project=(item.get("project_id") or item["id"]) if item["mode"] in PROJECT_MODES else None,
-                    model=self.model, context_window=self.context_window, data_root=self.root,
-                    workspace_dir=self.workspace_dir,
-                    search_settings=self.search_settings,
-                    literature_settings=self.literature_settings,
-                    attachment_pdfs=self.conversation_attachments,
-                    on_usage=self.on_usage,
-                    permission_state=self.permission_state,
-                    background_manager=self.background_manager,
-                    cancel_event=self.cancel_event,
-                    on_command_event=lambda event: self.commandEvent.emit(item["id"], event),
-                    code_mode=self.code_mode if item["mode"] == "code" else "implement",
-                    enable_web_search=self.code_web_search if item["mode"] == "code" else True,
-                ) as (agent, config):
+                agent_kwargs = _supported_agent_kwargs({
+                    "session": item["id"],
+                    "project": (item.get("project_id") or item["id"]) if item["mode"] in PROJECT_MODES else None,
+                    "model": self.model, "context_window": self.context_window, "data_root": self.root,
+                    "workspace_dir": self.workspace_dir,
+                    "search_settings": self.search_settings,
+                    "literature_settings": self.literature_settings,
+                    "attachment_pdfs": self.conversation_attachments,
+                    "on_usage": self.on_usage,
+                    "permission_state": self.permission_state,
+                    "background_manager": self.background_manager,
+                    "cancel_event": self.cancel_event,
+                    "on_command_event": lambda event: self.commandEvent.emit(item["id"], event),
+                    "code_mode": self.code_mode if item["mode"] == "code" else "implement",
+                    "enable_web_search": self.code_web_search if item["mode"] == "code" else True,
+                    "code_subagents_enabled": self.code_subagents_enabled,
+                    "code_protect_sensitive_files": self.code_protect_sensitive_files,
+                    "code_load_agents_md": self.code_load_agents_md,
+                    "code_discover_workspace_skills": self.code_discover_workspace_skills,
+                    "code_rubric_enabled": self.code_rubric_enabled,
+                })
+                with open_agent(item["mode"], **agent_kwargs) as (agent, config):
                     backend = FilesystemBackend(
                         root_dir=self.workspace_dir or (
                             self.root / item["mode"] / (item.get("project_id") or item["id"]) / "files"),
@@ -499,42 +531,61 @@ class RequestWorker(QThread):
 
         error = ""
         try:
-            with open_agent(
-                item["mode"], session=item["id"],
-                project=(item.get("project_id") or item["id"]) if item["mode"] in PROJECT_MODES else None,
-                model=self.model, context_window=self.context_window, data_root=self.root,
-                workspace_dir=self.workspace_dir,
-                search_settings=self.search_settings,
-                literature_settings=self.literature_settings,
-                image_settings_provider=self.image_settings_provider,
-                attachment_pdfs=self.conversation_attachments,
-                on_usage=self.on_usage,
-                permission_state=self.permission_state,
-                background_manager=self.background_manager,
-                cancel_event=self.cancel_event,
-                on_command_event=lambda event: self.commandEvent.emit(item["id"], event),
-                code_mode=self.code_mode if item["mode"] == "code" else "implement",
-                enable_web_search=self.code_web_search if item["mode"] == "code" else True,
-            ) as (agent, config):
+            agent_kwargs = _supported_agent_kwargs({
+                "session": item["id"],
+                "project": (item.get("project_id") or item["id"]) if item["mode"] in PROJECT_MODES else None,
+                "model": self.model, "context_window": self.context_window, "data_root": self.root,
+                "workspace_dir": self.workspace_dir,
+                "search_settings": self.search_settings,
+                "literature_settings": self.literature_settings,
+                "image_settings_provider": self.image_settings_provider,
+                "attachment_pdfs": self.conversation_attachments,
+                "on_usage": self.on_usage,
+                "permission_state": self.permission_state,
+                "background_manager": self.background_manager,
+                "cancel_event": self.cancel_event,
+                "on_command_event": lambda event: self.commandEvent.emit(item["id"], event),
+                "code_mode": self.code_mode if item["mode"] == "code" else "implement",
+                "enable_web_search": self.code_web_search if item["mode"] == "code" else True,
+                "code_subagents_enabled": self.code_subagents_enabled,
+                "code_protect_sensitive_files": self.code_protect_sensitive_files,
+                "code_load_agents_md": self.code_load_agents_md,
+                "code_discover_workspace_skills": self.code_discover_workspace_skills,
+                "code_rubric_enabled": self.code_rubric_enabled,
+            })
+            with open_agent(item["mode"], **agent_kwargs) as (agent, config):
                 # Stable IDs replace a failed attempt in the checkpoint on retry.
                 stream_input = {"messages": [
                     HumanMessage(content=content, id=f"ui-{self.message_id}"),
                 ]}
+                if item["mode"] == "code" and self.code_rubric_enabled and self.code_mode in {"implement", "debug"}:
+                    stream_input["rubric"] = CODE_DEFAULT_RUBRIC
                 tool_json_retries = 0
                 max_tool_json_retries = 2
                 while not self.isInterruptionRequested():
                     interrupted = None
                     saw_any_event = False
                     try:
-                        for kind, data in agent.stream(
-                            stream_input, config, stream_mode=["messages", "updates"]
-                        ):
+                        try:
+                            events = agent.stream(
+                                stream_input, config, stream_mode=["messages", "updates"],
+                                subgraphs=True,
+                            )
+                        except TypeError:
+                            events = agent.stream(
+                                stream_input, config, stream_mode=["messages", "updates"],
+                            )
+                        for event in events:
+                            if isinstance(event, tuple) and len(event) == 3:
+                                namespace, kind, data = event
+                            else:
+                                namespace, kind, data = (), event[0], event[1]
                             saw_any_event = True
                             if self.isInterruptionRequested():
                                 break
                             if kind == "updates":
                                 interrupted = self._find_command_interrupt(data)
-                            immediate = trace.consume(kind, data)
+                            immediate = trace.consume(kind, data, namespace=namespace)
                             progress(force=immediate)
                             if run_id and kind == "updates" and immediate:
                                 self._scan_after_write(run_id, trace)
@@ -718,7 +769,9 @@ class ConversationBridge(QObject):
         self._pending_code_permission: tuple[str, bool] | None = None
         self._terminal_logs: dict[str, list[dict]] = {}
         self.code_mode = "implement"
-        self.code_web_search = True
+        self.code_web_search = False
+        self._code_mode_explicit = False
+        self._code_web_search_explicit = False
         self._code_context_refs: dict[str, list[dict]] = {}
         self.pending_approval: dict | None = None
         self._shutting_down = False
@@ -1454,12 +1507,27 @@ class ConversationBridge(QObject):
         if mode not in CODE_MODES:
             return
         self.code_mode = mode
+        self._code_mode_explicit = True
         self.publish()
 
     @Slot(bool)
     def setCodeWebSearch(self, enabled):
         self.code_web_search = bool(enabled)
+        self._code_web_search_explicit = True
         self.publish()
+
+    def apply_code_preferences(self):
+        preferences = self.preferences_bridge or self.preferences
+        if preferences is None:
+            return
+        try:
+            values = preferences.current()
+        except Exception:
+            return
+        if not self._code_mode_explicit:
+            self.code_mode = values.get("code_default_mode", self.code_mode)
+        if not self._code_web_search_explicit:
+            self.code_web_search = bool(values.get("code_default_web_search", self.code_web_search))
 
     @Slot(str, result=str)
     def searchCodeContext(self, query):
@@ -1669,6 +1737,8 @@ class ConversationBridge(QObject):
     def switchMode(self, mode):
         if mode in self.active:
             self.mode = mode
+            if mode == "code":
+                self.apply_code_preferences()
             self.notice = ""
             self.publish()
 
@@ -1716,6 +1786,8 @@ class ConversationBridge(QObject):
     def newConversation(self):
         if self.mode in PROJECT_MODES:
             self.show_archived = False
+        if self.mode == "code":
+            self.apply_code_preferences()
         key = self.store.create(self.mode, project_id=self.active_project if self.mode in PROJECT_MODES else None)
         self.active[self.mode] = key
         if self.mode in PROJECT_MODES:
@@ -1740,6 +1812,8 @@ class ConversationBridge(QObject):
     def newProjectConversation(self, project_id):
         try:
             mode = self.store.get_project(project_id).get("mode") or "writing"
+            if mode == "code":
+                self.apply_code_preferences()
             key = self.store.create(mode, project_id=project_id)
             self.mode, self.active_project = mode, project_id
             self.active[mode] = key
@@ -2221,6 +2295,7 @@ class ConversationBridge(QObject):
                 match = re.fullmatch(r"/(plan|review|test|fix)(?:\s+(.*))?", text, re.DOTALL)
                 if match:
                     action, rest = match.group(1), (match.group(2) or "").strip()
+                    self._code_mode_explicit = True
                     if action == "plan":
                         self.code_mode = "plan"
                         if not rest:
@@ -2298,6 +2373,17 @@ class ConversationBridge(QObject):
         self.store.set_message_status(key, message_id, "sending")
         self.start_request(key, message_id, message["content"], model)
 
+    def _code_harness_preferences(self):
+        preferences = self.preferences_bridge or self.preferences
+        values = preferences.current() if preferences is not None else {}
+        return {
+            "code_subagents_enabled": bool(values.get("code_subagents_enabled", True)),
+            "code_protect_sensitive_files": bool(values.get("code_protect_sensitive_files", True)),
+            "code_load_agents_md": bool(values.get("code_load_agents_md", False)),
+            "code_discover_workspace_skills": bool(values.get("code_discover_workspace_skills", True)),
+            "code_rubric_enabled": bool(values.get("code_rubric_enabled", False)),
+        }
+
     def start_request(self, key, message_id, text, model, *, compose=False):
         conversation = self.store.get(key)
         code_context_refs = []
@@ -2359,6 +2445,10 @@ class ConversationBridge(QObject):
             background_manager=self._background_manager(key) if conversation["mode"] == "code" else None,
             code_mode=self.code_mode,
             code_web_search=self.code_web_search,
+            **{
+                key: values
+                for key, values in self._code_harness_preferences().items()
+            },
             code_context_refs=code_context_refs,
             terminal_logs=list(self._terminal_logs.get(key, [])),
             usage_store=self.usage_store,
@@ -2535,6 +2625,7 @@ class ConversationWindow(QMainWindow):
         self.preferences = PreferencesBridge(self, root=root, desktop=desktop)
         self.bridge.preferences = self.preferences
         self.bridge.preferences_bridge = self.preferences
+        self.bridge.apply_code_preferences()
         self.preferences.themeChanged.connect(self._apply_window_theme)
         self._palette_changed = lambda _payload: self._apply_window_theme(self.preferences.current())
         self.preferences.paletteChanged.connect(self._palette_changed)
@@ -2573,6 +2664,9 @@ class ConversationWindow(QMainWindow):
         self.channel.registerObject("reading", self.reading)
         self.novel = NovelBridge(self.bridge, self)
         self.bridge.novelUpdated.connect(self.novel.notify_updated, Qt.ConnectionType.QueuedConnection)
+        self._freeze_timer = QTimer(self)
+        self._freeze_timer.setSingleShot(True)
+        self._freeze_timer.timeout.connect(self._freeze_if_hidden)
         self.channel.registerObject("novel", self.novel)
         self.view.page().setWebChannel(self.channel)
         self.setCentralWidget(self.view)
@@ -2596,11 +2690,58 @@ class ConversationWindow(QMainWindow):
             except Exception:
                 pass
 
+    def _set_page_hidden_class(self, hidden: bool):
+        try:
+            page = self.view.page()
+            if isValid(page):
+                page.runJavaScript(
+                    f"document.body && document.body.classList.toggle('page-hidden', {'true' if hidden else 'false'});"
+                )
+        except RuntimeError:
+            pass
+
+    def _wake_webengine(self):
+        self._freeze_timer.stop()
+        try:
+            page = self.view.page()
+            if isValid(page) and page.lifecycleState() != QWebEnginePage.LifecycleState.Active:
+                page.setLifecycleState(QWebEnginePage.LifecycleState.Active)
+        except RuntimeError:
+            pass
+        self._set_page_hidden_class(False)
+
+    def _freeze_if_hidden(self):
+        if (
+            self.isVisible()
+            or getattr(self, "_shutdown_done", False)
+            or getattr(self.bridge, "busy_id", None)
+        ):
+            return
+        try:
+            page = self.view.page()
+            if isValid(page):
+                if page.lifecycleState() == QWebEnginePage.LifecycleState.Active:
+                    page.setLifecycleState(QWebEnginePage.LifecycleState.Frozen)
+                profile = page.profile()
+                if profile is not None:
+                    profile.clearHttpCache()
+        except RuntimeError:
+            pass
+        gc.collect()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if not getattr(self, "_shutdown_done", False):
+            self._set_page_hidden_class(True)
+            self._freeze_timer.start(15000)
+
     def showEvent(self, event):
+        self._wake_webengine()
         super().showEvent(event)
         self._apply_window_theme(self.preferences.current()["theme"])
 
     def reveal(self):
+        self._wake_webengine()
         self.showNormal()
         self.raise_()
         self.activateWindow()
@@ -2609,6 +2750,7 @@ class ConversationWindow(QMainWindow):
         if getattr(self, "_shutdown_done", False):
             return
         self._shutdown_done = True
+        self._freeze_timer.stop()
         self.bridge._shutting_down = True
         self.bridge.shutdown_background_processes()
         self.bridge.stream_timer.stop()

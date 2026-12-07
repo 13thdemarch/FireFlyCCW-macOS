@@ -9,10 +9,12 @@ from dataclasses import dataclass, field
 import json
 import logging
 import os
+import queue
 import random
 import re
 import sqlite3
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Callable
@@ -28,6 +30,8 @@ from fireflyccw.character.firefly.voice_core import build_companion_persona_core
 logger = logging.getLogger(__name__)
 
 SCREEN_COMPANION_MODES = ("smart", "interval", "manual")
+SCREEN_COMPANION_MEMORY_MODES = ("off", "replies_only", "replies_and_habits")
+DEFAULT_SCREEN_MEMORY_MODE = "replies_and_habits"
 DEFAULT_SCREEN_INTERVAL = 90
 MIN_SCREEN_INTERVAL = 20
 MAX_SCREEN_INTERVAL = 1800
@@ -920,6 +924,7 @@ class ScreenCompanionController(QObject):
     bubbleReplyStatus = Signal(str)
     bubbleReplyFailed = Signal(str, str)
     metricsReady = Signal(dict)
+    memoryUpdated = Signal(str)
 
     def __init__(
         self,
@@ -942,6 +947,7 @@ class ScreenCompanionController(QObject):
         self.on_usage = on_usage
         self.on_metrics = on_metrics
         self.data_root = data_root
+        self.memory_mode: str = DEFAULT_SCREEN_MEMORY_MODE
         self._rng = rng
         self.search_executor = search_executor
         self.weather_executor = weather_executor
@@ -975,6 +981,10 @@ class ScreenCompanionController(QObject):
         self._recent_remarks: list[str] = []
         self._worker: _CompanionWorker | None = None
         self.last_metrics: dict = {}
+        self._memory_queue = queue.Queue(maxsize=32)
+        self._memory_stop = threading.Event()
+        self._memory_lock = threading.Lock()
+        self._memory_thread: threading.Thread | None = None
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._on_tick)
@@ -994,6 +1004,7 @@ class ScreenCompanionController(QObject):
         style: str = DEFAULT_SCREEN_STYLE,
         skip_fullscreen: bool = True,
         ignore_keywords: str = "",
+        memory_mode: str | None = None,
     ):
         self.enabled = bool(enabled)
         self.mode = mode if mode in SCREEN_COMPANION_MODES else "smart"
@@ -1026,7 +1037,14 @@ class ScreenCompanionController(QObject):
             self._last_interaction_at = time.monotonic()
         self.skip_fullscreen = bool(skip_fullscreen)
         self.ignore_keywords = str(ignore_keywords or "")
+        if memory_mode is not None:
+            self.memory_mode = (
+                memory_mode
+                if isinstance(memory_mode, str) and memory_mode in SCREEN_COMPANION_MEMORY_MODES
+                else DEFAULT_SCREEN_MEMORY_MODE
+            )
         self._stopped = False
+        self._memory_stop.clear()
         self.activity_history = [
             item for item in self.activity_history
             if not is_sensitive_window(item["title"], item["process_name"], self.ignore_keywords)
@@ -1060,6 +1078,23 @@ class ScreenCompanionController(QObject):
         self._stopped = True
         self._timer.stop()
         self._activity_timer.stop()
+        self._memory_stop.set()
+        try:
+            while True:
+                self._memory_queue.get_nowait()
+                self._memory_queue.task_done()
+        except queue.Empty:
+            pass
+        thread = None
+        with self._memory_lock:
+            thread = self._memory_thread
+            self._memory_thread = None
+        if thread is not None and thread.is_alive():
+            try:
+                self._memory_queue.put_nowait(None)
+            except queue.Full:
+                pass
+            thread.join(1.0)
         if self._worker is not None and self._worker.isRunning():
             self._worker.requestInterruption()
             self._worker.wait(1500)
@@ -1068,6 +1103,81 @@ class ScreenCompanionController(QObject):
                 self._worker.setParent(None)
                 return
         self._worker = None
+
+    def _enqueue_memory_task(self, task):
+        if self._stopped or self._memory_stop.is_set() or self.data_root is None:
+            return
+        with self._memory_lock:
+            if self._memory_thread is None or not self._memory_thread.is_alive():
+                self._memory_thread = threading.Thread(
+                    target=self._run_memory_tasks,
+                    name="screen-companion-memory",
+                    daemon=True,
+                )
+                self._memory_thread.start()
+        try:
+            self._memory_queue.put_nowait(task)
+        except queue.Full:
+            logger.debug("Dropping screen companion memory task because the queue is full")
+
+    def _run_memory_tasks(self):
+        while not self._memory_stop.is_set():
+            task = self._memory_queue.get()
+            if task is None:
+                self._memory_queue.task_done()
+                return
+            try:
+                kind, payload = task
+                if kind == "reply":
+                    from fireflyccw.memory.companion_memory import (
+                        contains_sensitive_text,
+                        is_memory_sensitive_context,
+                        record_companion_reply_memory,
+                    )
+
+                    if (
+                        not str(payload["user_text"] or "").strip()
+                        or is_memory_sensitive_context(
+                            payload["window_title"],
+                            payload["process_name"],
+                            payload["extra_keywords"],
+                            payload["topic"],
+                        )
+                        or contains_sensitive_text(payload["user_text"])
+                        or contains_sensitive_text(payload["assistant_text"])
+                    ):
+                        continue
+                    model = self.model_factory() if self.model_factory is not None else None
+                    result = record_companion_reply_memory(
+                        self.data_root,
+                        payload["user_text"],
+                        payload["assistant_text"],
+                        topic=payload["topic"],
+                        window_title=payload["window_title"],
+                        process_name=payload["process_name"],
+                        extra_keywords=payload["extra_keywords"],
+                        memory_mode=payload["memory_mode"],
+                        model=model,
+                    )
+                    if result.get("nodes", 0) > 0 or result.get("edges", 0) > 0:
+                        self.memoryUpdated.emit("chat")
+                elif kind == "habit":
+                    from fireflyccw.memory.companion_memory import record_companion_habit_observation
+
+                    result = record_companion_habit_observation(
+                        self.data_root,
+                        topic=payload["topic"],
+                        window_title=payload["window_title"],
+                        process_name=payload["process_name"],
+                        extra_keywords=payload["extra_keywords"],
+                        memory_mode=payload["memory_mode"],
+                    )
+                    if result.get("nodes", 0) > 0:
+                        self.memoryUpdated.emit("chat")
+            except Exception:
+                logger.debug("Screen companion memory update failed", exc_info=True)
+            finally:
+                self._memory_queue.task_done()
 
     def _poll_activity(self):
         if not self.is_snoozed():
@@ -1186,6 +1296,22 @@ class ScreenCompanionController(QObject):
         )
         self._remember_turn("assistant", result["message"])
         self._mark_interaction()
+        if (
+            self.data_root is not None
+            and self.memory_mode in {"replies_only", "replies_and_habits"}
+        ):
+            self._enqueue_memory_task((
+                "reply",
+                {
+                    "user_text": user_echo,
+                    "assistant_text": result["message"],
+                    "topic": self.session.topic,
+                    "window_title": self.session.window_title,
+                    "process_name": self.session.process_name,
+                    "extra_keywords": self.ignore_keywords,
+                    "memory_mode": self.memory_mode,
+                },
+            ))
         payload = {
             **result, "topic": self.session.topic, "session": self.session, "user_echo": user_echo,
         }
@@ -1335,6 +1461,19 @@ class ScreenCompanionController(QObject):
         if self._stopped or result.get("_skipped"):
             return
         self._mark_interaction()
+        worker = self.sender()
+        fg = worker.fg if isinstance(worker, _CompanionWorker) else ForegroundInfo()
+        if self.data_root is not None and self.memory_mode == "replies_and_habits":
+            self._enqueue_memory_task((
+                "habit",
+                {
+                    "topic": result.get("topic") or "",
+                    "window_title": fg.title,
+                    "process_name": fg.process_name,
+                    "extra_keywords": self.ignore_keywords,
+                    "memory_mode": self.memory_mode,
+                },
+            ))
         if not result.get("should_speak") or not result.get("message"):
             if manual:
                 self.notice.emit("这次没有适合展开的画面细节，你也可以直接找我聊聊。")
@@ -1342,8 +1481,6 @@ class ScreenCompanionController(QObject):
         message = result["message"]
         mood = result.get("mood") or "smile"
         topic = result.get("topic") or ""
-        worker = self.sender()
-        fg = worker.fg if isinstance(worker, _CompanionWorker) else ForegroundInfo()
         self.session = DesktopInteractionSession(
             topic=topic, observation=result.get("observation") or "",
             window_title=fg.title, process_name=fg.process_name,
@@ -1372,4 +1509,8 @@ class ScreenCompanionController(QObject):
         if worker is self._worker:
             self._worker = None
         if worker is not None:
+            if hasattr(worker, "jpeg_bytes"):
+                worker.jpeg_bytes = b""
+            if hasattr(worker, "screen_image"):
+                worker.screen_image = None
             worker.deleteLater()

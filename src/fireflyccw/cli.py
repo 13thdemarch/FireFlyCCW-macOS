@@ -9,14 +9,14 @@ from importlib.metadata import version
 from pathlib import Path
 
 from dotenv import load_dotenv
-from langchain_core.messages import AIMessage
 
 from fireflyccw import runtime
-from fireflyccw.runtime import open_agent
-from fireflyccw.thinking import message_parts, split_thinking
 
 
 def reply_text(result: dict) -> str:
+    from langchain_core.messages import AIMessage
+    from fireflyccw.thinking import message_parts, split_thinking
+
     for message in reversed(result["messages"]):
         if isinstance(message, AIMessage) and not message.tool_calls:
             return split_thinking(message_parts(message, text_separator="\n")[1])[1].strip()
@@ -63,7 +63,7 @@ def main() -> int:
             print("离线检查通过；未调用真实模型，未验证长期记忆、桌面界面或完整写作功能。")
             return 0
         workspace = {"workspace_dir": args.workspace} if getattr(args, "workspace", None) is not None else {}
-        with open_agent(args.command, session=args.session, project=args.project, **workspace) as (agent, config):
+        with runtime.open_agent(args.command, session=args.session, project=args.project, **workspace) as (agent, config):
             if args.message is not None:
                 if not args.message.strip():
                     raise ValueError("--message 不能为空。")

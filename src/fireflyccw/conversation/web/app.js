@@ -136,7 +136,20 @@ let liveTimer = null;
 let pendingStreamUpdate = null;
 let streamRenderFrame = null;
 const renderedMessages = new Map();
+const FIGURE_CACHE_MAX = 24;
 const figureCache = new Map();
+function trimFigureCache(limit = FIGURE_CACHE_MAX) {
+  while (figureCache.size > limit) {
+    const oldest = figureCache.keys().next().value;
+    if (oldest === undefined) break;
+    figureCache.delete(oldest);
+  }
+}
+function touchFigureCache(id, value) {
+  if (figureCache.has(id)) figureCache.delete(id);
+  figureCache.set(id, value);
+  trimFigureCache();
+}
 window.fireflyHydrateFigures = container => {
   if (!bridge?.getFigure) return;
   for (const img of container.querySelectorAll(".md-figure-img[data-figure-id]")) {
@@ -148,16 +161,18 @@ window.fireflyHydrateFigures = container => {
     if (!figureCache.has(id)) {
       let resolvePending;
       const pending = new Promise(resolve => { resolvePending = resolve; });
-      figureCache.set(id, pending);
+      touchFigureCache(id, pending);
       bridge.getFigure(id, raw => {
         // A cleared/replaced entry must not be repopulated by an older request.
         if (figureCache.get(id) !== pending) { resolvePending(""); return; }
         let url = "";
         const value = parseBridgePayload(raw);
         if (value?.ok && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(value.data_url)) url = value.data_url;
-        figureCache.set(id, url);
+        touchFigureCache(id, url);
         resolvePending(url);
       });
+    } else {
+      touchFigureCache(id, figureCache.get(id));
     }
     const cached = figureCache.get(id);
     if (typeof cached === "string") apply(cached);
@@ -277,7 +292,8 @@ messagesRoot?.addEventListener("contextmenu", event => {
 let compactingView = null;
 
 function thinkingSummary(value, live = false) {
-  const steps = value.steps || [];
+  const trace = value?.trace && typeof value.trace === "object" ? value.trace : value;
+  const steps = Array.isArray(value?.steps) ? value.steps : Array.isArray(trace?.steps) ? trace.steps : [];
   const parts = ["思考过程"];
   if (live) {
     const running = steps.find(step => step.status === "running");
@@ -286,6 +302,10 @@ function thinkingSummary(value, live = false) {
   if (steps.length) parts.push(`${steps.length} 步`);
   parts.push(`${((value.duration_ms || 0) / 1000).toFixed(1)} 秒`);
   return parts.join(" · ");
+}
+function hasThinkingTrace(value) {
+  const trace = value?.trace && typeof value.trace === "object" ? value.trace : value;
+  return Boolean(value?.reasoning || value?.steps?.length || trace?.steps?.length || trace?.todos?.length);
 }
 function timeGreeting(hour = new Date().getHours()) {
   if (hour < 6) return "深夜也别忘了给自己留一点温柔。";
@@ -322,7 +342,10 @@ function syncCompanionClock() {
   clearTimeout(companionClock);
   companionClock = null;
   document.body.classList.toggle("page-hidden", document.hidden);
-  if (document.hidden) return;
+  if (document.hidden) {
+    trimFigureCache(8);
+    return;
+  }
   updateCompanionPresence(state);
   const now = new Date();
   const nextHour = new Date(now);
@@ -461,13 +484,16 @@ function thinkingCard(value, key, live = false) {
   summary.append(indicator, summaryText, chevron);
   const body = document.createElement("div");
   body.className = "thinking-body";
+  const todos = document.createElement("div");
+  todos.className = "trace-todos";
+  todos.hidden = true;
   const steps = document.createElement("ol");
   steps.className = "thinking-steps";
   const reasoning = document.createElement("div");
   reasoning.className = "thinking-reasoning";
   reasoning.tabIndex = 0;
   reasoning.setAttribute("aria-label", "模型推理文字");
-  body.append(steps, reasoning);
+  body.append(todos, steps, reasoning);
   card.append(summary, body);
   let disclosureAnimation = null, expanding = card.open;
   summary.addEventListener("click", event => {
@@ -504,18 +530,56 @@ function updateThinking(card, value, live) {
   const summaryText = card.querySelector(".thinking-summary-text") || card.querySelector("summary");
   summaryText.textContent = thinkingSummary(value, live);
   const body = card.querySelector(".thinking-body");
+  const trace = value.trace && typeof value.trace === "object" ? value.trace : value;
+  const todos = Array.isArray(trace?.todos) ? trace.todos : [];
+  const traceTodos = card.querySelector(".trace-todos");
+  const todoSignature = JSON.stringify(todos);
+  if (traceTodos.dataset.signature !== todoSignature) {
+    traceTodos.dataset.signature = todoSignature;
+    traceTodos.replaceChildren();
+    if (todos.length) {
+      const completed = todos.filter(todo => todo?.status === "completed").length;
+      const heading = document.createElement("div");
+      heading.className = "trace-todos-heading";
+      heading.textContent = `任务规划 (${completed}/${todos.length})`;
+      const list = document.createElement("ul");
+      list.className = "trace-todos-list";
+      for (const todo of todos) {
+        const item = document.createElement("li");
+        item.className = `trace-todo trace-todo-${todo?.status || "pending"}`;
+        const marker = document.createElement("span");
+        marker.className = "trace-todo-marker";
+        marker.setAttribute("aria-hidden", "true");
+        marker.textContent = todo?.status === "completed" ? "✓" : todo?.status === "in_progress" ? "◉" : "○";
+        const content = document.createElement("span");
+        content.textContent = typeof todo === "string" ? todo : todo?.content || "";
+        item.append(marker, content);
+        list.append(item);
+      }
+      traceTodos.append(heading, list);
+    }
+  }
+  traceTodos.hidden = !todos.length;
   const list = card.querySelector(".thinking-steps");
-  const signature = JSON.stringify(value.steps || []);
+  const steps = Array.isArray(value.steps) ? value.steps : Array.isArray(trace?.steps) ? trace.steps : [];
+  const signature = JSON.stringify(steps);
   if (list.dataset.signature !== signature) {
     list.dataset.signature = signature;
     list.replaceChildren();
-    for (const step of value.steps || []) {
+    for (const step of steps) {
       const row = document.createElement("li");
       row.className = `thinking-step ${["running", "done", "error"].includes(step.status) ? step.status : "error"}`;
+      if (step.subgraph) row.classList.add("trace-step-subgraph");
       const heading = document.createElement("div");
       heading.className = "thinking-step-heading";
       const label = document.createElement("span");
       label.textContent = step.label;
+      if (step.subgraph) {
+        const badge = document.createElement("span");
+        badge.className = "trace-agent-badge";
+        badge.textContent = step.agent_label || "子代理";
+        heading.append(badge);
+      }
       const status = document.createElement("span");
       status.className = "thinking-step-status";
       status.textContent = step.status === "running" ? "进行中" : step.status === "done" ? "完成" : "失败";
@@ -530,12 +594,12 @@ function updateThinking(card, value, live) {
       list.append(row);
     }
   }
-  list.hidden = !value.steps?.length;
+  list.hidden = !steps.length;
   const reasoning = card.querySelector(".thinking-reasoning");
   const follow = reasoning.scrollHeight - reasoning.scrollTop - reasoning.clientHeight < 40;
   if (reasoning.textContent !== value.reasoning) reasoning.textContent = value.reasoning || "";
   reasoning.hidden = !value.reasoning;
-  body.hidden = !value.steps?.length && !value.reasoning;
+  body.hidden = !steps.length && !todos.length && !value.reasoning;
   if (live && card.open && follow) reasoning.scrollTop = reasoning.scrollHeight;
 }
 function stopLiveTimer() {
@@ -974,7 +1038,7 @@ function setArchivedSelection(mode, id, checked, shiftKey = false) {
 function bindArchivedToolbars() {
   if (archivedToolbarsBound) return;
   archivedToolbarsBound = true;
-  for (const mode of ["chat", "writing"]) {
+  for (const mode of ["chat", "writing", "code"]) {
     $(`${mode}-archived-select-all`).onchange = event => {
       const selected = archivedSelected[mode];
       selected.clear();
@@ -1007,6 +1071,12 @@ function bindArchivedToolbars() {
         });
       });
     };
+    const drawer = $(`${mode}-archived-drawer`);
+    if (typeof drawer?.addEventListener === "function") {
+      drawer.addEventListener("toggle", event => {
+        if (event.target.open) refreshArchived(mode);
+      });
+    }
   }
 }
 
@@ -1070,7 +1140,7 @@ function refreshArchived(mode) {
     if (!result.items.length) {
       const empty = document.createElement("p");
       empty.className = "archived-empty";
-      empty.textContent = `暂无已归档的${mode === "writing" ? "写作" : "聊天"}会话。`;
+      empty.textContent = `暂无已归档的${mode === "writing" ? "写作" : mode === "code" ? "编程" : "聊天"}会话。`;
       list.append(empty);
     }
     syncArchivedToolbar(mode);
@@ -1200,7 +1270,7 @@ function messageBlock(item, mode, enter) {
     renderAttachments(attachments, item.attachments);
     block.append(attachments);
   }
-  if (item.thinking && (item.thinking.reasoning || item.thinking.steps?.length)) {
+  if (hasThinkingTrace(item.thinking)) {
     block.append(thinkingCard(item.thinking, `${state.active}:${item.id}`));
   }
   if (item.content) {
@@ -1465,7 +1535,7 @@ function render(raw) {
       renderedMessages.set(item.id, cached);
     } else if (cached.thinkingSignature !== thinkingSignature) {
       const card = cached.block.querySelector(".thinking-card");
-      if (item.thinking && (item.thinking.reasoning || item.thinking.steps?.length)) {
+      if (hasThinkingTrace(item.thinking)) {
         if (card) updateThinking(card, item.thinking, false);
         else cached.block.insertBefore(thinkingCard(item.thinking, `${state.active}:${item.id}`),
           cached.block.querySelector(".message-text"));
@@ -1723,6 +1793,16 @@ function applyPreferences(raw) {
   if ($("pref-code-permission-mode")) {
     $("pref-code-permission-mode").value = preferencesState.code_permission_mode === "turbo" ? "turbo" : "request_review";
   }
+  if ($("pref-code-default-mode")) {
+    $("pref-code-default-mode").value = ["implement", "plan", "debug", "review"].includes(preferencesState.code_default_mode)
+      ? preferencesState.code_default_mode : "implement";
+  }
+  if ($("pref-code-protect-sensitive")) $("pref-code-protect-sensitive").checked = preferencesState.code_protect_sensitive_files !== false;
+  if ($("pref-code-default-web-search")) $("pref-code-default-web-search").checked = Boolean(preferencesState.code_default_web_search);
+  if ($("pref-code-subagents")) $("pref-code-subagents").checked = preferencesState.code_subagents_enabled !== false;
+  if ($("pref-code-rubric")) $("pref-code-rubric").checked = Boolean(preferencesState.code_rubric_enabled);
+  if ($("pref-code-load-agents-md")) $("pref-code-load-agents-md").checked = Boolean(preferencesState.code_load_agents_md);
+  if ($("pref-code-discover-skills")) $("pref-code-discover-skills").checked = preferencesState.code_discover_workspace_skills !== false;
   $("avatar-size").value = preferencesState.avatar_width;
   $("avatar-size-value").textContent = `${preferencesState.avatar_width} px`;
   $("avatar-on-top").checked = preferencesState.avatar_on_top;
@@ -1735,6 +1815,9 @@ function applyPreferences(raw) {
     $("avatar-screen-interval").value = String(Math.max(20, Math.min(1800, interval)));
     $("avatar-screen-interval-value").textContent = `${interval} 秒`;
     $("avatar-screen-style").value = preferencesState.screen_companion_style || "canon";
+    const memoryMode = ["off", "replies_only", "replies_and_habits"].includes(preferencesState.screen_companion_memory_mode)
+      ? preferencesState.screen_companion_memory_mode : "replies_and_habits";
+    if ($("avatar-screen-memory-mode")) $("avatar-screen-memory-mode").value = memoryMode;
     const bubbleDuration = Number(preferencesState.screen_companion_bubble_duration) || 11;
     $("avatar-screen-bubble-duration").value = String(Math.max(4, Math.min(60, bubbleDuration)));
     $("avatar-screen-bubble-duration-value").textContent = `${bubbleDuration} 秒`;
@@ -1904,6 +1987,26 @@ function preferenceResult(raw) {
   $("preferences-status").dataset.tone = result.ok ? "success" : "error";
   refreshStorageLists();
 }
+function codeSettingsStatus(message, tone = "") {
+  const status = $("code-settings-status");
+  if (!status) return;
+  status.textContent = message || "";
+  status.dataset.tone = tone;
+}
+function saveCodeSetting(key, value) {
+  const done = raw => {
+    const result = parseBridgePayload(raw, {ok: false, message: "编程设置保存失败。"});
+    if (result.preferences) applyPreferences(result.preferences);
+    codeSettingsStatus(result.message, result.ok ? "success" : "error");
+  };
+  if (typeof preferencesBridge?.setCodeSettings === "function") {
+    preferencesBridge.setCodeSettings(JSON.stringify({[key]: value}), done);
+  } else if (typeof preferencesBridge?.setValue === "function") {
+    preferencesBridge.setValue(key, String(value), done);
+  } else {
+    codeSettingsStatus("当前环境不支持保存编程设置。", "error");
+  }
+}
 function updateRandomIntervalControls(source = "", {commit = false} = {}) {
   const minInput = $("avatar-screen-interval-min");
   const maxInput = $("avatar-screen-interval-max");
@@ -1955,18 +2058,19 @@ function focusSettingsTitle() {
   $("settings-title")?.focus({preventScroll: true});
 }
 function setSettingsPage(section) {
-  const titles = {general: "常规", models: "模型服务", search: "联网搜索", usage: "Token 统计", chat: "聊天模式", writing: "写作模式", avatar: "桌面角色", storage: "数据与存储"};
-  for (const [key, id] of Object.entries({general: "general-settings", models: "provider-home", search: "search-settings", usage: "usage-settings", chat: "chat-settings", writing: "writing-settings", avatar: "avatar-settings", storage: "storage-settings"})) {
+  const titles = {general: "常规", models: "模型服务", search: "联网搜索", usage: "Token 统计", chat: "聊天模式", writing: "写作模式", code: "编程模式", avatar: "桌面角色", storage: "数据与存储"};
+  for (const [key, id] of Object.entries({general: "general-settings", models: "provider-home", search: "search-settings", usage: "usage-settings", chat: "chat-settings", writing: "writing-settings", code: "code-settings", avatar: "avatar-settings", storage: "storage-settings"})) {
     $(id).hidden = key !== section;
   }
   $("settings-form").hidden = true;
   $("settings-back").hidden = true;
   $("settings-title").textContent = titles[section];
-  $("preferences-status").hidden = ["models", "search", "usage", "writing"].includes(section);
+  $("preferences-status").hidden = ["models", "search", "usage", "writing", "code"].includes(section);
   $("preferences-status").textContent = "";
+  if ($("code-settings-status") && section !== "code") $("code-settings-status").textContent = "";
   if (section === "chat") window.FireflyMemory?.openChat();
   else window.FireflyMemory?.closeChat();
-  if (section === "chat" || section === "writing") refreshArchived(section);
+  if (section === "chat" || section === "writing" || section === "code") refreshArchived(section);
   if (section === "avatar") renderAvatarCompanionModel();
   document.querySelectorAll("[data-settings-section]").forEach(button => {
     if (button.dataset.settingsSection === section) button.setAttribute("aria-current", "page");
@@ -2057,9 +2161,20 @@ if ($("theme-toggle")) $("theme-toggle").onclick = () => {
 };
 $("start-mode").onchange = () => preferencesBridge.setValue("start_mode", $("start-mode").value, preferenceResult);
 $("send-key").onchange = () => preferencesBridge.setValue("send_key", $("send-key").value, preferenceResult);
-if ($("pref-code-permission-mode")) {
-  $("pref-code-permission-mode").onchange = () =>
-    preferencesBridge.setValue("code_permission_mode", $("pref-code-permission-mode").value, preferenceResult);
+const codeSettingControls = {
+  "pref-code-default-mode": "code_default_mode",
+  "pref-code-permission-mode": "code_permission_mode",
+  "pref-code-protect-sensitive": "code_protect_sensitive_files",
+  "pref-code-default-web-search": "code_default_web_search",
+  "pref-code-subagents": "code_subagents_enabled",
+  "pref-code-rubric": "code_rubric_enabled",
+  "pref-code-load-agents-md": "code_load_agents_md",
+  "pref-code-discover-skills": "code_discover_workspace_skills",
+};
+for (const [id, key] of Object.entries(codeSettingControls)) {
+  const control = $(id);
+  if (!control) continue;
+  control.onchange = () => saveCodeSetting(key, control.type === "checkbox" ? control.checked : control.value);
 }
 $("avatar-on-top").onchange = () => preferencesBridge.setAvatarOnTop($("avatar-on-top").checked, preferenceResult);
 $("avatar-size").oninput = () => { $("avatar-size-value").textContent = `${$("avatar-size").value} px`; };
@@ -2079,12 +2194,14 @@ function saveScreenCompanion() {
     interval_max: Number($("avatar-screen-interval-max").value),
     skip_fullscreen: $("avatar-screen-skip-fullscreen").checked,
     ignore: $("avatar-screen-ignore").value,
+    memory_mode: $("avatar-screen-memory-mode")?.value || "replies_and_habits",
   }), preferenceResult);
 }
 if ($("avatar-screen-enabled")) {
   $("avatar-screen-enabled").onchange = saveScreenCompanion;
   $("avatar-screen-mode").onchange = saveScreenCompanion;
   $("avatar-screen-style").onchange = saveScreenCompanion;
+  $("avatar-screen-memory-mode").onchange = () => saveScreenCompanion();
   $("avatar-screen-bubble-duration").oninput = () => {
     $("avatar-screen-bubble-duration-value").textContent = `${$("avatar-screen-bubble-duration").value} 秒`;
   };
@@ -2672,7 +2789,7 @@ function removeApiProfile(id) {
 }
 function openSettings(section = "general") {
   saveDraft();
-  for (const mode of ["chat", "writing"]) refreshArchived(mode);
+  for (const mode of ["chat", "writing", "code"]) refreshArchived(mode);
   settingsBridge.snapshot(raw => {
     apiDrafts.clear();
     $("settings-form").hidden = true;
@@ -2978,7 +3095,7 @@ new QWebChannel(qt.webChannelTransport, channel => {
   });
   bridge.changed.connect(raw => {
     render(raw);
-    for (const mode of ["chat", "writing"]) refreshArchived(mode);
+    for (const mode of ["chat", "writing", "code"]) refreshArchived(mode);
   });
   bridge.approvalRequested?.connect(raw => window.FireflyCode?.onApproval?.(raw));
   bridge.terminalUpdated?.connect(raw => window.FireflyCode?.onTerminal?.(raw));

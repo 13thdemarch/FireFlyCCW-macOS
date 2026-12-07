@@ -86,6 +86,13 @@ body[data-app-mode="code"] .md-content .md-code-block {
 body[data-app-mode="code"] .md-content .md-code-header {
   background: color-mix(in srgb, var(--code-accent) 4%, var(--bg-elevated));
 }
+body[data-app-mode="code"] .trace-step-subgraph::before {
+  background: var(--code-ring);
+}
+body[data-app-mode="code"] .trace-agent-badge {
+  border-color: var(--code-ring);
+  color: var(--code-accent);
+}
 body[data-app-mode="code"] .history-item.has-workspace .history-title::before {
   background: var(--code-accent);
 }

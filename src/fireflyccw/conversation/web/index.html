@@ -808,6 +808,10 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19h8M16.5 4.5a2.1 2.1 0 1 1 3 3L8.2 18.8 4 20l1.2-4.2Z"/></svg>
             <span>写作模式</span>
           </button>
+          <button type="button" data-settings-section="code">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>
+            <span>编程模式</span>
+          </button>
           <button type="button" data-settings-section="avatar">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 19a6.5 6.5 0 0 1 13 0"/></svg>
             <span>桌面角色</span>
@@ -874,13 +878,6 @@
       <div class="preference-row">
         <div><label for="start-mode">默认启动模式</label><p>下次打开应用时进入的模式。</p></div>
         <select id="start-mode"><option value="chat">聊天</option><option value="writing">写作</option><option value="code">编程模式</option></select>
-      </div>
-      <div class="preference-row">
-        <div><label for="pref-code-permission-mode">编程默认命令权限</label><p>编程模式新会话默认使用的本地终端权限。</p></div>
-        <select id="pref-code-permission-mode">
-          <option value="request_review">Request Review（每次审批）</option>
-          <option value="turbo">Turbo（自动执行）</option>
-        </select>
       </div>
       <div class="preference-row">
         <div><label for="send-key">发送方式</label><p>Shift + Enter 始终换行。</p></div>
@@ -1167,6 +1164,80 @@
         </div>
       </details>
     </section>
+    <section id="code-settings" class="settings-panel" hidden>
+      <h3 class="literature-heading">工作方式与安全</h3>
+      <p class="panel-intro">控制编程模式的默认工作流、命令权限与敏感文件保护。</p>
+      <div class="preference-row">
+        <div><label for="pref-code-default-mode">默认工作方式</label><p>新会话默认使用的编程工作流；规划与审查模式只读。</p></div>
+        <select id="pref-code-default-mode">
+          <option value="implement">开发</option>
+          <option value="plan">规划（只读）</option>
+          <option value="debug">排错</option>
+          <option value="review">审查（只读）</option>
+        </select>
+      </div>
+      <div class="preference-row">
+        <div><label for="pref-code-permission-mode">编程默认命令权限</label><p>编程模式新会话默认使用的本地终端权限。</p></div>
+        <select id="pref-code-permission-mode">
+          <option value="request_review">Request Review（每次审批）</option>
+          <option value="turbo">Turbo（自动执行）</option>
+        </select>
+      </div>
+      <div class="preference-row">
+        <div><label for="pref-code-protect-sensitive">敏感文件写保护</label><p>默认开启，禁止 Agent 直接修改 .env*、.git/**、私钥等。</p></div>
+        <input id="pref-code-protect-sensitive" type="checkbox" role="switch" checked>
+      </div>
+      <div class="preference-row">
+        <div><label for="pref-code-default-web-search">新会话默认允许联网</label><p>允许编程会话默认查询外部网页资料。</p></div>
+        <input id="pref-code-default-web-search" type="checkbox" role="switch">
+      </div>
+
+      <h3 class="literature-heading">Deep Agents 深度编排</h3>
+      <p class="panel-intro">让编程任务按需拆分为隔离的专业子任务，并在交付前自动复核。</p>
+      <div class="preference-row">
+        <div><label for="pref-code-subagents">专业子代理分工</label><p>启用 explorer、verifier、reviewer 独立子代理隔离上下文。</p></div>
+        <input id="pref-code-subagents" type="checkbox" role="switch" checked>
+      </div>
+      <div class="preference-row">
+        <div><label for="pref-code-rubric">交付前自检闭环</label><p>在开发/排错交付前按工程标准复核并自动迭代修复。</p></div>
+        <input id="pref-code-rubric" type="checkbox" role="switch">
+      </div>
+
+      <h3 class="literature-heading">项目规范与扩展</h3>
+      <p class="panel-intro">选择是否从工作区加载项目级指令与自定义能力。</p>
+      <div class="preference-row">
+        <div><label for="pref-code-load-agents-md">加载仓库指令文件</label><p>信任并加载工作区根目录的 AGENTS.md / CLAUDE.md。</p></div>
+        <input id="pref-code-load-agents-md" type="checkbox" role="switch">
+      </div>
+      <div class="preference-row">
+        <div><label for="pref-code-discover-skills">发现工作区自定义 Skills</label><p>自动挂载 .firefly/skills/ 与 .agents/skills/。</p></div>
+        <input id="pref-code-discover-skills" type="checkbox" role="switch" checked>
+      </div>
+      <p id="code-settings-status" class="settings-status" role="status" aria-live="polite"></p>
+
+      <details id="code-archived-drawer" class="provider-drawer archived-drawer">
+        <summary class="provider-drawer-summary">
+          <div class="field-heading"><h3>已归档的编程会话</h3><span id="code-archived-count" class="provider-tag">0</span></div>
+          <svg class="provider-drawer-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </summary>
+        <div class="provider-drawer-body">
+          <div id="code-archived-toolbar" class="archived-toolbar" hidden>
+            <label class="archived-select-all-label">
+              <input id="code-archived-select-all" type="checkbox" class="archived-checkbox">
+              <span id="code-archived-selection-label">全选</span>
+            </label>
+            <div class="archived-toolbar-actions">
+              <button id="code-archived-clear" type="button" class="text-button" hidden>取消选择</button>
+              <button id="code-archived-delete-selected" type="button" class="archived-batch-delete" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>
+                <span>删除所选</span>
+              </button>
+            </div>
+          </div>
+          <div id="code-archived-list" class="archived-settings-list" aria-live="polite"><p class="archived-empty">暂无已归档的编程会话。</p></div>
+        </div>
+      </details>
+    </section>
     <section id="avatar-settings" class="settings-panel" hidden>
       <p class="panel-intro">调整桌面上流萤的显示方式。</p>
       <p id="avatar-unavailable" class="field-help" hidden>桌面角色尚未启动，启动桌面应用后可调整。</p>
@@ -1255,6 +1326,17 @@
       <div class="preference-row screen-ignore-row">
         <div><label for="avatar-screen-ignore">隐私屏蔽关键词</label><p>窗口标题或应用名命中关键词时自动跳过（逗号分隔，已内置密码/支付/无痕词表）。</p></div>
         <input id="avatar-screen-ignore" type="text" maxlength="500" placeholder="例如：微信, 账单, 机密">
+      </div>
+      <div class="preference-row">
+        <div>
+          <label for="avatar-screen-memory-mode">桌面互动写入记忆</label>
+          <p>将桌面气泡回复与高频非敏感习惯沉淀到聊天记忆图谱；自动屏蔽通讯、文档、支付、密码、终端与隐私关键词。</p>
+        </div>
+        <select id="avatar-screen-memory-mode">
+          <option value="replies_and_habits">气泡回复 + 长期习惯聚合（推荐）</option>
+          <option value="replies_only">仅记气泡主动回复</option>
+          <option value="off">关闭（不写入记忆）</option>
+        </select>
       </div>
       <div class="preference-row">
         <div><span class="preference-label">立即互动一次</span><p>也可以随时右键桌面上的流萤，点击「看看屏幕」。</p></div>

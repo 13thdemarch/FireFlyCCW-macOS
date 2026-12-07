@@ -1670,6 +1670,64 @@ h1 {
 }
 .thinking-step.error::after { background: var(--danger); }
 
+.trace-todos {
+  margin: 0 0 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+}
+.trace-todos-heading {
+  color: var(--ink-secondary);
+  font-size: var(--xs);
+  font-weight: 600;
+}
+.trace-todos-list {
+  display: grid;
+  gap: 3px;
+  margin: 5px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.trace-todo {
+  display: flex;
+  gap: 7px;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+.trace-todo-marker {
+  width: 13px;
+  color: var(--muted);
+  text-align: center;
+  flex: 0 0 13px;
+}
+.trace-todo-completed { color: var(--ink-secondary); }
+.trace-todo-completed .trace-todo-marker { color: var(--accent); }
+.trace-todo-in_progress .trace-todo-marker { color: var(--accent); }
+.trace-step-subgraph {
+  margin-left: 14px;
+}
+.trace-step-subgraph::before {
+  left: -10px;
+  background: var(--accent-ring);
+}
+.trace-step-subgraph::after {
+  left: -12px;
+}
+.trace-agent-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--accent-ring);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 10px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
 .thinking-step-heading {
   display: flex;
   align-items: baseline;

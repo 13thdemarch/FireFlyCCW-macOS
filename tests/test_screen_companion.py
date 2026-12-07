@@ -273,6 +273,29 @@ class ScreenCompanionUnitTests(unittest.TestCase):
         self.assertEqual(saved["screen_companion_bubble_duration"], 25)
         self.assertTrue(saved["screen_companion_random_interval"])
 
+    def test_screen_companion_memory_mode_ui_contract(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root / "src/fireflyccw/conversation/web/index.html").read_text(encoding="utf-8")
+        app_js = (root / "src/fireflyccw/conversation/web/app.js").read_text(encoding="utf-8")
+
+        self.assertIn('id="avatar-screen-memory-mode"', html)
+        for value in ("replies_and_habits", "replies_only", "off"):
+            self.assertIn(f'<option value="{value}">', html)
+        self.assertIn("screen_companion_memory_mode", app_js)
+        self.assertIn("memory_mode:", app_js)
+        self.assertIn('$("avatar-screen-memory-mode").onchange', app_js)
+
+        bridge = PreferencesBridge(None, root=self.root)
+        current = bridge.current()
+        if "screen_companion_memory_mode" not in current:
+            return
+        self.assertEqual(current["screen_companion_memory_mode"], "replies_and_habits")
+        self.assertTrue(json.loads(bridge.setScreenCompanion(json.dumps({"memory_mode": "replies_only"})))["ok"])
+        self.assertEqual(bridge.current()["screen_companion_memory_mode"], "replies_only")
+        self.assertTrue(json.loads(bridge.setScreenCompanion(json.dumps({"memory_mode": "off"})))["ok"])
+        self.assertEqual(bridge.current()["screen_companion_memory_mode"], "off")
+        self.assertFalse(json.loads(bridge.setScreenCompanion(json.dumps({"memory_mode": "everything"})))["ok"])
+
     def test_preferences_reads_screen_companion_numbers_from_ini_after_restart(self):
         (self.root / "preferences.ini").write_text(
             "[General]\n"
@@ -1050,6 +1073,8 @@ class ScreenCompanionUnitTests(unittest.TestCase):
             model_factory=lambda: model, data_root=self.root,
             on_usage=lambda **kw: recorded.append(kw),
         )
+        ctrl.memory_mode = "off"
+        self.addCleanup(ctrl.stop)
         ctrl.session = DesktopInteractionSession(
             topic="二次元视频", observation="画面中央是银发角色，底部有弹幕",
             window_title="抖音", process_name="msedge.exe",
@@ -1067,6 +1092,75 @@ class ScreenCompanionUnitTests(unittest.TestCase):
         self.assertIn("刚好刷到了", text)
         self.assertEqual(recorded[0]["source"], "desktop_companion")
         self.assertEqual(results[-1]["quick_replies"], ["最喜欢开头", "结尾更好"])
+        ctrl.stop()
+
+    def test_controller_records_companion_reply_memory_and_blocks_sensitive_window(self):
+        from fireflyccw.memory.chat_network import ChatMemoryNetwork
+
+        class _ReplyAndExtractModel:
+            def __init__(self):
+                self.calls = []
+
+            def invoke(self, messages):
+                self.calls.append(messages)
+                if isinstance(messages, str):
+                    return AIMessage(content=json.dumps({
+                        "nodes": [{
+                            "node_type": "entity",
+                            "label": "常看星铁攻略",
+                            "summary": "用户在桌面气泡回复中表示经常刷星穹铁道攻略",
+                            "epistemic_type": "explicit",
+                        }],
+                        "edges": [],
+                    }, ensure_ascii=False))
+                return AIMessage(content=json.dumps({
+                    "should_speak": True,
+                    "message": "那下次刷到新配队我再叫你一起看。",
+                    "mood": "smile",
+                    "quick_replies": ["好呀"],
+                }, ensure_ascii=False))
+
+        model = _ReplyAndExtractModel()
+        updates = []
+        ctrl = ScreenCompanionController(
+            model_factory=lambda: model,
+            foreground_provider=lambda: ForegroundInfo(title="Bilibili", process_name="msedge.exe"),
+            data_root=self.root,
+        )
+        self.addCleanup(ctrl.stop)
+        ctrl.memoryUpdated.connect(updates.append)
+        ctrl.session = DesktopInteractionSession(
+            topic="星铁配队攻略",
+            window_title="Bilibili",
+            process_name="msedge.exe",
+            turns=[{"role": "assistant", "content": "又在看星铁配队呀？"}],
+        )
+        self.assertTrue(ctrl.send_bubble_reply("我平时经常刷星铁攻略"))
+        ctrl._worker.wait(5000)
+        self.app.processEvents()
+        ctrl._memory_queue.join()
+        self.app.processEvents()
+        self.assertIn("chat", updates)
+        with ChatMemoryNetwork(self.root) as network:
+            row = network.db.execute(
+                "SELECT * FROM memory_nodes WHERE label='常看星铁攻略'"
+            ).fetchone()
+            self.assertIsNotNone(row)
+            self.assertEqual(row["strength"], 0.42)
+
+        before_calls = len(model.calls)
+        ctrl.session = DesktopInteractionSession(
+            topic="聊天",
+            window_title="微信",
+            process_name="WeChat.exe",
+            turns=[{"role": "assistant", "content": "在忙吗？"}],
+        )
+        self.assertTrue(ctrl.send_bubble_reply("嗯嗯"))
+        ctrl._worker.wait(5000)
+        self.app.processEvents()
+        ctrl._memory_queue.join()
+        self.app.processEvents()
+        self.assertEqual(len(model.calls), before_calls + 1)
         ctrl.stop()
 
     def test_bubble_reply_failure_rolls_back_user_turn(self):
@@ -1151,6 +1245,8 @@ class ScreenCompanionUnitTests(unittest.TestCase):
             on_usage=lambda **kw: recorded.append(kw),
             search_executor=lambda q: (queries.append(q) or "1. 官方公告\n摘要：景元试用随新版本活动开放。"),
         )
+        ctrl.memory_mode = "off"
+        self.addCleanup(ctrl.stop)
         ctrl.bubbleReplyStatus.connect(statuses.append)
         ctrl.bubbleReplyReady.connect(ready.append)
         ctrl.session = DesktopInteractionSession(
@@ -1231,6 +1327,29 @@ class ScreenCompanionUnitTests(unittest.TestCase):
         self.app.processEvents()
         self.assertGreaterEqual(bubble.body.height(), bubble.body.heightForWidth(bubble.body.width()))
         self.assertGreater(bubble.body.height(), 50)
+
+        # Switching from a long message to a short message must shrink body & bubble height cleanly.
+        bubble.show_message(
+            "这是一段很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长的消息，用来把气泡撑高。",
+            topic="虎牙选手数据页",
+            quick_replies=["数据不都摆着", "这也能吵起来", "你看好谁"],
+            interactive=True,
+        )
+        self.app.processEvents()
+        tall_body_h = bubble.body.height()
+        tall_bubble_h = bubble.height()
+        self.assertLessEqual(bubble.quick_replies.sizeHint().width(), bubble.card.width())
+
+        bubble.show_message(
+            "弹幕现在开始排座次了，谁道具神谁决斗神，比面板上那串数据还热闹",
+            topic="虎牙选手数据页",
+            quick_replies=["数据不都摆着", "这也能吵起来", "你看好谁"],
+            interactive=True,
+        )
+        self.app.processEvents()
+        self.assertLess(bubble.body.height(), tall_body_h - 40)
+        self.assertLess(bubble.height(), tall_bubble_h - 40)
+        self.assertLessEqual(bubble.quick_replies.sizeHint().width(), bubble.card.width())
 
     def test_desktop_menu_theme_toggle_switches_menu_and_persists(self):
         prefs = PreferencesBridge(None, root=self.root)
@@ -1334,6 +1453,8 @@ class ScreenCompanionWebEngineTests(unittest.TestCase):
         self.assertEqual(cur["screen_companion_mode"], "smart")
         self.assertEqual(cur["screen_companion_interval"], 90)
         self.assertTrue(cur["screen_companion_skip_fullscreen"])
+        if "screen_companion_memory_mode" in cur:
+            self.assertEqual(cur["screen_companion_memory_mode"], "replies_and_habits")
 
         # Open Settings -> Desktop Avatar and update controls via UI
         self.js("openSettings('avatar')")
@@ -1354,6 +1475,9 @@ class ScreenCompanionWebEngineTests(unittest.TestCase):
             document.getElementById('avatar-screen-interval-max').dispatchEvent(new Event('change'));
             document.getElementById('avatar-screen-style').value = 'quiet';
             document.getElementById('avatar-screen-style').dispatchEvent(new Event('change'));
+            const memoryMode = document.getElementById('avatar-screen-memory-mode');
+            memoryMode.value = 'replies_only';
+            memoryMode.dispatchEvent(new Event('change'));
             const duration = document.getElementById('avatar-screen-bubble-duration');
             duration.value = '25';
             duration.dispatchEvent(new Event('input'));
@@ -1369,6 +1493,8 @@ class ScreenCompanionWebEngineTests(unittest.TestCase):
         self.assertEqual(updated["screen_companion_interval_min"], 140)
         self.assertEqual(updated["screen_companion_interval_max"], 300)
         self.assertEqual(updated["screen_companion_style"], "quiet")
+        if "screen_companion_memory_mode" in updated:
+            self.assertEqual(updated["screen_companion_memory_mode"], "replies_only")
         self.assertEqual(updated["screen_companion_bubble_duration"], 25)
         self.assertEqual(updated["screen_companion_ignore"], "微信, 账单")
         self.assertEqual(self.js("document.getElementById('avatar-screen-interval-value').textContent"), "120 秒")
