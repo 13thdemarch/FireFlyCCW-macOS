@@ -1,0 +1,581 @@
+"""Application preferences, separate from model-provider credentials."""
+
+import json
+import re
+
+from PySide6.QtCore import QObject, QSettings, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices
+
+from fireflyccw.storage_cache import (
+    ALLOWED_CACHE_LIMITS_MB,
+    _is_link,
+    _iter_cache_dirs,
+    _safe_directory,
+    clean_figures,
+    clear_paper_cache,
+    delete_figure_item,
+    delete_paper_cache_item,
+    format_bytes,
+    list_figures,
+    list_paper_cache,
+    prune_paper_cache,
+    resolve_paper_cache_target,
+    storage_stats,
+)
+
+
+DEFAULT_FONT_SIZE = 15
+MIN_FONT_SIZE = 12
+MAX_FONT_SIZE = 22
+DEFAULT_SCREEN_INTERVAL = 90
+MIN_SCREEN_INTERVAL = 20
+MAX_SCREEN_INTERVAL = 1800
+SCREEN_COMPANION_MODES = {"smart", "interval", "manual"}
+SCREEN_COMPANION_STYLES = {"canon", "lively", "quiet", "warm"}
+DEFAULT_SCREEN_STYLE = "canon"
+DEFAULT_BUBBLE_DURATION = 11
+MIN_BUBBLE_DURATION = 4
+MAX_BUBBLE_DURATION = 60
+DEFAULT_RANDOM_INTERVAL_MIN = 120
+DEFAULT_RANDOM_INTERVAL_MAX = 600
+COLOR_PRESETS = {
+    "firefly": {"dark": {"accent": "#5ce5c2", "code": "#f0b27a"}, "light": {"accent": "#148468", "code": "#b84a27"}},
+    "ocean": {"dark": {"accent": "#72c7ff", "code": "#8bd5ff"}, "light": {"accent": "#1769aa", "code": "#1667a8"}},
+    "violet": {"dark": {"accent": "#b8a2ff", "code": "#d2b8ff"}, "light": {"accent": "#7450b5", "code": "#7048aa"}},
+    "rose": {"dark": {"accent": "#ff9fbe", "code": "#ffb0c6"}, "light": {"accent": "#c34b72", "code": "#b63f68"}},
+    "amber": {"dark": {"accent": "#f4c56d", "code": "#f3b36d"}, "light": {"accent": "#a96e12", "code": "#a45d1b"}},
+    "emerald": {"dark": {"accent": "#69e1a8", "code": "#82dcb0"}, "light": {"accent": "#168458", "code": "#18794e"}},
+}
+COLOR_PRESET_NAMES = set(COLOR_PRESETS) | {"custom"}
+COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _parse_font_size(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        size = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        size = int(value.strip())
+    else:
+        return None
+    return size if MIN_FONT_SIZE <= size <= MAX_FONT_SIZE else None
+
+
+def _parse_bool(value, default=True):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        value = value.strip().lower()
+        if value in {"true", "false"}:
+            return value == "true"
+    return default
+
+
+def _parse_color(value):
+    if value == "":
+        return ""
+    if not isinstance(value, str) or not COLOR_RE.fullmatch(value):
+        return None
+    return value.lower()
+
+
+def _parse_color_preset(value):
+    return value if isinstance(value, str) and value in COLOR_PRESET_NAMES else None
+
+
+def _active_palette(prefs):
+    theme = prefs.get("theme", "dark")
+    preset = prefs.get("color_preset", "firefly")
+    base = COLOR_PRESETS.get(preset, COLOR_PRESETS["firefly"])[theme]
+    return {"accent": prefs.get("custom_accent") or base["accent"], "code": prefs.get("custom_code") or base["code"], "bg": prefs.get("custom_bg", "")}
+
+
+def _parse_cache_limit(value):
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return None
+    return value if value in ALLOWED_CACHE_LIMITS_MB else None
+
+
+def _parse_screen_interval(value):
+    if isinstance(value, bool):
+        return None
+    try:
+        sec = int(value)
+    except (TypeError, ValueError):
+        return None
+    return sec if MIN_SCREEN_INTERVAL <= sec <= MAX_SCREEN_INTERVAL else None
+
+
+def _parse_strict_int(value, minimum, maximum):
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if minimum <= value <= maximum else None
+
+
+def _parse_persisted_int(value, minimum, maximum):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        number = int(value.strip())
+    else:
+        return None
+    return number if minimum <= number <= maximum else None
+
+
+class PreferencesBridge(QObject):
+    changed = Signal(str)
+    themeChanged = Signal(str)
+    paletteChanged = Signal(str)
+    screenCompanionChanged = Signal(str)
+
+    def __init__(self, parent, *, root, desktop=None):
+        super().__init__(parent)
+        self.root = root
+        self.desktop = desktop
+        self.settings = QSettings(str(root / "preferences.ini"), QSettings.Format.IniFormat)
+
+    def current(self):
+        start_mode = self.settings.value("start_mode", "chat")
+        if not isinstance(start_mode, str) or start_mode not in {"chat", "writing", "code"}:
+            start_mode = "chat"
+        code_permission_mode = self.settings.value("code_permission_mode", "request_review")
+        if (not isinstance(code_permission_mode, str)
+                or code_permission_mode not in {"request_review", "turbo"}):
+            code_permission_mode = "request_review"
+        theme = self.settings.value("theme", "dark")
+        if theme not in {"dark", "light"}:
+            theme = "dark"
+        font_size = _parse_font_size(self.settings.value("font_size", DEFAULT_FONT_SIZE))
+        if font_size is None:
+            font_size = DEFAULT_FONT_SIZE
+        auto_clean_cache = _parse_bool(self.settings.value("auto_clean_cache", True))
+        paper_cache_limit_mb = _parse_cache_limit(self.settings.value("paper_cache_limit_mb", 500))
+        if paper_cache_limit_mb is None:
+            paper_cache_limit_mb = 500
+        color_preset = _parse_color_preset(self.settings.value("color_preset", "firefly")) or "firefly"
+        custom_accent = _parse_color(self.settings.value("custom_accent", ""))
+        custom_code = _parse_color(self.settings.value("custom_code", ""))
+        custom_bg = _parse_color(self.settings.value("custom_bg", ""))
+        screen_enabled = _parse_bool(self.settings.value("screen_companion_enabled", False), default=False)
+        screen_mode = self.settings.value("screen_companion_mode", "smart")
+        if screen_mode not in SCREEN_COMPANION_MODES:
+            screen_mode = "smart"
+        screen_interval = _parse_screen_interval(self.settings.value("screen_companion_interval", DEFAULT_SCREEN_INTERVAL))
+        if screen_interval is None:
+            screen_interval = DEFAULT_SCREEN_INTERVAL
+        screen_style = self.settings.value("screen_companion_style", DEFAULT_SCREEN_STYLE)
+        if not isinstance(screen_style, str) or screen_style not in SCREEN_COMPANION_STYLES:
+            screen_style = DEFAULT_SCREEN_STYLE
+        bubble_duration = _parse_persisted_int(
+            self.settings.value("screen_companion_bubble_duration", DEFAULT_BUBBLE_DURATION),
+            MIN_BUBBLE_DURATION, MAX_BUBBLE_DURATION,
+        )
+        if bubble_duration is None:
+            bubble_duration = DEFAULT_BUBBLE_DURATION
+        random_interval = _parse_bool(
+            self.settings.value("screen_companion_random_interval", False), default=False,
+        )
+        interval_min = _parse_persisted_int(
+            self.settings.value("screen_companion_interval_min", DEFAULT_RANDOM_INTERVAL_MIN),
+            MIN_SCREEN_INTERVAL, MAX_SCREEN_INTERVAL,
+        ) or DEFAULT_RANDOM_INTERVAL_MIN
+        interval_max = _parse_persisted_int(
+            self.settings.value("screen_companion_interval_max", DEFAULT_RANDOM_INTERVAL_MAX),
+            MIN_SCREEN_INTERVAL, MAX_SCREEN_INTERVAL,
+        ) or DEFAULT_RANDOM_INTERVAL_MAX
+        if interval_min > interval_max:
+            interval_max = interval_min
+        screen_skip_fullscreen = _parse_bool(self.settings.value("screen_companion_skip_fullscreen", True), default=True)
+        screen_ignore = str(self.settings.value("screen_companion_ignore", "") or "").strip()[:500]
+        return {
+            "start_mode": start_mode,
+            "code_permission_mode": code_permission_mode,
+            "send_key": self.settings.value("send_key", "enter"),
+            "theme": theme,
+            "font_size": font_size,
+            "desktop_available": self.desktop is not None,
+            "avatar_width": self.desktop.width() if self.desktop else 430,
+            "avatar_on_top": self.desktop.always_on_top if self.desktop else True,
+            "screen_companion_enabled": screen_enabled,
+            "screen_companion_mode": screen_mode,
+            "screen_companion_interval": screen_interval,
+            "screen_companion_style": screen_style,
+            "screen_companion_bubble_duration": bubble_duration,
+            "screen_companion_random_interval": random_interval,
+            "screen_companion_interval_min": interval_min,
+            "screen_companion_interval_max": interval_max,
+            "screen_companion_skip_fullscreen": screen_skip_fullscreen,
+            "screen_companion_ignore": screen_ignore,
+            "data_path": str(self.root.resolve()),
+            "auto_clean_cache": auto_clean_cache,
+            "paper_cache_limit_mb": paper_cache_limit_mb,
+            "color_preset": color_preset,
+            "custom_accent": custom_accent or "",
+            "custom_code": custom_code or "",
+            "custom_bg": custom_bg or "",
+            "storage": storage_stats(self.root),
+        }
+
+    @Slot(result=str)
+    def snapshot(self):
+        return json.dumps(self.current(), ensure_ascii=False)
+
+    @Slot(str, str, result=str)
+    def setValue(self, name, value):
+        if name == "font_size":
+            parsed = _parse_font_size(value)
+            if parsed is None:
+                return self.result(False, f"字体大小应在 {MIN_FONT_SIZE}–{MAX_FONT_SIZE} 像素之间。")
+            stored = parsed
+        elif name == "paper_cache_limit_mb":
+            parsed = _parse_cache_limit(value)
+            if parsed is None:
+                return self.result(False, "在线文献缓存上限无效。")
+            stored = parsed
+        elif name == "color_preset":
+            stored = _parse_color_preset(value)
+            if stored is None:
+                return self.result(False, "配色预设无效。")
+        else:
+            allowed = {
+                "start_mode": {"chat", "writing", "code"},
+                "code_permission_mode": {"request_review", "turbo"},
+                "send_key": {"enter", "ctrl_enter"},
+                "theme": {"dark", "light"},
+            }
+            if (name not in allowed or not isinstance(value, str)
+                    or value not in allowed[name]):
+                return self.result(False, "设置值无效。")
+            stored = value
+        old = self.settings.value(name)
+        self.settings.setValue(name, stored)
+        self.settings.sync()
+        if self.settings.status() != QSettings.Status.NoError:
+            if old is None:
+                self.settings.remove(name)
+            else:
+                self.settings.setValue(name, old)
+            return self.result(False, "设置未能保存，请检查本地目录是否可写。")
+        if name == "theme":
+            self.themeChanged.emit(stored)
+        if name == "paper_cache_limit_mb" and _parse_bool(self.settings.value("auto_clean_cache", True)):
+            try:
+                prune_paper_cache(self.root)
+            except Exception:
+                pass
+        current = self.current()
+        snapshot = json.dumps(current, ensure_ascii=False)
+        if name == "color_preset":
+            self.paletteChanged.emit(json.dumps(_active_palette(current), ensure_ascii=False))
+        self.changed.emit(snapshot)
+        return self.result(
+            True,
+            "已保存。下次启动生效。" if name == "start_mode" else "已保存并生效。",
+            preferences=current,
+        )
+
+    @Slot(str, str, result=str)
+    def save(self, name, value):
+        return self.setValue(name, value)
+
+    @Slot(str, result=str)
+    def setThemeColors(self, payload_json: str):
+        try:
+            payload = json.loads(payload_json)
+        except (TypeError, ValueError):
+            return self.result(False, "配色数据无效。")
+        if not isinstance(payload, dict):
+            return self.result(False, "配色数据无效。")
+        current = self.current()
+        values = {key: payload.get(key, current[key]) for key in ("color_preset", "custom_accent", "custom_code", "custom_bg")}
+        preset = _parse_color_preset(values["color_preset"])
+        colors = {key: _parse_color(values[key]) for key in ("custom_accent", "custom_code", "custom_bg")}
+        if preset is None or any(value is None for value in colors.values()):
+            return self.result(False, "配色值无效。")
+        old = {key: self.settings.value(key) for key in values}
+        for key, value in (("color_preset", preset), *colors.items()):
+            self.settings.setValue(key, value)
+        self.settings.sync()
+        if self.settings.status() != QSettings.Status.NoError:
+            for key, value in old.items():
+                if value is None:
+                    self.settings.remove(key)
+                else:
+                    self.settings.setValue(key, value)
+            return self.result(False, "设置未能保存，请检查本地目录是否可写。")
+        current = self.current()
+        snapshot = json.dumps(current, ensure_ascii=False)
+        self.paletteChanged.emit(json.dumps(_active_palette(current), ensure_ascii=False))
+        self.changed.emit(snapshot)
+        return self.result(True, "配色已保存并生效。", preferences=current)
+
+    @Slot(result=str)
+    def resetThemeColors(self):
+        result = json.loads(self.setThemeColors(json.dumps({
+            "color_preset": "firefly",
+            "custom_accent": "",
+            "custom_code": "",
+            "custom_bg": "",
+        })))
+        result["message"] = "已恢复默认配色。"
+        return json.dumps(result, ensure_ascii=False)
+
+    @Slot(bool, result=str)
+    def setAutoCleanCache(self, enabled):
+        old = self.settings.value("auto_clean_cache")
+        self.settings.setValue("auto_clean_cache", bool(enabled))
+        self.settings.sync()
+        if self.settings.status() != QSettings.Status.NoError:
+            if old is None:
+                self.settings.remove("auto_clean_cache")
+            else:
+                self.settings.setValue("auto_clean_cache", old)
+            return self.result(False, "设置未能保存，请检查本地目录是否可写。")
+        if enabled:
+            try:
+                prune_paper_cache(self.root)
+                clean_figures(self.root, unreferenced_only=True)
+            except Exception:
+                pass
+        self.changed.emit(self.snapshot())
+        return self.result(True, "已保存并生效。")
+
+    @Slot(result=str)
+    def clearPaperCache(self):
+        result = clear_paper_cache(self.root)
+        self.changed.emit(self.snapshot())
+        if not result["deleted_files"]:
+            message = "当前没有在线文献缓存需要清理。"
+        else:
+            message = f"已清理 {result['deleted_papers']} 篇在线文献缓存，释放 {format_bytes(result['freed_bytes'])}。"
+        return self.result(True, message)
+
+    @Slot(bool, result=str)
+    def clearFigures(self, unreferenced_only=True):
+        try:
+            result = clean_figures(self.root, unreferenced_only=bool(unreferenced_only))
+        except OSError as error:
+            return self.result(False, str(error))
+        self.changed.emit(self.snapshot())
+        if not result["deleted_files"]:
+            message = "当前没有论文配图缓存需要清理。"
+        elif unreferenced_only:
+            message = f"已清理 {result['deleted_files']} 张未引用配图，释放 {format_bytes(result['freed_bytes'])}。"
+        else:
+            message = f"已清空 {result['deleted_files']} 张论文配图缓存，释放 {format_bytes(result['freed_bytes'])}。"
+        return self.result(True, message)
+
+    @Slot(result=str)
+    def listPaperCache(self):
+        return json.dumps({"ok": True, "items": list_paper_cache(self.root)}, ensure_ascii=False)
+
+    @Slot(str, str, result=str)
+    def openPaperCacheItem(self, project_id, digest):
+        target = resolve_paper_cache_target(self.root, project_id, digest)
+        if target is None:
+            return self.result(False, "找不到对应的在线文献缓存。")
+        opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+        return self.result(opened, "已打开缓存文件。" if opened else "无法打开缓存文件。")
+
+    @Slot(str, str, result=str)
+    def deletePaperCacheItem(self, project_id, digest):
+        try:
+            result = delete_paper_cache_item(self.root, project_id, digest)
+        except ValueError as error:
+            return self.result(False, str(error))
+        self.changed.emit(self.snapshot())
+        if result["deleted_files"]:
+            message = f"已删除 {result['deleted_files']} 个缓存文件，释放 {format_bytes(result['freed_bytes'])}。"
+        else:
+            message = "对应的在线文献缓存不存在。"
+        return self.result(True, message)
+
+    @Slot(result=str)
+    def openPaperCacheFolder(self):
+        candidates = list(_iter_cache_dirs(self.root))
+        writing = self.root / "writing"
+        if len(candidates) == 1:
+            target = candidates[0]
+        else:
+            if not writing.exists() and _safe_directory(self.root):
+                try:
+                    writing.mkdir()
+                except OSError:
+                    pass
+            target = writing if _safe_directory(writing) else self.root
+        if not _safe_directory(target):
+            return self.result(False, "缓存目录不存在或路径不安全。")
+        opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(target.absolute())))
+        return self.result(opened, "已打开文献缓存目录。" if opened else "无法打开文献缓存目录。")
+
+    @Slot(result=str)
+    def openFiguresFolder(self):
+        target = self.root / "figures"
+        if not _safe_directory(self.root):
+            return self.result(False, "数据目录不存在或路径不安全。")
+        if target.exists() and _is_link(target):
+            target = self.root
+        elif not target.exists():
+            try:
+                target.mkdir()
+            except OSError:
+                target = self.root
+        if not _safe_directory(target):
+            target = self.root
+        opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(target.absolute())))
+        return self.result(opened, "已打开论文配图目录。" if opened else "无法打开论文配图目录。")
+
+    @Slot(result=str)
+    def listFigures(self):
+        return json.dumps({"ok": True, "items": list_figures(self.root)}, ensure_ascii=False)
+
+    @Slot(str, result=str)
+    def deleteFigureItem(self, figure_id):
+        try:
+            result = delete_figure_item(self.root, figure_id)
+        except ValueError as error:
+            return self.result(False, str(error))
+        self.changed.emit(self.snapshot())
+        if result["deleted_files"]:
+            message = f"已删除配图缓存，释放 {format_bytes(result['freed_bytes'])}。"
+        else:
+            message = "对应的配图缓存不存在。"
+        return self.result(True, message)
+
+    @Slot(int, result=str)
+    def resizeAvatar(self, width):
+        if self.desktop is None:
+            return self.result(False, "桌面角色尚未启动。")
+        if not 240 <= width <= 900:
+            return self.result(False, "角色宽度应在 240–900 像素之间。")
+        self.desktop.set_width(width)
+        return self.desktop_result()
+
+    @Slot(bool, result=str)
+    def setAvatarOnTop(self, enabled):
+        if self.desktop is None:
+            return self.result(False, "桌面角色尚未启动。")
+        self.desktop.set_always_on_top(enabled)
+        return self.desktop_result()
+
+    @Slot(result=str)
+    def resetAvatarPosition(self):
+        if self.desktop is None:
+            return self.result(False, "桌面角色尚未启动。")
+        self.desktop.reset_position()
+        return self.desktop_result()
+
+    @Slot(str, result=str)
+    def setScreenCompanion(self, payload_json: str):
+        try:
+            payload = json.loads(payload_json)
+        except (TypeError, ValueError):
+            return self.result(False, "屏幕陪伴设置无效。")
+        if not isinstance(payload, dict):
+            return self.result(False, "屏幕陪伴设置无效。")
+        current = self.current()
+        enabled = _parse_bool(
+            payload.get("enabled", current["screen_companion_enabled"]),
+            default=current["screen_companion_enabled"],
+        )
+        mode = str(payload.get("mode", current["screen_companion_mode"]) or "smart").strip()
+        if mode not in SCREEN_COMPANION_MODES:
+            return self.result(False, "互动触发方式无效。")
+        interval = _parse_screen_interval(payload.get("interval", current["screen_companion_interval"]))
+        if interval is None:
+            return self.result(False, f"互动间隔应在 {MIN_SCREEN_INTERVAL}–{MAX_SCREEN_INTERVAL} 秒之间。")
+        style = payload.get("style", current["screen_companion_style"])
+        if not isinstance(style, str) or style not in SCREEN_COMPANION_STYLES:
+            return self.result(False, "回复风格无效。")
+        bubble_duration = _parse_strict_int(
+            payload.get("bubble_duration", current["screen_companion_bubble_duration"]),
+            MIN_BUBBLE_DURATION, MAX_BUBBLE_DURATION,
+        )
+        if bubble_duration is None:
+            return self.result(False, f"气泡停留时间应为 {MIN_BUBBLE_DURATION}–{MAX_BUBBLE_DURATION} 秒的整数。")
+        random_interval = _parse_bool(
+            payload.get("random_interval", current["screen_companion_random_interval"]),
+            default=current["screen_companion_random_interval"],
+        )
+        interval_min = _parse_strict_int(
+            payload.get("interval_min", current["screen_companion_interval_min"]),
+            MIN_SCREEN_INTERVAL, MAX_SCREEN_INTERVAL,
+        )
+        if interval_min is None:
+            return self.result(False, f"随机互动间隔的最短时间应为 {MIN_SCREEN_INTERVAL}–{MAX_SCREEN_INTERVAL} 秒的整数。")
+        interval_max = _parse_strict_int(
+            payload.get("interval_max", current["screen_companion_interval_max"]),
+            MIN_SCREEN_INTERVAL, MAX_SCREEN_INTERVAL,
+        )
+        if interval_max is None:
+            return self.result(False, f"随机互动间隔的最长时间应为 {MIN_SCREEN_INTERVAL}–{MAX_SCREEN_INTERVAL} 秒的整数。")
+        if interval_min > interval_max:
+            return self.result(False, "随机互动间隔的最短时间不能大于最长时间。")
+        skip_fullscreen = _parse_bool(
+            payload.get("skip_fullscreen", current["screen_companion_skip_fullscreen"]),
+            default=current["screen_companion_skip_fullscreen"],
+        )
+        ignore = payload.get("ignore", current["screen_companion_ignore"])
+        if not isinstance(ignore, str) or len(ignore) > 500 or any(ord(c) < 32 and c not in "\t\n\r" for c in ignore):
+            return self.result(False, "隐私屏蔽关键词格式无效。")
+        ignore = ignore.strip()
+        updates = {
+            "screen_companion_enabled": enabled,
+            "screen_companion_mode": mode,
+            "screen_companion_interval": interval,
+            "screen_companion_style": style,
+            "screen_companion_bubble_duration": bubble_duration,
+            "screen_companion_random_interval": random_interval,
+            "screen_companion_interval_min": interval_min,
+            "screen_companion_interval_max": interval_max,
+            "screen_companion_skip_fullscreen": skip_fullscreen,
+            "screen_companion_ignore": ignore,
+        }
+        old = {key: self.settings.value(key) for key in updates}
+        for key, value in updates.items():
+            self.settings.setValue(key, value)
+        self.settings.sync()
+        if self.settings.status() != QSettings.Status.NoError:
+            for key, value in old.items():
+                if value is None:
+                    self.settings.remove(key)
+                else:
+                    self.settings.setValue(key, value)
+            return self.result(False, "设置未能保存，请检查本地目录是否可写。")
+        current = self.current()
+        snap = json.dumps(current, ensure_ascii=False)
+        self.screenCompanionChanged.emit(snap)
+        self.changed.emit(snap)
+        return self.result(True, "屏幕陪伴设置已保存并生效。", preferences=current)
+
+    @Slot(result=str)
+    def triggerScreenCompanionNow(self):
+        if self.desktop is None:
+            return self.result(False, "桌面角色尚未启动，请启动桌面应用后体验。")
+        started = bool(self.desktop.trigger_screen_companion_now())
+        if started:
+            return self.result(True, "流萤正在看你的屏幕，马上在桌面气泡里回复你…")
+        return self.result(False, "当前未能触发看屏互动（可能正在处理或命中隐私窗口）。")
+
+    def desktop_result(self):
+        if self.desktop.settings.status() != QSettings.Status.NoError:
+            return self.result(False, "当前已生效，但未能保存桌面角色设置。")
+        self.changed.emit(self.snapshot())
+        return self.result(True, "已保存并生效。")
+
+    @Slot(result=str)
+    def openDataFolder(self):
+        opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.root.resolve())))
+        return self.result(opened, "已打开数据目录。" if opened else "无法打开数据目录。")
+
+    def result(self, ok, message, *, preferences=None):
+        return json.dumps({
+            "ok": ok,
+            "message": message,
+            "preferences": self.current() if preferences is None else preferences,
+        }, ensure_ascii=False)

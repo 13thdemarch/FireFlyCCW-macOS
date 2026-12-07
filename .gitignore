@@ -1,0 +1,35 @@
+# Python environments and caches
+.venv/
+__pycache__/
+*.py[cod]
+*.pyc
+.pytest_cache/
+
+# Local configuration and runtime data
+.env
+.env.*
+!.env.example
+.fireflycw/
+.playwright-cli/
+output/
+NVIDIA Corporation/
+
+# Build artifacts
+dist/
+build/
+*.egg-info/
+
+# Coverage and local tooling output
+.coverage
+coverage.xml
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.tox/
+*.log
+
+# Internal development notes and local evaluation harnesses
+docs/superpowers/
+docs/plans/
+benchmarks/
+tests/test_screen_persona_eval.py

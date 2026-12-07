@@ -1,0 +1,57 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fireflyccw"
+version = "0.1.0"
+description = "Independent chat, academic writing, and coding modes powered by Deep Agents."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "deepagents==0.7.43",
+    "langchain>=1.5,<2",
+    "langchain-core>=1.8,<2",
+    "langchain-anthropic==1.7.13",
+    "langchain-openai==1.8.5",
+    "langgraph>=1.2,<2",
+    "langgraph-checkpoint-sqlite==3.1.3",
+    "pydantic>=2,<3",
+    "openai>=1,<4",
+    "anthropic>=0.40,<3",
+    "python-dotenv>=1.1,<2",
+    "PySide6==6.10.3",
+    "python-docx>=1.2,<2",
+    "markdown-it-py>=4,<5",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8,<10",
+    "hatchling>=1.27,<2",
+]
+
+[project.scripts]
+fireflyccw = "fireflyccw.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/whereareme/FireFlyCCW"
+Repository = "https://github.com/whereareme/FireFlyCCW"
+Issues = "https://github.com/whereareme/FireFlyCCW/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fireflyccw"]
+# packages includes Python package files; artifacts keeps static runtime assets
+# in wheels even when VCS ignore rules would otherwise exclude them.
+artifacts = [
+    "src/fireflyccw/conversation/web/**",
+    "src/fireflyccw/live2d/assets/**",
+    "src/fireflyccw/live2d/web/**",
+    "src/fireflyccw/live2d/ATTRIBUTION.md",
+    "src/fireflyccw/live2d/UPSTREAM-LICENSE",
+    "src/fireflyccw/character/firefly/**",
+    "src/fireflyccw/coding/skills/**",
+    "src/fireflyccw/writing/academic/**",
+]

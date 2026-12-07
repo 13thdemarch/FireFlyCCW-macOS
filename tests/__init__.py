@@ -1,0 +1,1 @@
+"""Scoped FireFlyCCW regression checks."""

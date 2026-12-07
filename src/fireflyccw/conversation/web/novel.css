@@ -1,0 +1,86 @@
+/* Both tracks keep the same compact composer and single collapsible sidebar. */
+#writing-track-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-subtle);
+  flex-shrink: 0;
+}
+#writing-track-switch button {
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: var(--xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+#writing-track-switch button:hover { color: var(--ink); background: var(--surface-hover); }
+#writing-track-switch button.active {
+  border-color: var(--accent-ring);
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: var(--shadow-card);
+}
+.mode-pill-group[hidden], .writing-novel-panel[hidden], .writing-novel-panel [hidden],
+.writing-rail-tabs > button[hidden] { display: none; }
+.writing-right-sidebar #writing-novel-close { display: none; }
+.writing-rail-tabs > button { flex: 1 1 0; min-width: 0; white-space: nowrap; }
+.writing-rail-tabs #writing-novel-badge {
+  position: static; flex: 0 0 auto; min-width: 14px; max-width: 22px; padding: 0 2px;
+  overflow: hidden; text-overflow: ellipsis; border-radius: 99px; background: var(--accent-soft);
+  color: var(--accent); font-size: 9px; line-height: 16px; font-variant-numeric: tabular-nums; text-align: center;
+}
+.writing-novel-panel {
+  display: flex; flex-direction: column; flex: 1; width: 100%; min-width: 0; min-height: 0;
+  background: var(--bg-elevated);
+}
+.novel-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.novel-panel-heading { min-width: 0; }
+.novel-panel-heading h2 { margin: 0; font-size: 15px; }
+.novel-panel-heading p { margin: 3px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
+.novel-panel-actions { display: flex; flex-shrink: 0; gap: 3px; }
+.novel-feedback { margin: 6px 12px; color: var(--muted); font-size: var(--xs); overflow-wrap: anywhere; }
+.novel-feedback:empty { display: none; }
+.novel-feedback[data-error="true"] { color: var(--danger); }
+.novel-tabs { display: flex; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.novel-tabs button { flex: 1; padding: 7px 4px; border-radius: 7px; font-size: var(--xs); color: var(--muted); white-space: nowrap; }
+.novel-tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.novel-panel-scroll { min-height: 0; overflow: auto; padding: 10px 12px; scrollbar-gutter: stable; }
+.novel-section-title { margin: 14px 0 8px; color: var(--muted); font-size: var(--xs); font-weight: 500; }
+.novel-card { margin-bottom: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-subtle); overflow-wrap: anywhere; }
+.novel-card h3 { margin: 0; color: var(--ink); font-size: var(--small); line-height: 1.6; }
+.novel-card-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.novel-chip { display: inline-block; margin: 5px 0; padding: 2px 6px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-size: var(--xs); }
+.novel-fields { margin: 8px 0; font-size: var(--xs); line-height: 1.7; }
+.novel-fields dt { margin-top: 6px; color: var(--muted); }
+.novel-fields dd { margin: 2px 0 0; color: var(--ink-secondary); white-space: pre-wrap; }
+.novel-knowledge { padding: 8px 10px; border-left: 2px solid var(--accent); border-radius: 6px; background: var(--accent-soft); font-size: var(--xs); line-height: 1.7; }
+.novel-knowledge strong { color: var(--accent); font-weight: 500; }
+.novel-knowledge p { margin: 3px 0 0; color: var(--ink-secondary); white-space: pre-wrap; }
+.novel-unresolved { border-color: #b99a55; }
+.novel-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.novel-card-actions button { padding: 4px 7px; border-radius: 6px; font-size: var(--xs); }
+.novel-card-actions .novel-delete { margin-left: auto; color: var(--muted); }
+.novel-card-actions .novel-delete:hover { background: var(--danger-soft); color: var(--danger); }
+.novel-add-drawer { margin: 12px 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.novel-add-drawer summary { cursor: pointer; color: var(--muted); font-size: var(--xs); line-height: 1.8; }
+.novel-form { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.novel-form label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: var(--xs); }
+.novel-form input, .novel-form textarea, .novel-form select {
+  box-sizing: border-box; width: 100%; min-width: 0; padding: 7px 9px; border: 1px solid var(--line);
+  border-radius: 7px; background: var(--surface-subtle); color: var(--ink); font: inherit;
+}
+.novel-form textarea { resize: vertical; }
+.novel-empty { padding: 20px 4px; text-align: center; color: var(--muted); font-size: var(--small); line-height: 1.8; }
+.novel-empty .novel-card-actions { justify-content: center; }
+.writing-novel-panel button:hover:not(:disabled) { background: var(--surface-hover); color: var(--ink); }
+.writing-novel-panel button:disabled { opacity: .5; cursor: default; }
+.writing-novel-panel button:focus-visible, .writing-novel-panel summary:focus-visible,
+.novel-form input:focus-visible, .novel-form textarea:focus-visible, .novel-form select:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}

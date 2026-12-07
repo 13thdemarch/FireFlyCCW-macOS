@@ -1,0 +1,1 @@
+"""FireFlyCCW application foundation."""

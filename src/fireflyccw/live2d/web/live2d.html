@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FireFlyCCW Live2D</title>
+  <style>
+    html, body, #stage, canvas { width:100%; height:100%; margin:0; overflow:hidden; background:transparent; }
+    #status { position:fixed; bottom:12px; left:12px; right:12px; padding:10px; border-radius:8px;
+      color:#214c46; background:rgba(242,250,247,.94); font:13px "Microsoft YaHei",sans-serif; }
+    #status:empty { display:none; }
+  </style>
+  <script defer src="/vendor/pixi.min.js"></script>
+  <script defer src="/assets/live2d/Core/live2dcubismcore.min.js"></script>
+  <script defer src="/vendor/pixi-live2d-display-cubism4.min.js"></script>
+  <script defer src="/renderer.js"></script>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="firefly-live2d"></canvas>
+    <div id="status">正在加载流萤…</div>
+  </div>
+</body>
+</html>

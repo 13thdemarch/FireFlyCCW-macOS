@@ -1,0 +1,3148 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const isProjectMode = mode => window.FireflyCode?.isProjectMode ? window.FireflyCode.isProjectMode(mode) : (mode === "writing" || mode === "code");
+const parseBridgePayload = (raw, fallback = null) => window.FireflyBridgeUtils
+  ? window.FireflyBridgeUtils.parseBridgeJson(raw, fallback)
+  : (() => {
+    if (raw == null || raw === "") return fallback;
+    if (typeof raw === "object") return raw;
+    if (typeof raw !== "string") return fallback;
+    try { const parsed = JSON.parse(raw); return parsed === undefined ? fallback : parsed; }
+    catch (_) { return fallback; }
+  })();
+let bridge, settingsBridge, state, previousKey, previousCount = -1, submitted = null;
+function invokeBridge(method, args, callback) {
+  if (typeof method !== "function") return false;
+  let settled = false;
+  const done = raw => {
+    if (settled) return;
+    settled = true;
+    callback(parseBridgePayload(raw, {ok: false, error: "操作失败。"}));
+  };
+  try {
+    const result = method(...args, done);
+    if (result?.then) result.then(done, () => done({ok: false, error: "操作失败。"}));
+    else if (result && typeof result === "object") done(result);
+    else if (typeof result === "string") done(result);
+  } catch (_) {
+    done({ok: false, error: "操作失败。"});
+  }
+  return true;
+}
+function revealNotice(message) {
+  const notice = $("notice") || $("preferences-status");
+  if (!notice) return;
+  notice.textContent = message || "";
+  notice.dataset.tone = "error";
+  if (message) window.setTimeout(() => {
+    if (notice.textContent === message) notice.textContent = "";
+  }, 3600);
+}
+window.fireflyRevealFile = payload => new Promise(resolve => {
+  if (!bridge?.revealInFileManager) {
+    revealNotice("当前环境不支持在文件管理器中打开。");
+    resolve({ok: false, error: "当前环境不支持在文件管理器中打开。"});
+    return;
+  }
+  invokeBridge(bridge.revealInFileManager.bind(bridge), [JSON.stringify(payload || {})], result => {
+    if (!result?.ok) revealNotice(result?.error || "无法在文件管理器中打开。");
+    resolve(result || {ok: false, error: "操作失败。"});
+  });
+});
+window.fireflyContextMenu = (() => {
+  let menu = null;
+  const close = () => {
+    if (!menu) return;
+    menu.hidden = true;
+    menu.replaceChildren();
+  };
+  const ensure = () => {
+    if (menu) return menu;
+    menu = document.createElement("div");
+    menu.className = "firefly-context-menu";
+    menu.hidden = true;
+    menu.setAttribute("role", "menu");
+    document.body.append(menu);
+    return menu;
+  };
+  const open = (x, y, items = []) => {
+    const target = ensure();
+    const host = document.querySelector("dialog[open]") || document.body;
+    if (target.parentNode !== host) host.append(target);
+    target.replaceChildren();
+    for (const item of items) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "firefly-context-menu-item";
+      button.setAttribute("role", "menuitem");
+      if (item.icon) button.append(item.icon);
+      button.append(document.createTextNode(item.label || ""));
+      button.onclick = event => {
+        event.stopPropagation();
+        close();
+        item.action?.();
+      };
+      target.append(button);
+    }
+    if (!items.length) return;
+    target.hidden = false;
+    target.style.left = `${Math.max(8, x)}px`;
+    target.style.top = `${Math.max(8, y)}px`;
+    const rect = target.getBoundingClientRect();
+    target.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
+    target.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;
+    target.querySelector("button")?.focus();
+  };
+  const folderIcon = () => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("d", "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z");
+    svg.append(path);
+    return svg;
+  };
+  document.addEventListener("click", event => {
+    if (!menu?.contains(event.target)) close();
+  });
+  document.addEventListener("keydown", event => { if (event.key === "Escape") close(); });
+  window.addEventListener("blur", close);
+  window.addEventListener("scroll", close, true);
+  return {
+    open,
+    close,
+    revealItem: payload => ({label: "在文件管理器中打开", icon: folderIcon(), action: () => window.fireflyRevealFile(payload)}),
+  };
+})();
+let settingsState, settingsBusy = false;
+let settingsOperation = null;
+const searchClearKeys = {keenable: false, tavily: false};
+const literatureClearKeys = {openalex: false, s2: false};
+const literatureProviders = {openalex: "openalex", s2: "semantic_scholar"};
+const searchQuotaState = {
+  keenable: {status: "idle"},
+  tavily: {status: "idle"},
+};
+let preferencesBridge, preferencesState = {start_mode: "chat", send_key: "enter"};
+let settingsModels = [], catalogPurpose = null, editingApi = "", cacheTime = null;
+let selectionChange = null;
+let settingsModelMode = "chat";
+const apiDrafts = new Map();
+const drafts = new Map();
+const expandedThinking = new Set();
+const expandedLiveThinking = new Set();
+let liveView = null;
+let liveTimer = null;
+let pendingStreamUpdate = null;
+let streamRenderFrame = null;
+const renderedMessages = new Map();
+const figureCache = new Map();
+window.fireflyHydrateFigures = container => {
+  if (!bridge?.getFigure) return;
+  for (const img of container.querySelectorAll(".md-figure-img[data-figure-id]")) {
+    const id = img.dataset.figureId;
+    if (!/^[0-9a-f]{32}\.png$/.test(id)) continue;
+    const apply = url => {
+      if (url && img.getAttribute("src") !== url) img.src = url;
+    };
+    if (!figureCache.has(id)) {
+      let resolvePending;
+      const pending = new Promise(resolve => { resolvePending = resolve; });
+      figureCache.set(id, pending);
+      bridge.getFigure(id, raw => {
+        // A cleared/replaced entry must not be repopulated by an older request.
+        if (figureCache.get(id) !== pending) { resolvePending(""); return; }
+        let url = "";
+        const value = parseBridgePayload(raw);
+        if (value?.ok && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(value.data_url)) url = value.data_url;
+        figureCache.set(id, url);
+        resolvePending(url);
+      });
+    }
+    const cached = figureCache.get(id);
+    if (typeof cached === "string") apply(cached);
+    else cached.then(apply);
+  }
+};
+window.fireflyCopyText = text => new Promise(resolve => {
+  if (!bridge?.copyText) { resolve(false); return; }
+  try {
+    bridge.copyText(String(text ?? ""), ok => resolve(Boolean(ok)));
+  } catch (_) {
+    resolve(false);
+  }
+});
+
+let activeFigureId = "";
+let activeAttachmentId = "";
+let lightboxRequest = 0;
+function openFigure(img) {
+  const isFigure = Boolean(img?.matches(".md-figure-img"));
+  const isAttachment = Boolean(img?.matches(".attachment-preview"));
+  if (!isFigure && !isAttachment) return;
+  const src = img.getAttribute("src") || "";
+  if (!src.startsWith("data:image/")) return;
+  const dialog = $("figure-lightbox");
+  const preview = dialog.querySelector("img");
+  const seq = ++lightboxRequest;
+  activeFigureId = isFigure ? (img.dataset.figureId || "") : "";
+  activeAttachmentId = isAttachment ? (img.dataset.attachmentId || "") : "";
+  preview.src = img.src;
+  preview.alt = img.alt;
+  dialog.querySelector("figcaption").textContent = img.alt;
+  if ($("figure-lightbox-status")) $("figure-lightbox-status").textContent = "";
+  if ($("figure-lightbox-save")) $("figure-lightbox-save").hidden = !activeFigureId && !activeAttachmentId;
+  if (!dialog.open) dialog.showModal();
+  if (activeAttachmentId && bridge?.getAttachmentImage) {
+    bridge.getAttachmentImage(activeAttachmentId, raw => {
+      if (seq !== lightboxRequest || !dialog.open) return;
+      const res = parseBridgePayload(raw);
+      if (res?.ok && typeof res.data_url === "string" && res.data_url.startsWith("data:image/")) {
+        preview.src = res.data_url;
+      }
+    });
+  }
+}
+document.addEventListener("click", event => openFigure(event.target));
+document.addEventListener("keydown", event => {
+  if ((event.key === "Enter" || event.key === " ") && event.target.matches(".md-figure-img, .attachment-preview")) {
+    event.preventDefault();
+    openFigure(event.target);
+  }
+});
+$("figure-lightbox-close").onclick = () => $("figure-lightbox").close();
+if ($("figure-lightbox-save")) {
+  $("figure-lightbox-save").onclick = () => {
+    const showStatus = raw => {
+      const res = parseBridgePayload(raw);
+      if (res?.message && $("figure-lightbox-status")) $("figure-lightbox-status").textContent = res.message;
+    };
+    if (activeFigureId && bridge?.saveFigure) {
+      bridge.saveFigure(activeFigureId, showStatus);
+    } else if (activeAttachmentId && bridge?.saveAttachmentImage) {
+      bridge.saveAttachmentImage(activeAttachmentId, showStatus);
+    }
+  };
+}
+$("figure-lightbox").addEventListener("click", event => {
+  const dialog = event.currentTarget;
+  const rect = dialog.getBoundingClientRect();
+  if (event.target === dialog && (event.clientX < rect.left || event.clientX > rect.right ||
+      event.clientY < rect.top || event.clientY > rect.bottom)) dialog.close();
+});
+let contextRevealToken = 0;
+document.addEventListener("contextmenu", () => {
+  ++contextRevealToken;
+  window.fireflyContextMenu?.close();
+}, true);
+document.addEventListener("contextmenu", event => {
+  if (event.defaultPrevented) return;
+  const target = event.target;
+  const figure = target.closest?.(".md-figure-img") || target.closest?.(".md-figure")?.querySelector?.(".md-figure-img");
+  const lightboxImage = target.closest?.(".figure-lightbox img");
+  const attachment = target.closest?.(".attachment-card");
+  const payload = figure?.dataset.figureId
+    ? {kind: "figure", figure_id: figure.dataset.figureId || "", conversation_id: state?.active || ""}
+    : lightboxImage && activeFigureId
+      ? {kind: "figure", figure_id: activeFigureId, conversation_id: state?.active || ""}
+      : lightboxImage && activeAttachmentId
+        ? {kind: "attachment", attachment_id: activeAttachmentId, conversation_id: state?.active || ""}
+      : attachment && attachment.dataset.attachmentId
+        ? {kind: "attachment", attachment_id: attachment.dataset.attachmentId, conversation_id: state?.active || ""}
+        : null;
+  if (!payload) return;
+  event.preventDefault();
+  window.fireflyContextMenu?.open(event.clientX, event.clientY, [
+    window.fireflyContextMenu.revealItem(payload),
+  ]);
+});
+const messagesRoot = $("messages");
+messagesRoot?.addEventListener("contextmenu", event => {
+  if (event.defaultPrevented) return;
+  const code = event.target.closest?.(".message.assistant .md-inline-code");
+  if (!code || code.classList.contains("md-inline-code-diff")) return;
+  const rawText = code.textContent.trim();
+  if (!rawText) return;
+  event.preventDefault();
+  const token = contextRevealToken;
+  const payload = {kind: "auto", path: rawText, conversation_id: state?.active || ""};
+  if (!bridge?.canRevealFile) return;
+  invokeBridge(bridge.canRevealFile.bind(bridge), [JSON.stringify(payload)], result => {
+    if (token !== contextRevealToken || !result?.ok) return;
+    window.fireflyContextMenu?.open(event.clientX, event.clientY, [
+      window.fireflyContextMenu.revealItem(payload),
+    ]);
+  });
+});
+let compactingView = null;
+
+function thinkingSummary(value, live = false) {
+  const steps = value.steps || [];
+  const parts = ["思考过程"];
+  if (live) {
+    const running = steps.find(step => step.status === "running");
+    parts.push(running ? `正在调用：${running.label}` : value.content ? "正在回复…" : "正在思考…");
+  }
+  if (steps.length) parts.push(`${steps.length} 步`);
+  parts.push(`${((value.duration_ms || 0) / 1000).toFixed(1)} 秒`);
+  return parts.join(" · ");
+}
+function timeGreeting(hour = new Date().getHours()) {
+  if (hour < 6) return "深夜也别忘了给自己留一点温柔。";
+  if (hour < 9) return "早安，今天也慢慢来就好。";
+  if (hour < 12) return "上午好，灵感正在悄悄靠近。";
+  if (hour < 18) return "午后好，和我一起把思绪理清吧。";
+  if (hour < 22) return "晚上好，今天辛苦了，我在这里。";
+  return "夜深了，先让心绪安静下来吧。";
+}
+function updateCompanionPresence(next) {
+  const card = $("companion-card");
+  const badge = $("companion-badge");
+  const message = $("companion-message");
+  if (!card || !badge || !message || !next) return;
+  const writing = next.mode === "writing";
+  const code = next.mode === "code";
+  const busy = Boolean(next.busy);
+  const compacting = Boolean(next.compacting);
+  card.dataset.state = compacting ? "compacting" : busy ? "busy" : code ? "code" : writing ? "writing" : "idle";
+  const texts = [
+    [badge, code ? "伴码中" : writing ? "伴写中" : "陪伴中"],
+    [message, compacting ? "整理记忆…" :
+      busy ? (code ? "推演代码中…" : writing ? "梳理文稿…" : "认真思索…") : code ? "星光伴码" : writing ? "暖灯候你" : "微光常在"],
+    [$("greeting"), code ? window.FireflyCode.copy.greeting : writing ? "把想法，写成下一段。" : timeGreeting()],
+    [$("subtitle"), code ? window.FireflyCode.copy.subtitle : writing ? "流萤陪你搭建提纲、打磨论证，让每一页更清晰。" : "从一个念头开始，流萤在这里。"],
+    [$("welcome-atmosphere"), code ? "星光下，和流萤一起把每一行写好。" : writing ? "暖灯下，和流萤一起把这一页写好。" : "「会找到的，属于我的梦…」"],
+  ];
+  for (const [element, text] of texts) {
+    if (element.textContent !== text) element.textContent = text;
+  }
+}
+let companionClock = null;
+function syncCompanionClock() {
+  clearTimeout(companionClock);
+  companionClock = null;
+  document.body.classList.toggle("page-hidden", document.hidden);
+  if (document.hidden) return;
+  updateCompanionPresence(state);
+  const now = new Date();
+  const nextHour = new Date(now);
+  nextHour.setHours(now.getHours() + 1, 0, 0, 0);
+  companionClock = setTimeout(syncCompanionClock, nextHour - now);
+}
+document.addEventListener("visibilitychange", syncCompanionClock);
+syncCompanionClock();
+function assistantLabel(mode) {
+  const project = isProjectMode(mode);
+  const label = document.createElement("div");
+  label.className = "message-label";
+  const avatar = document.createElement(project ? "span" : "img");
+  if (project) {
+    avatar.className = "message-avatar-emblem";
+    avatar.setAttribute("aria-hidden", "true");
+    avatar.append(document.querySelector(mode === "code" ? ".welcome-code-emblem svg" : ".welcome-emblem svg").cloneNode(true));
+  } else {
+    avatar.className = "message-avatar";
+    avatar.src = "assets/firefly_avatar.png";
+    avatar.alt = "";
+    avatar.draggable = false;
+  }
+  label.append(avatar);
+  const name = document.createElement("span");
+  name.className = "message-author-name";
+  name.textContent = mode === "code" ? "编程助手" : "流萤";
+  label.append(name);
+  if (project) {
+    const badge = document.createElement("span");
+    badge.className = "message-mode-badge";
+    badge.textContent = mode === "code" ? "编程" : "写作陪伴";
+    label.append(badge);
+  }
+  return label;
+}
+const reviewCardExpanded = new Map();
+function reviewCard(review, conversationId = "") {
+  if (!review?.files?.length) return null;
+  const card = document.createElement("section");
+  card.className = "inline-review-card";
+  const reviewKey = review.run_id || review.id || `${conversationId}:${review.files[0]?.path || ""}`;
+  const bar = document.createElement("div");
+  bar.className = "inline-review-bar";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "inline-review-toggle";
+  toggle.setAttribute("aria-expanded", String(Boolean(reviewCardExpanded.get(reviewKey))));
+  const title = document.createElement("strong");
+  title.textContent = `${review.change_count ?? review.files.length} 个文件已改动`;
+  const added = document.createElement("span");
+  added.className = "inline-review-add";
+  added.textContent = `+${review.added_lines || 0}`;
+  const deleted = document.createElement("span");
+  deleted.className = "inline-review-del";
+  deleted.textContent = `-${review.deleted_lines || 0}`;
+  const chevron = document.createElement("span");
+  chevron.className = "inline-review-chevron";
+  chevron.textContent = "›";
+  toggle.append(title, added, deleted, chevron);
+  const files = document.createElement("div");
+  files.className = "inline-review-files";
+  files.hidden = !reviewCardExpanded.get(reviewKey);
+  const setExpanded = expanded => {
+    reviewCardExpanded.set(reviewKey, expanded);
+    files.hidden = !expanded;
+    toggle.setAttribute("aria-expanded", String(expanded));
+    toggle.classList.toggle("is-expanded", expanded);
+    card.classList.toggle("is-expanded", expanded);
+  };
+  setExpanded(Boolean(reviewCardExpanded.get(reviewKey)));
+  toggle.onclick = () => setExpanded(files.hidden);
+  for (const file of review.files) {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "inline-review-file";
+    item.dataset.path = file.path || "";
+    item.dataset.runId = review.run_id || "";
+    item.title = `审视 ${file.path}`;
+    const badge = document.createElement("span");
+    const kind = file.kind || "modified";
+    badge.className = `inline-review-kind inline-review-kind-${kind}`;
+    badge.textContent = kind === "added" ? "新增" : kind === "deleted" ? "删除" : "修改";
+    const name = document.createElement("span");
+    name.className = "inline-review-file-path";
+    name.textContent = file.path;
+    name.title = file.path;
+    const stats = document.createElement("span");
+    stats.className = "inline-review-file-stats";
+    const fileAdded = document.createElement("span");
+    fileAdded.className = "inline-review-add";
+    fileAdded.textContent = `+${file.added_lines || 0}`;
+    const fileDeleted = document.createElement("span");
+    fileDeleted.className = "inline-review-del";
+    fileDeleted.textContent = `-${file.deleted_lines || 0}`;
+    stats.append(fileAdded, document.createTextNode(" "), fileDeleted);
+    item.append(badge, name, stats);
+    item.onclick = () => window.reviewUI?.openAt(review.run_id, file.path);
+    item.oncontextmenu = event => {
+      event.preventDefault();
+      window.fireflyContextMenu?.open(event.clientX, event.clientY, [
+        window.fireflyContextMenu.revealItem({
+          kind: "workspace", path: file.path, conversation_id: conversationId || state?.active || "",
+        }),
+      ]);
+    };
+    files.append(item);
+  }
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "inline-review-open";
+  open.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h5"/></svg><span>审视</span>`;
+  open.onclick = () => window.reviewUI?.openAt(review.run_id, review.files[0]?.path || "");
+  bar.append(toggle, open);
+  card.append(bar, files);
+  return card;
+}
+function thinkingCard(value, key, live = false) {
+  const card = document.createElement("details");
+  card.className = `thinking-card${live ? " thinking-live" : ""}`;
+  card.open = live ? expandedLiveThinking.has(key) : expandedThinking.has(key);
+  const summary = document.createElement("summary");
+  const indicator = document.createElement("span");
+  indicator.className = "thinking-indicator";
+  indicator.setAttribute("aria-hidden", "true");
+  const summaryText = document.createElement("span");
+  summaryText.className = "thinking-summary-text";
+  summaryText.textContent = thinkingSummary(value, live);
+  const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  chevron.setAttribute("class", "thinking-chevron");
+  chevron.setAttribute("viewBox", "0 0 24 24");
+  chevron.setAttribute("aria-hidden", "true");
+  const chevronPath = document.createElementNS(chevron.namespaceURI, "path");
+  chevronPath.setAttribute("d", "m9 6 6 6-6 6");
+  chevron.append(chevronPath);
+  summary.append(indicator, summaryText, chevron);
+  const body = document.createElement("div");
+  body.className = "thinking-body";
+  const steps = document.createElement("ol");
+  steps.className = "thinking-steps";
+  const reasoning = document.createElement("div");
+  reasoning.className = "thinking-reasoning";
+  reasoning.tabIndex = 0;
+  reasoning.setAttribute("aria-label", "模型推理文字");
+  body.append(steps, reasoning);
+  card.append(summary, body);
+  let disclosureAnimation = null, expanding = card.open;
+  summary.addEventListener("click", event => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || body.hidden) return;
+    event.preventDefault();
+    const startHeight = card.getBoundingClientRect().height;
+    expanding = disclosureAnimation ? !expanding : !card.open;
+    disclosureAnimation?.cancel();
+    card.open = true;
+    const endHeight = expanding ? card.scrollHeight : summary.offsetHeight;
+    card.classList.add("thinking-animating");
+    disclosureAnimation = card.animate(
+      [{height: `${startHeight}px`}, {height: `${endHeight}px`}],
+      {duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)"},
+    );
+    disclosureAnimation.onfinish = () => {
+      card.open = expanding;
+      card.classList.remove("thinking-animating");
+      disclosureAnimation = null;
+    };
+  });
+  card.addEventListener("toggle", () => {
+    if (!card.isConnected) return;
+    if (live) {
+      if (card.open) expandedLiveThinking.add(key); else expandedLiveThinking.delete(key);
+    } else {
+      if (card.open) expandedThinking.add(key); else expandedThinking.delete(key);
+    }
+  });
+  updateThinking(card, value, live);
+  return card;
+}
+function updateThinking(card, value, live) {
+  const summaryText = card.querySelector(".thinking-summary-text") || card.querySelector("summary");
+  summaryText.textContent = thinkingSummary(value, live);
+  const body = card.querySelector(".thinking-body");
+  const list = card.querySelector(".thinking-steps");
+  const signature = JSON.stringify(value.steps || []);
+  if (list.dataset.signature !== signature) {
+    list.dataset.signature = signature;
+    list.replaceChildren();
+    for (const step of value.steps || []) {
+      const row = document.createElement("li");
+      row.className = `thinking-step ${["running", "done", "error"].includes(step.status) ? step.status : "error"}`;
+      const heading = document.createElement("div");
+      heading.className = "thinking-step-heading";
+      const label = document.createElement("span");
+      label.textContent = step.label;
+      const status = document.createElement("span");
+      status.className = "thinking-step-status";
+      status.textContent = step.status === "running" ? "进行中" : step.status === "done" ? "完成" : "失败";
+      heading.append(label, status);
+      row.append(heading);
+      if (step.detail || step.result) {
+        const detail = document.createElement("div");
+        detail.className = "thinking-step-detail";
+        detail.textContent = [step.detail, step.result].filter(Boolean).join(" · ");
+        row.append(detail);
+      }
+      list.append(row);
+    }
+  }
+  list.hidden = !value.steps?.length;
+  const reasoning = card.querySelector(".thinking-reasoning");
+  const follow = reasoning.scrollHeight - reasoning.scrollTop - reasoning.clientHeight < 40;
+  if (reasoning.textContent !== value.reasoning) reasoning.textContent = value.reasoning || "";
+  reasoning.hidden = !value.reasoning;
+  body.hidden = !value.steps?.length && !value.reasoning;
+  if (live && card.open && follow) reasoning.scrollTop = reasoning.scrollHeight;
+}
+function stopLiveTimer() {
+  if (liveTimer !== null) {
+    clearInterval(liveTimer);
+    liveTimer = null;
+  }
+}
+function updateLiveTimerDisplay() {
+  if (!liveView?.card) return;
+  const summaryText = liveView.card.querySelector(".thinking-summary-text") || liveView.card.querySelector("summary");
+  if (!summaryText) return;
+  summaryText.textContent = thinkingSummary({
+    ...liveView.value,
+    duration_ms: liveView.value.duration_ms + performance.now() - liveView.received,
+  }, true);
+}
+function startLiveTimer() {
+  if (liveTimer !== null || document.hidden || document.visibilityState === "hidden") return;
+  liveTimer = setInterval(() => {
+    if (!state?.live || !liveView?.block.isConnected) {
+      stopLiveTimer();
+      return;
+    }
+    updateLiveTimerDisplay();
+  }, 250);
+}
+function renderLive(value, enter = true) {
+  const key = `${value.conversation_id}:${value.message_id}`;
+  const messages = $("messages");
+  const follow = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 100;
+  if (!liveView || liveView.key !== key || !liveView.block.isConnected) {
+    const block = document.createElement("article");
+    block.className = "message assistant live-message";
+    if (enter) block.classList.add("message-enter");
+    const label = assistantLabel(value.mode);
+    const card = thinkingCard(value, key, true);
+    const text = document.createElement("div");
+    text.className = "message-text";
+    block.append(label, card, text);
+    messages.append(block);
+    liveView = {key, block, card, text};
+  }
+  liveView.value = value;
+  liveView.received = performance.now();
+  startLiveTimer();
+  updateThinking(liveView.card, value, true);
+  if (window.fireflyMarkdown?.renderStreaming) window.fireflyMarkdown.renderStreaming(liveView.text, value.content || "");
+  else if (window.fireflyMarkdown) window.fireflyMarkdown.render(liveView.text, value.content || "");
+  else liveView.text.textContent = value.content || "";
+  liveView.text.hidden = !value.content;
+  if (follow) messages.scrollTop = messages.scrollHeight;
+}
+function streamUpdate(raw) {
+  const value = parseBridgePayload(raw);
+  if (!value || typeof value !== "object") return;
+  if (!state?.live || state.active !== value.conversation_id || state.mode !== value.mode
+      || state.busy !== value.conversation_id || state.live.message_id !== value.message_id) return;
+  state.live = value;
+  pendingStreamUpdate = value;
+  if (document.hidden || document.visibilityState === "hidden") return;
+  if (typeof requestAnimationFrame !== "function") {
+    flushPendingStreamRender();
+    return;
+  }
+  if (streamRenderFrame !== null) return;
+  streamRenderFrame = requestAnimationFrame(() => {
+    streamRenderFrame = null;
+    flushPendingStreamRender();
+  });
+}
+function flushPendingStreamRender() {
+  if (streamRenderFrame !== null && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(streamRenderFrame);
+  }
+  streamRenderFrame = null;
+  if (!pendingStreamUpdate) return;
+  const value = pendingStreamUpdate;
+  pendingStreamUpdate = null;
+  renderLive(value);
+}
+window.flushPendingStreamRender = flushPendingStreamRender;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || document.visibilityState === "hidden") {
+    stopLiveTimer();
+    return;
+  }
+  if (pendingStreamUpdate) flushPendingStreamRender();
+  if (state?.live && liveView?.block.isConnected) {
+    updateLiveTimerDisplay();
+    startLiveTimer();
+  }
+});
+function draftKey(s) { return `${s.mode}:${s.active || (isProjectMode(s.mode) ? `new:${s.active_project || ""}` : "new")}`; }
+function saveDraft() { if (state) drafts.set(draftKey(state), $("input").value); }
+function formatBytes(value) {
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  if (value < 1024 * 1024 * 1024) return `${(value / 1024 / 1024).toFixed(1)} MB`;
+  return `${(value / 1024 / 1024 / 1024).toFixed(1)} GB`;
+}
+function parseContext(value) {
+  const text = String(value || "").trim().toUpperCase().replace(/,/g, "");
+  const match = text.match(/^(\d+(?:\.\d+)?)\s*(K|M)?$/);
+  if (!match) return null;
+  const number = Number(match[1]) * (match[2] === "M" ? 1000000 : match[2] === "K" ? 1000 : 1);
+  const rounded = Math.round(number);
+  return Math.abs(number - rounded) < 0.000001 && rounded > 0 && rounded <= 100000000 ? rounded : null;
+}
+function renderModelCatalog() {
+  const catalog = $("model-catalog");
+  catalog.replaceChildren();
+  const heading = document.createElement("div");
+  heading.className = "model-catalog-row model-catalog-heading";
+  for (const text of ["模型 ID", "上下文", "来源"]) {
+    const label = document.createElement("span");
+    label.textContent = text;
+    heading.append(label);
+  }
+  catalog.append(heading);
+  for (const model of settingsModels) {
+    const row = document.createElement("div");
+    row.className = "model-catalog-row";
+    const id = document.createElement("code");
+    id.textContent = model.id || model;
+    id.title = id.textContent;
+    const input = document.createElement("input");
+    input.className = "model-context";
+    const capacity = model.context_window;
+    input.value = capacity
+      ? (capacity >= 1000000 ? `${capacity / 1000000}M` : capacity >= 1000 ? `${capacity / 1000}K` : String(capacity)) : "";
+    input.maxLength = 24;
+    input.spellcheck = false;
+    input.placeholder = "例如 500K";
+    input.title = "上下文窗口";
+    input.setAttribute("aria-label", `${id.textContent} 上下文窗口`);
+    const source = document.createElement("span");
+    source.className = "model-context-source";
+    const showSource = () => {
+      source.textContent = model.context_source === "manual" ? "手动" : model.context_source === "api" ? "接口" : "未配置";
+    };
+    input.oninput = () => {
+      const parsed = parseContext(input.value);
+      if (input.value.trim() && !parsed) {
+        input.setCustomValidity("请输入正整数，或使用 K/M 格式，例如 500K、1M、1.05M。");
+        return;
+      }
+      input.setCustomValidity("");
+      model.context_window = parsed;
+      model.context_source = parsed ? "manual" : "unknown";
+      showSource();
+      settingsStatus("有未保存的更改。");
+    };
+    showSource();
+    row.append(id, input, source);
+    catalog.append(row);
+  }
+}
+function renderAttachments(container, attachments, editable = false) {
+  container.replaceChildren();
+  for (const attachment of attachments) {
+    const card = document.createElement("article");
+    card.className = "attachment-card";
+    card.dataset.attachmentId = attachment.id || "";
+    card.dataset.conversationId = state?.active || "";
+    card.title = `${attachment.name}\n${formatBytes(attachment.size)} · ${attachment.mime}`;
+    const icon = document.createElement("span");
+    icon.className = "attachment-icon";
+    icon.textContent = attachment.name.includes(".") ? attachment.name.split(".").pop().slice(0, 8).toUpperCase() : "文件";
+    const info = document.createElement("div");
+    info.className = "attachment-info";
+    const name = document.createElement("span");
+    name.className = "attachment-name";
+    name.textContent = attachment.name;
+    name.title = attachment.name;
+    const meta = document.createElement("span");
+    meta.className = "attachment-meta";
+    meta.textContent = formatBytes(attachment.size);
+    info.append(name, meta);
+    card.append(icon, info);
+    if (attachment.preview) {
+      const image = document.createElement("img");
+      image.className = "attachment-preview";
+      image.dataset.attachmentId = attachment.id;
+      image.alt = attachment.name;
+      image.title = `${attachment.name} · 点击放大查看`;
+      image.tabIndex = 0;
+      image.setAttribute("role", "button");
+      image.draggable = false;
+      image.onload = () => card.classList.add("has-preview");
+      image.onerror = () => { image.remove(); card.classList.remove("has-preview"); };
+      image.src = attachment.preview;
+      card.append(image);
+    }
+    if (editable) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "attachment-remove";
+      remove.textContent = "×";
+      remove.title = `删除 ${attachment.name}`;
+      remove.setAttribute("aria-label", `删除附件 ${attachment.name}`);
+      remove.onclick = event => {
+        event.stopPropagation();
+        bridge.removeAttachment(attachment.id);
+      };
+      card.append(remove);
+    }
+    container.append(card);
+  }
+}
+function resizeInput() {
+  $("input").style.height = "auto";
+  $("input").style.height = `${Math.min(180, $("input").scrollHeight)}px`;
+  $("send").disabled = !bridge || !state || Boolean(state.busy) || (!$("input").value.trim() && !state.attachments.length);
+}
+function conversationAction(label, title, callback) {
+  const action = document.createElement("button");
+  action.type = "button";
+  action.className = "history-action";
+  const paths = {
+    "重命名": "M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3ZM13.5 6.5l4 4",
+    "归档": "M4 9v11h16V9M3 4h18v5H3ZM12 11v6m-3-3 3 3 3-3",
+    "恢复": "M4 9v11h16V9M3 4h18v5H3ZM12 17v-6m-3 3 3-3 3 3",
+    "删除": "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
+    "+": "M12 5v14M5 12h14",
+  };
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute("d", paths[label]);
+  svg.append(path);
+  action.append(svg);
+  if (label === "删除") action.classList.add("danger");
+  action.title = title;
+  action.setAttribute("aria-label", title);
+  action.disabled = label !== "重命名" && Boolean(state?.busy);
+  action.onclick = event => {
+    event.stopPropagation();
+    if (label !== "重命名" && state?.busy) return;
+    callback();
+  };
+  return action;
+}
+const expandedProjects = new Map();
+let lastHistoryProject = null;
+let activeRename = null;
+let suspendingRename = false;
+
+function beginConversationRename(item, row, title, renameState = null) {
+  if (row.classList.contains("editing")) return;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "history-rename-input";
+  input.maxLength = 36;
+  input.setAttribute("aria-label", "重命名会话");
+  const currentRename = activeRename = renameState || {
+    id: item.id,
+    originalTitle: item.title,
+    value: item.title,
+    selectionStart: 0,
+    selectionEnd: item.title.length,
+  };
+  input.value = currentRename.value;
+  let settled = false;
+  const syncRenameState = () => {
+    if (activeRename !== currentRename) return;
+    currentRename.value = input.value;
+    currentRename.selectionStart = input.selectionStart ?? input.value.length;
+    currentRename.selectionEnd = input.selectionEnd ?? input.value.length;
+  };
+  const restore = () => {
+    input.remove();
+    row.classList.remove("editing");
+  };
+  const finish = commit => {
+    if (settled) return;
+    syncRenameState();
+    if (!commit) {
+      settled = true;
+      if (activeRename === currentRename) activeRename = null;
+      restore();
+      return;
+    }
+    const nextTitle = currentRename.value.trim().replace(/\s+/g, " ");
+    if (!nextTitle || nextTitle === currentRename.originalTitle) {
+      settled = true;
+      if (activeRename === currentRename) activeRename = null;
+      restore();
+      return;
+    }
+    settled = true;
+    title.textContent = nextTitle;
+    title.title = nextTitle;
+    bridge.renameConversation(item.id, nextTitle);
+    if (activeRename === currentRename) activeRename = null;
+    restore();
+  };
+  input.oninput = syncRenameState;
+  input.onkeyup = syncRenameState;
+  input.onmouseup = syncRenameState;
+  input.onkeydown = event => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      finish(true);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      finish(false);
+    }
+  };
+  input.onblur = () => {
+    if (suspendingRename) return;
+    finish(true);
+  };
+  row.classList.add("editing");
+  row.insertBefore(input, title);
+  input.focus();
+  const start = Math.min(currentRename.selectionStart ?? input.value.length, input.value.length);
+  const end = Math.min(currentRename.selectionEnd ?? start, input.value.length);
+  input.setSelectionRange(start, end);
+}
+
+function conversationActions(item, archived) {
+  const actions = document.createElement("span");
+  actions.className = archived ? "archived-item-actions" : "history-actions";
+  if (!archived) {
+    actions.append(conversationAction("重命名", "重命名", () => {
+      const row = actions.parentElement;
+      beginConversationRename(item, row, row.querySelector(".history-title"));
+    }));
+  }
+  actions.append(archived
+    ? conversationAction("恢复", "恢复", () => bridge.restore(item.id))
+    : conversationAction("归档", "归档", () => bridge.archive(item.id)));
+  actions.append(conversationAction("删除", "删除", () => {
+    const legacyPrompt = `确定要永久删除“${item.title}”吗？`;
+    window.fireflyUI.confirm({
+      title: "删除会话",
+      message: legacyPrompt,
+      detail: "删除后将无法恢复此会话的聊天记录与附件。",
+      confirmText: "永久删除",
+      cancelText: "取消",
+      danger: true,
+      legacyPrompt,
+    }).then(ok => { if (ok) bridge.delete(item.id); });
+  }));
+  return actions;
+}
+
+function historyRow(item) {
+  const row = document.createElement("div");
+  row.className = `history-item${item.id === state.active ? " active" : ""}`;
+  row.dataset.conversationId = item.id;
+  const title = document.createElement("button");
+  title.type = "button";
+  title.className = "history-title";
+  title.textContent = item.title;
+  title.title = item.title;
+  if (item.id === state.active) title.setAttribute("aria-current", "page");
+  title.onclick = () => {
+    if (item.id !== state.active) bridge.selectConversation(item.id);
+  };
+  title.ondblclick = event => {
+    event.stopPropagation();
+    beginConversationRename(item, row, title);
+  };
+  row.append(title, conversationActions(item, false));
+  return row;
+}
+
+const archivedRequests = {chat: 0, writing: 0, code: 0};
+const archivedSelected = {chat: new Set(), writing: new Set(), code: new Set()};
+const archivedItems = {chat: [], writing: [], code: []};
+const archivedLastChecked = {chat: null, writing: null, code: null};
+let archivedToolbarsBound = false;
+
+function syncArchivedToolbar(mode) {
+  const items = archivedItems[mode] || [];
+  const selected = archivedSelected[mode] || new Set();
+  const toolbar = $(`${mode}-archived-toolbar`);
+  if (!items.length || !toolbar) {
+    selected.clear();
+    if (toolbar) toolbar.hidden = true;
+    return;
+  }
+  const ids = new Set(items.map(item => item.id));
+  for (const id of selected) if (!ids.has(id)) selected.delete(id);
+  const count = selected.size;
+  const total = items.length;
+  const selectAll = $(`${mode}-archived-select-all`);
+  const label = $(`${mode}-archived-selection-label`);
+  const clear = $(`${mode}-archived-clear`);
+  const remove = $(`${mode}-archived-delete-selected`);
+  toolbar.hidden = false;
+  selectAll.checked = count === total;
+  selectAll.indeterminate = count > 0 && count < total;
+  label.textContent = count ? `已选 ${count} / ${total} 项` : "全选";
+  clear.hidden = count === 0;
+  remove.disabled = count === 0 || Boolean(state?.busy);
+  const text = remove.querySelector?.("span");
+  if (text) text.textContent = count ? `删除所选 (${count})` : "删除所选";
+  const list = $(`${mode}-archived-list`);
+  for (const row of Array.from(list?.children || [])) {
+    const checked = selected.has(row.dataset.conversationId);
+    if (row.classList.toggle) row.classList.toggle("selected", checked);
+    else if (checked) row.classList.add("selected");
+    const checkbox = row.children?.[0];
+    if (checkbox?.className?.includes("archived-item-checkbox")) checkbox.checked = checked;
+  }
+}
+
+function setArchivedSelection(mode, id, checked, shiftKey = false) {
+  const items = archivedItems[mode] || [];
+  const selected = archivedSelected[mode];
+  const ids = items.map(item => item.id);
+  const index = ids.indexOf(id);
+  if (index < 0) return;
+  const last = archivedLastChecked[mode];
+  const lastIndex = last == null ? -1 : ids.indexOf(last);
+  if (shiftKey && lastIndex >= 0) {
+    const from = Math.min(lastIndex, index), to = Math.max(lastIndex, index);
+    for (let i = from; i <= to; i++) {
+      if (checked) selected.add(ids[i]);
+      else selected.delete(ids[i]);
+    }
+  } else if (checked) {
+    selected.add(id);
+  } else {
+    selected.delete(id);
+  }
+  archivedLastChecked[mode] = id;
+  syncArchivedToolbar(mode);
+}
+
+function bindArchivedToolbars() {
+  if (archivedToolbarsBound) return;
+  archivedToolbarsBound = true;
+  for (const mode of ["chat", "writing"]) {
+    $(`${mode}-archived-select-all`).onchange = event => {
+      const selected = archivedSelected[mode];
+      selected.clear();
+      if (event.target.checked) archivedItems[mode].forEach(item => selected.add(item.id));
+      archivedLastChecked[mode] = null;
+      syncArchivedToolbar(mode);
+    };
+    $(`${mode}-archived-clear`).onclick = () => {
+      archivedSelected[mode].clear();
+      archivedLastChecked[mode] = null;
+      syncArchivedToolbar(mode);
+    };
+    $(`${mode}-archived-delete-selected`).onclick = () => {
+      const ids = archivedItems[mode].map(item => item.id)
+        .filter(id => archivedSelected[mode].has(id));
+      if (!ids.length || state?.busy) return;
+      window.fireflyUI.confirm({
+        title: `永久删除 ${ids.length} 条已归档会话？`,
+        message: "删除后对话记录无法恢复。",
+        detail: mode === "writing" ? "不会删除本地写作项目文件夹和正文文件。" : "",
+        confirmText: `永久删除 ${ids.length} 条`,
+        cancelText: "取消",
+        danger: true,
+      }).then(ok => {
+        if (!ok) return;
+        bridge.deleteArchivedBatch(JSON.stringify({ids, mode}), raw => {
+          const result = parseBridgePayload(raw, {});
+          for (const id of result.deleted || []) archivedSelected[mode].delete(id);
+          refreshArchived(mode);
+        });
+      });
+    };
+  }
+}
+
+function refreshArchived(mode) {
+  bindArchivedToolbars();
+  if (!bridge?.archivedList) return;
+  const request = ++archivedRequests[mode];
+  bridge.archivedList(mode, raw => {
+    if (request !== archivedRequests[mode]) return;
+    const result = parseBridgePayload(raw, {ok: false});
+    const list = $(`${mode}-archived-list`);
+    list.replaceChildren();
+    if (!result?.ok || !Array.isArray(result.items)) {
+      archivedItems[mode] = [];
+      archivedSelected[mode].clear();
+      $(`${mode}-archived-count`).textContent = "—";
+      const error = document.createElement("p");
+      error.className = "archived-empty";
+      error.textContent = result?.error || "归档列表读取失败，请重新打开此设置页。";
+      list.append(error);
+      syncArchivedToolbar(mode);
+      return;
+    }
+    archivedItems[mode] = result.items;
+    $(`${mode}-archived-count`).textContent = String(result.items.length);
+    for (const item of result.items) {
+      const row = document.createElement("div");
+      row.className = "archived-item";
+      row.dataset.conversationId = item.id;
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.className = "archived-checkbox archived-item-checkbox";
+      checkbox.setAttribute("aria-label", `选择会话 ${item.title}`);
+      checkbox.checked = archivedSelected[mode].has(item.id);
+      let pendingShift = false;
+      checkbox.onclick = event => { pendingShift = Boolean(event?.shiftKey); };
+      checkbox.onchange = event => {
+        const shift = pendingShift || Boolean(event?.shiftKey);
+        pendingShift = false;
+        setArchivedSelection(mode, item.id, checkbox.checked, shift);
+      };
+      const identity = document.createElement("div");
+      identity.className = "archived-item-identity";
+      identity.onclick = event => setArchivedSelection(
+        mode, item.id, !archivedSelected[mode].has(item.id), Boolean(event?.shiftKey));
+      const title = document.createElement("div");
+      title.className = "archived-item-title";
+      title.textContent = item.title;
+      title.title = item.title;
+      identity.append(title);
+      if (mode === "writing") {
+        const project = document.createElement("div");
+        project.className = "archived-item-project";
+        project.textContent = item.project_name || "未关联项目";
+        project.title = project.textContent;
+        identity.append(project);
+      }
+      row.append(checkbox, identity, conversationActions(item, true));
+      list.append(row);
+    }
+    if (!result.items.length) {
+      const empty = document.createElement("p");
+      empty.className = "archived-empty";
+      empty.textContent = `暂无已归档的${mode === "writing" ? "写作" : "聊天"}会话。`;
+      list.append(empty);
+    }
+    syncArchivedToolbar(mode);
+  });
+}
+
+function renderHistory() {
+  const history = $("history");
+  const input = history.querySelector(".history-rename-input");
+  const suspendedRename = activeRename && input ? activeRename : null;
+  if (suspendedRename) {
+    input.oninput?.();
+    suspendingRename = true;
+  }
+  history.replaceChildren();
+  const items = state.conversations.filter(item => item.mode === state.mode && !item.archived);
+  if (!isProjectMode(state.mode)) {
+    for (const item of items) history.append(historyRow(item));
+  } else {
+    if (lastHistoryProject !== state.active_project) {
+      expandedProjects.set(state.active_project, true);
+      lastHistoryProject = state.active_project;
+    }
+    for (const project of state.projects || []) {
+      if (project.archived) continue;
+      const group = document.createElement("section");
+      group.className = `project-group${project.id === state.active_project ? " active" : ""}`;
+      group.dataset.projectId = project.id;
+      const header = document.createElement("div");
+      header.className = "project-group-header";
+      const expanded = expandedProjects.get(project.id) ?? false;
+      const sessions = document.createElement("div");
+      sessions.className = "project-sessions";
+      sessions.id = `sessions-${project.id}`;
+      sessions.hidden = !expanded;
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "project-expand";
+      toggle.textContent = expanded ? "⌄" : "›";
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.setAttribute("aria-controls", sessions.id);
+      toggle.setAttribute("aria-label", `${expanded ? "折叠" : "展开"} ${project.name}`);
+      toggle.onclick = () => { expandedProjects.set(project.id, !expanded); renderHistory(); };
+      const name = document.createElement("button");
+      name.type = "button";
+      name.className = "project-name";
+      name.title = project.workspace_path || project.name;
+      if (project.custom && project.exists === false) {
+        group.classList.add("missing-workspace");
+        name.title += "（本地目录不存在）";
+      }
+      const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      icon.setAttribute("viewBox", "0 0 24 24");
+      icon.setAttribute("aria-hidden", "true");
+      const path = document.createElementNS(icon.namespaceURI, "path");
+      path.setAttribute("d", "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z");
+      icon.append(path);
+      const label = document.createElement("span");
+      label.textContent = project.name;
+      name.append(icon, label);
+      name.onclick = () => { expandedProjects.set(project.id, true); bridge.selectProject(project.id); };
+      header.append(toggle, name);
+      const actions = document.createElement("span");
+      actions.className = "project-actions";
+      actions.append(conversationAction("+", `在 ${project.name} 中新建会话`, () => {
+        expandedProjects.set(project.id, true);
+        bridge.newProjectConversation(project.id);
+      }));
+      const remove = conversationAction("删除", "删除项目", () => {
+        const legacyPrompt = `确定移除项目“${project.name}”及其全部会话吗？不会删除本地文件夹。`;
+        window.fireflyUI.confirm({
+          title: state.mode === "code" ? "移除代码项目" : "移除写作项目",
+          message: `确定移除项目“${project.name}”及其全部会话吗？`,
+          detail: "仅移除 FireFlyCCW 中的项目记录与对话，不会删除本地磁盘上的文件夹。",
+          confirmText: "确认移除",
+          cancelText: "取消",
+          danger: true,
+          legacyPrompt,
+        }).then(ok => { if (ok) bridge.deleteProject(project.id); });
+      });
+      remove.classList.add("project-remove");
+      actions.append(remove);
+      header.append(actions);
+      const conversations = items.filter(item => item.project_id === project.id);
+      for (const item of conversations) sessions.append(historyRow(item));
+      if (!conversations.length) {
+        const empty = document.createElement("button");
+        empty.type = "button";
+        empty.className = "project-empty";
+        empty.textContent = "暂无会话，点击新建";
+        empty.disabled = Boolean(state.busy);
+        empty.onclick = () => bridge.newProjectConversation(project.id);
+        sessions.append(empty);
+      }
+      group.append(header, sessions);
+      history.append(group);
+    }
+  }
+  if (!history.children.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-history";
+    empty.textContent = state.mode === "code" ? "还没有代码项目" : state.mode === "writing" ? "还没有写作项目" : "还没有对话，开始聊聊吧";
+    history.append(empty);
+  }
+  if (suspendedRename) {
+    const row = [...history.querySelectorAll(".history-item")]
+      .find(candidate => candidate.dataset.conversationId === suspendedRename.id);
+    const item = state.conversations.find(candidate => candidate.id === suspendedRename.id);
+    const title = row?.querySelector(".history-title");
+    if (row && item && title) {
+      beginConversationRename(item, row, title, suspendedRename);
+    } else {
+      activeRename = null;
+    }
+    suspendingRename = false;
+  }
+}
+function messageBlock(item, mode, enter) {
+  const block = document.createElement("article");
+  block.className = `message ${item.role}`;
+  block.dataset.messageId = String(item.id);
+  if (enter) block.classList.add("message-enter");
+  if (item.role === "assistant") block.append(assistantLabel(mode));
+  if (item.attachments?.length) {
+    const attachments = document.createElement("div");
+    attachments.className = "attachments message-attachments";
+    renderAttachments(attachments, item.attachments);
+    block.append(attachments);
+  }
+  if (item.thinking && (item.thinking.reasoning || item.thinking.steps?.length)) {
+    block.append(thinkingCard(item.thinking, `${state.active}:${item.id}`));
+  }
+  if (item.content) {
+    const text = document.createElement("div");
+    text.className = "message-text";
+    if (item.role === "assistant" && window.fireflyMarkdown) {
+      window.fireflyMarkdown.render(text, item.content);
+    } else {
+      text.textContent = item.content;
+    }
+    block.append(text);
+  }
+  const review = reviewCard(item.review, item.conversation_id || state?.active || "");
+  if (review) block.append(review);
+  if (item.role === "user" && item.status === "failed") {
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "message-retry";
+    retry.textContent = "发送失败 · 重试";
+    retry.title = "使用当前选择的模型重新发送这条消息及附件";
+    retry.onclick = () => bridge.retry(item.id);
+    block.append(retry);
+  }
+  return block;
+}
+function renderReadingMode() {
+  const writing = state?.mode === "writing", mode = state?.reading_mode || "";
+  $("reading-mode-bar").hidden = !writing;
+  if (!writing) setWritingModePopoverOpen(false);
+  document.querySelectorAll("[data-reading-mode]").forEach(button => {
+    const active = button.dataset.readingMode === mode;
+    button.setAttribute("aria-checked", String(active));
+    button.classList.toggle("active", active);
+    button.tabIndex = active ? 0 : -1;
+  });
+  const placeholders = {
+    "": "说说主题、文稿类型和要求，或上传资料开始撰写…",
+    map: "输入想入门的方向、上传综述或粘贴多篇文献，快速建立知识体系与实验行规…",
+    deconstruct: "指定项目 PDF 或粘贴论文，按“问题 → 切入点 → 方法机制 → 效果水位”拆解…",
+    critique: "指定核心对标论文，按方法工程/机理实证双视角查消融、代价账与创新切口…",
+    figure: "上传论文 PDF 或指定图号，逐图核对坐标轴、对照、误差棒、统计口径与正文主张…",
+    polish: "贴入论文段落或指定项目文档，按要求润色降重，保护数据、术语、引文与 LaTeX…",
+  };
+  $("input").placeholder = state?.mode === "code" ? window.FireflyCode.copy.placeholder : writing ? (placeholders[mode] || placeholders[""]) : "和流萤说点什么…";
+  renderWritingTrack();
+}
+
+function setWritingModePopoverOpen(open) {
+  const popover = $("writing-mode-popover");
+  const trigger = $("writing-mode-trigger");
+  if (!popover || !trigger) return;
+  const visible = Boolean(open) && state?.mode === "writing";
+  popover.hidden = !visible;
+  trigger.setAttribute("aria-expanded", String(visible));
+}
+
+function renderWritingTrack() {
+  const novel = state?.writing_track === "novel", mode = state?.novel_mode || "draft";
+  const readingMode = state?.reading_mode || "";
+  $("academic-mode-group").hidden = novel;
+  $("novel-mode-group").hidden = !novel;
+  for (const [selector, key, selected] of [
+    ["[data-writing-track]", "writingTrack", novel ? "novel" : "academic"],
+    ["[data-novel-mode]", "novelMode", mode],
+  ]) {
+    document.querySelectorAll(selector).forEach(button => {
+      const active = button.dataset[key] === selected;
+      button.setAttribute("aria-checked", String(active));
+      button.classList.toggle("active", active);
+      button.tabIndex = active ? 0 : -1;
+    });
+  }
+  const academicNames = {"": "普通写作", map: "建图", deconstruct: "拆解", critique: "审读", figure: "图表分析", polish: "润色降重"};
+  const novelNames = {draft: "正文续写", outline: "大纲推演", bible: "设定档案", polish: "去AI味润色"};
+  if ($("writing-mode-track-label")) $("writing-mode-track-label").textContent = novel ? "小说" : "学术";
+  if ($("writing-mode-sub-label")) {
+    $("writing-mode-sub-label").textContent = novel
+      ? (novelNames[mode] || novelNames.draft)
+      : (academicNames[readingMode] || academicNames[""]);
+  }
+  if (state?.mode === "writing" && novel) {
+    const placeholders = {
+      draft: "描述下一段剧情、出场人物或直接输入“续写下一章”，流萤会自动核对设定与知情边界…",
+      outline: "说说想推演的卷纲、章纲或卡文节点，流萤会给出不同方向的冲突分支与伏笔建议…",
+      bible: "聊聊故事创意、人物性格与口癖、世界观规则或伏笔，流萤帮你沉淀进设定集…",
+      polish: "贴入草稿段落或指定项目章节，流萤帮你清除 AI 套话、增强镜头感与对话辨识度…",
+    };
+    $("input").placeholder = placeholders[mode] || placeholders.draft;
+  }
+}
+
+function bindWritingTracks() {
+  const trigger = $("writing-mode-trigger");
+  if (trigger) {
+    trigger.addEventListener("click", event => {
+      event.stopPropagation();
+      const popover = $("writing-mode-popover");
+      setWritingModePopoverOpen(popover ? popover.hidden : false);
+    });
+    document.addEventListener?.("click", event => {
+      const bar = $("reading-mode-bar");
+      if (bar && !bar.contains?.(event.target)) setWritingModePopoverOpen(false);
+    });
+    document.addEventListener?.("keydown", event => {
+      if (event.key === "Escape") setWritingModePopoverOpen(false);
+    });
+  }
+  for (const selector of ["[data-writing-track]", "[data-novel-mode]"]) {
+    const buttons = [...document.querySelectorAll(selector)];
+    buttons.forEach((button, index) => {
+      button.addEventListener("click", () => {
+        if (!state) return;
+        const mode = button.dataset.novelMode;
+        state.writing_track = mode ? "novel" : button.dataset.writingTrack;
+        if (mode) state.novel_mode = mode;
+        renderReadingMode();
+        window.FireflyReading?.context(state);
+        window.FireflyNovel?.context(state);
+        if (mode) {
+          bridge?.setNovelMode(mode);
+          setWritingModePopoverOpen(false);
+        } else {
+          bridge?.setWritingTrack(state.writing_track);
+        }
+      });
+      button.addEventListener("keydown", event => {
+        let next;
+        if (["ArrowRight", "ArrowDown"].includes(event.key)) next = (index + 1) % buttons.length;
+        if (["ArrowLeft", "ArrowUp"].includes(event.key)) next = (index + buttons.length - 1) % buttons.length;
+        if (event.key === "Home") next = 0;
+        if (event.key === "End") next = buttons.length - 1;
+        if (next === undefined) return;
+        event.preventDefault();
+        buttons[next].click(); buttons[next].focus();
+      });
+    });
+  }
+}
+
+function bindReadingModes() {
+  bindWritingTracks();
+  const buttons = [...document.querySelectorAll("[data-reading-mode]")];
+  buttons.forEach((button, index) => {
+    button.addEventListener("click", () => {
+      const mode = button.dataset.readingMode;
+      if (state) state.reading_mode = mode;
+      renderReadingMode();
+      bridge?.setReadingMode(mode);
+      setWritingModePopoverOpen(false);
+    });
+    button.addEventListener("keydown", event => {
+      let next;
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % buttons.length;
+      if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index + buttons.length - 1) % buttons.length;
+      if (event.key === "Home") next = 0;
+      if (event.key === "End") next = buttons.length - 1;
+      if (next === undefined) return;
+      event.preventDefault();
+      buttons[next].click();
+      buttons[next].focus();
+    });
+  });
+}
+
+function render(raw) {
+  flushPendingStreamRender();
+  const next = parseBridgePayload(raw);
+  if (!next || typeof next !== "object" || Array.isArray(next) || !Array.isArray(next.messages)) return;
+  saveDraft();
+  if (state && !state.active && next.active && state.mode === next.mode
+      && (!isProjectMode(state.mode) || state.active_project === next.active_project)) {
+    const text = drafts.get(draftKey(state));
+    if (text) drafts.set(draftKey(next), text);
+    drafts.delete(draftKey(state));
+  }
+  state = next;
+  window.FireflyCode?.syncState?.(state);
+  document.body.dataset.appMode = state.mode;
+  window.FireflyCode.syncMode(state.mode);
+  updateCompanionPresence(state);
+  window.workspaceUI?.context(state);
+  window.reviewUI?.context(state);
+  window.FireflyMemory?.context(state);
+  window.FireflyReading?.context(state);
+  window.FireflyNovel?.context(state);
+  const project = isProjectMode(state.mode), key = draftKey(state);
+  document.querySelector("main").classList.toggle("empty", !state.messages.length);
+  document.querySelectorAll("[data-mode]").forEach(el => {
+    const selected = el.dataset.mode === state.mode;
+    el.setAttribute("aria-selected", String(selected));
+    el.tabIndex = selected ? 0 : -1;
+  });
+  renderReadingMode();
+  $("input").value = drafts.get(key) || "";
+  $("list-heading").textContent = state.mode === "code" ? window.FireflyCode.copy.heading : project ? "写作项目" : "聊天记录";
+  $("new").querySelector("span").textContent = project ? "新会话" : "新对话";
+  const modelLabel = $("model").querySelector(".model-label") || $("model");
+  modelLabel.textContent = state.model;
+  $("model").title = `当前模型：${state.model} · 点击切换`;
+  $("notice").textContent = state.notice;
+  const context = state.context || {};
+  const contextStatus = $("context-status");
+  const contextLabel = contextStatus.querySelector(".context-status-label");
+  const contextPercent = contextStatus.querySelector(".context-status-percent");
+  const contextPopover = $("context-status-popover");
+  const used = context.used != null ? formatContext(context.used) : "—";
+  const total = context.total != null ? formatContext(context.total) : "默认上限";
+  const percent = Number.isFinite(Number(context.percent)) ? Math.max(0, Math.min(100, Number(context.percent))) : 0;
+  const compact = context.used != null && context.total != null
+    ? `上下文 ${used} / ${total} · ${context.percent ?? 0}%`
+    : "上下文用量暂无法估算";
+  contextLabel.textContent = compact;
+  if (contextPercent) contextPercent.textContent = context.used != null && context.total != null ? `${Math.round(percent)}%` : "";
+  contextStatus.style.setProperty("--context-progress", `${percent}%`);
+  contextStatus.setAttribute("aria-label", `${compact}，点击查看详情`);
+  contextStatus.title = compact;
+  contextPopover.textContent = [
+    "背景信息窗口：",
+    context.used != null ? `${context.percent ?? 0}% 已用` : "用量暂无法估算",
+    context.used != null && context.total != null ? `已用 ${used} 标记，共 ${total}` : "",
+    !context.measured ? "完整指令开销在首次请求后计入。" : "",
+    context.api_input != null ? `上次请求 API 报告的输入量：${context.api_input} tokens。` : "",
+    context.configured === false ? "当前上限为本地默认值，请到模型设置中填写 API 实际支持的上下文。" : "",
+  ].filter(Boolean).join("\n");
+  contextPopover.setAttribute("aria-label", contextPopover.textContent);
+  renderAttachments($("attachments"), state.attachments, true);
+  renderHistory();
+  const messages = $("messages"), nearBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 100;
+  const viewChanged = previousKey !== key;
+  const previousLiveKey = liveView?.key;
+  messages.classList.toggle("view-enter", viewChanged);
+  if (viewChanged || !state.messages.length) {
+    messages.replaceChildren();
+    renderedMessages.clear();
+    stopLiveTimer();
+    liveView = null;
+  }
+  compactingView?.remove();
+  compactingView = null;
+  const messageIds = new Set(state.messages.map(item => item.id));
+  for (const [id, cached] of renderedMessages) {
+    if (!messageIds.has(id)) {
+      cached.block.remove();
+      renderedMessages.delete(id);
+    }
+  }
+  let position = messages.firstChild;
+  for (const [index, item] of state.messages.entries()) {
+    const signature = JSON.stringify([
+      item.role, item.status, item.content, item.review, item.attachments,
+    ]);
+    const thinkingSignature = JSON.stringify(item.thinking);
+    let cached = renderedMessages.get(item.id);
+    if (!cached || cached.signature !== signature) {
+      const block = messageBlock(item, state.mode,
+        !viewChanged && index >= previousCount && !(previousLiveKey && item.role === "assistant"));
+      if (cached) {
+        if (position === cached.block) position = block;
+        cached.block.replaceWith(block);
+      }
+      cached = {block, signature, thinkingSignature};
+      renderedMessages.set(item.id, cached);
+    } else if (cached.thinkingSignature !== thinkingSignature) {
+      const card = cached.block.querySelector(".thinking-card");
+      if (item.thinking && (item.thinking.reasoning || item.thinking.steps?.length)) {
+        if (card) updateThinking(card, item.thinking, false);
+        else cached.block.insertBefore(thinkingCard(item.thinking, `${state.active}:${item.id}`),
+          cached.block.querySelector(".message-text"));
+      } else {
+        card?.remove();
+      }
+      cached.thinkingSignature = thinkingSignature;
+    }
+    if (cached.block !== position) messages.insertBefore(cached.block, position);
+    position = cached.block.nextSibling;
+    const retry = cached.block.querySelector(".message-retry");
+    if (retry) retry.disabled = Boolean(state.busy);
+  }
+  const liveKey = state.live && `${state.live.conversation_id}:${state.live.message_id}`;
+  if (liveView && liveView.key !== liveKey) {
+    liveView.block.remove();
+    liveView = null;
+  }
+  if (!state.live) stopLiveTimer();
+  if (!state.busy) expandedLiveThinking.clear();
+  if (state.live) {
+    renderLive(state.live, !viewChanged && previousLiveKey !== `${state.live.conversation_id}:${state.live.message_id}`);
+    if (messages.lastChild !== liveView.block) messages.append(liveView.block);
+  } else if (state.busy === state.active && state.compacting) {
+    compactingView = document.createElement("div");
+    compactingView.className = "thinking";
+    compactingView.textContent = "正在压缩上下文…";
+    messages.append(compactingView);
+  }
+  if (previousKey !== key || (nearBottom && previousCount !== state.messages.length)) messages.scrollTop = messages.scrollHeight;
+  previousKey = key; previousCount = state.messages.length;
+  window.turnNavUI?.sync(state);
+  resizeInput();
+  $("composer").setAttribute("aria-busy", String(Boolean(state.busy)));
+  syncArchivedToolbar("chat");
+  syncArchivedToolbar("writing");
+  window.fireflyUIState = state;
+}
+$("messages").addEventListener("animationend", event => {
+  if (event.animationName === "msgEnter") event.target.classList.remove("message-enter");
+  if (event.animationName === "panelFadeIn" && event.target === $("messages")) event.target.classList.remove("view-enter");
+});
+
+const PASTE_MAX_SIZE = 50 * 1024 * 1024;
+function pasteTargetAllowed(event) {
+  if (document.body.classList.contains("reviewing") ||
+      $("review-workspace")?.contains(event.target) ||
+      [...document.querySelectorAll("dialog")].some(dialog => dialog.open)) {
+    return false;
+  }
+  const active = document.activeElement;
+  if (active === $("input")) return true;
+  if (active?.matches("input, textarea, [contenteditable='true']")) return false;
+  return document.querySelector("main")?.contains(event.target) || event.target === document || event.target === document.body;
+}
+function insertPastedText(text) {
+  const input = $("input");
+  const start = input.selectionStart ?? input.value.length;
+  const end = input.selectionEnd ?? start;
+  input.value = input.value.slice(0, start) + text + input.value.slice(end);
+  input.selectionStart = input.selectionEnd = start + text.length;
+  input.dispatchEvent(new Event("input", {bubbles: true}));
+}
+function readPastedFiles(files) {
+  const items = [];
+  let pending = files.length;
+  if (!pending) return;
+  for (const file of files) {
+    if (file.size > PASTE_MAX_SIZE) {
+      $("notice").textContent = `${file.name || "文件"}：单个文件不能超过 50 MB。`;
+      if (!--pending && items.length) bridge.addPastedFiles(JSON.stringify(items));
+      continue;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const data = String(reader.result || "");
+      items.push({
+        name: file.name || "pasted-file",
+        mime: file.type || "application/octet-stream",
+        data_base64: data.includes(",") ? data.slice(data.indexOf(",") + 1) : data,
+      });
+      if (!--pending && items.length) bridge.addPastedFiles(JSON.stringify(items));
+    };
+    reader.onerror = () => {
+      $("notice").textContent = `无法读取 ${file.name || "粘贴文件"}。`;
+      if (!--pending && items.length) bridge.addPastedFiles(JSON.stringify(items));
+    };
+    reader.readAsDataURL(file);
+  }
+}
+function handlePaste(event) {
+  if (event.__fireflyPasteHandled || !pasteTargetAllowed(event)) return;
+  event.__fireflyPasteHandled = true;
+  const dt = event.clipboardData;
+  if (!dt) return;
+  const plainText = dt.getData("text/plain") || "";
+  let files = Array.from(dt.files || []);
+  if (!files.length) {
+    files = Array.from(dt.items || [])
+      .filter(item => item.kind === "file")
+      .map(item => item.getAsFile())
+      .filter(Boolean);
+  }
+  const hasFileHint = files.length > 0 || Array.from(dt.types || []).includes("Files");
+  if (!hasFileHint) return;
+  if (plainText.trim() && files.length && files.every(file => file.type?.startsWith("image/"))) return;
+  event.preventDefault();
+  bridge?.pasteClipboard(raw => {
+    const result = parseBridgePayload(raw, {});
+    if (result.handled === true) return;
+    if (files.length) {
+      readPastedFiles(files);
+    } else if (plainText) {
+      insertPastedText(plainText);
+    }
+  });
+}
+$("input").addEventListener("paste", handlePaste);
+document.addEventListener("paste", handlePaste);
+$("input").addEventListener("input", resizeInput);
+$("input").addEventListener("input", () => window.FireflyCode?.onInput?.());
+bindReadingModes();
+$("attach").onclick = () => bridge?.selectFiles();
+$("composer").addEventListener("submit", event => {
+  event.preventDefault();
+  if (!bridge || !state || state.busy || (!$("input").value.trim() && !state.attachments.length)) return;
+  submitted = {mode: state.mode, key: draftKey(state), text: $("input").value};
+  bridge.send($("input").value);
+});
+$("input").addEventListener("keydown", event => {
+  if (window.FireflyCode?.onInputKeydown?.(event)) return;
+  const send = preferencesState.send_key === "ctrl_enter" ? event.ctrlKey || event.metaKey : true;
+  if (event.key === "Enter" && send && !event.shiftKey && !event.isComposing) {
+    event.preventDefault(); $("composer").requestSubmit();
+  }
+});
+$("collapse").onclick = () => {
+  document.body.classList.add("collapsed");
+  document.querySelector(".sidebar").inert = true;
+  $("expand").focus();
+};
+$("expand").onclick = () => {
+  document.body.classList.remove("collapsed");
+  document.querySelector(".sidebar").inert = false;
+  $("collapse").focus();
+};
+
+function applyFontSize(size) {
+  const parsed = Number(size);
+  const clamped = Number.isFinite(parsed) ? Math.min(22, Math.max(12, Math.round(parsed))) : 15;
+  document.documentElement.dataset.fontSize = String(clamped);
+  if ($("font-size")) $("font-size").value = String(clamped);
+  if ($("font-size-value")) $("font-size-value").textContent = `${clamped} px`;
+  if ($("font-size-reset")) $("font-size-reset").hidden = clamped === 15;
+}
+const palettePresets = {
+  firefly: {dark: {accent: "#5ce5c2", code: "#f0b27a"}, light: {accent: "#148468", code: "#b84a27"}},
+  ocean: {dark: {accent: "#72c7ff", code: "#8bd5ff"}, light: {accent: "#1769aa", code: "#1667a8"}},
+  violet: {dark: {accent: "#b8a2ff", code: "#d2b8ff"}, light: {accent: "#7450b5", code: "#7048aa"}},
+  rose: {dark: {accent: "#ff9fbe", code: "#ffb0c6"}, light: {accent: "#c34b72", code: "#b63f68"}},
+  amber: {dark: {accent: "#f4c56d", code: "#f3b36d"}, light: {accent: "#a96e12", code: "#a45d1b"}},
+  emerald: {dark: {accent: "#69e1a8", code: "#82dcb0"}, light: {accent: "#168458", code: "#18794e"}},
+};
+const paletteVars = ["--accent", "--accent-hover", "--accent-soft", "--accent-ring", "--accent-ink",
+  "--surface-active", "--chat-accent", "--chat-accent-hover", "--chat-accent-ink",
+  "--chat-accent-soft", "--chat-accent-ring", "--mode-accent", "--code-inline-ink",
+  "--code-inline-bg", "--code-inline-border", "--bg", "--bg-elevated", "--surface",
+  "--surface-subtle", "--surface-hover"];
+function hexRgb(hex) {
+  const value = hex.replace("#", "");
+  return [parseInt(value.slice(0, 2), 16), parseInt(value.slice(2, 4), 16), parseInt(value.slice(4, 6), 16)];
+}
+function rgba(hex, alpha) {
+  const [r, g, b] = hexRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+function mixHex(hex, target, amount) {
+  const a = hexRgb(hex), b = hexRgb(target);
+  return `#${a.map((value, index) => Math.round(value + (b[index] - value) * amount).toString(16).padStart(2, "0")).join("")}`;
+}
+function contrastInk(hex) {
+  const rgb = hexRgb(hex).map(value => {
+    const channel = value / 255;
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) > 0.46 ? "#071c16" : "#ffffff";
+}
+function setPaletteVar(name, value) {
+  document.documentElement.style.setProperty(name, value);
+  document.body.style.setProperty(name, value);
+}
+function clearPaletteVars() {
+  for (const name of paletteVars) {
+    document.documentElement.style.removeProperty(name);
+    document.body.style.removeProperty(name);
+  }
+}
+function applyThemePalette(prefs) {
+  const theme = prefs.theme === "light" ? "light" : "dark";
+  const preset = palettePresets[prefs.color_preset] || palettePresets.firefly;
+  const customAccent = /^#[0-9a-f]{6}$/i.test(prefs.custom_accent || "") ? prefs.custom_accent.toLowerCase() : "";
+  const customCode = /^#[0-9a-f]{6}$/i.test(prefs.custom_code || "") ? prefs.custom_code.toLowerCase() : "";
+  const customBg = /^#[0-9a-f]{6}$/i.test(prefs.custom_bg || "") ? prefs.custom_bg.toLowerCase() : "";
+  const customAccentActive = prefs.color_preset !== "firefly" || customAccent;
+  const customCodeActive = prefs.color_preset !== "firefly" || customCode;
+  clearPaletteVars();
+  if (customAccentActive) {
+    const accent = customAccent || preset[theme].accent;
+    const hover = mixHex(accent, theme === "light" ? "#000000" : "#ffffff", theme === "light" ? 0.14 : 0.18);
+    const ink = contrastInk(accent);
+    const soft = rgba(accent, theme === "light" ? 0.10 : 0.13);
+    const ring = rgba(accent, theme === "light" ? 0.28 : 0.36);
+    for (const [name, value] of Object.entries({
+      "--accent": accent, "--accent-hover": hover, "--accent-soft": soft, "--accent-ring": ring,
+      "--accent-ink": ink, "--surface-active": soft, "--chat-accent": accent,
+      "--chat-accent-hover": hover, "--chat-accent-ink": ink, "--chat-accent-soft": soft,
+      "--chat-accent-ring": ring, "--mode-accent": accent,
+    })) setPaletteVar(name, value);
+    document.body.style.setProperty("--user-border", ring);
+    document.body.style.setProperty("--user-bubble", rgba(accent, theme === "light" ? 0.06 : 0.10));
+  } else {
+    document.body.style.removeProperty("--user-border");
+    document.body.style.removeProperty("--user-bubble");
+  }
+  if (customCodeActive) {
+    const code = customCode || preset[theme].code;
+    setPaletteVar("--code-inline-ink", code);
+    setPaletteVar("--code-inline-bg", rgba(code, theme === "light" ? 0.08 : 0.11));
+    setPaletteVar("--code-inline-border", rgba(code, theme === "light" ? 0.20 : 0.24));
+  }
+  if (customBg) {
+    const dark = theme === "dark";
+    setPaletteVar("--bg", customBg);
+    setPaletteVar("--bg-elevated", mixHex(customBg, dark ? "#ffffff" : "#000000", dark ? 0.08 : 0.04));
+    setPaletteVar("--surface", mixHex(customBg, dark ? "#ffffff" : "#000000", dark ? 0.14 : 0.10));
+    setPaletteVar("--surface-subtle", mixHex(customBg, dark ? "#ffffff" : "#000000", dark ? 0.06 : 0.06));
+    setPaletteVar("--surface-hover", mixHex(customBg, dark ? "#ffffff" : "#000000", dark ? 0.20 : 0.14));
+  }
+}
+function applyPreferences(raw) {
+  preferencesState = parseBridgePayload(raw);
+  if (!preferencesState || typeof preferencesState !== "object") return;
+  const theme = preferencesState.theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = theme;
+  applyThemePalette(preferencesState);
+  if ($("theme-select")) $("theme-select").value = theme;
+  if ($("theme-toggle")) {
+    const label = theme === "dark" ? "切换浅色主题" : "切换深色主题";
+    $("theme-toggle").title = label;
+    $("theme-toggle").setAttribute("aria-label", label);
+  }
+  applyFontSize(preferencesState.font_size ?? 15);
+  $("start-mode").value = preferencesState.start_mode;
+  $("send-key").value = preferencesState.send_key;
+  if ($("pref-code-permission-mode")) {
+    $("pref-code-permission-mode").value = preferencesState.code_permission_mode === "turbo" ? "turbo" : "request_review";
+  }
+  $("avatar-size").value = preferencesState.avatar_width;
+  $("avatar-size-value").textContent = `${preferencesState.avatar_width} px`;
+  $("avatar-on-top").checked = preferencesState.avatar_on_top;
+  $("avatar-controls").disabled = !preferencesState.desktop_available;
+  $("avatar-unavailable").hidden = preferencesState.desktop_available;
+  if ($("avatar-screen-enabled")) {
+    $("avatar-screen-enabled").checked = Boolean(preferencesState.screen_companion_enabled);
+    $("avatar-screen-mode").value = preferencesState.screen_companion_mode || "smart";
+    const interval = Number(preferencesState.screen_companion_interval) || 90;
+    $("avatar-screen-interval").value = String(Math.max(20, Math.min(1800, interval)));
+    $("avatar-screen-interval-value").textContent = `${interval} 秒`;
+    $("avatar-screen-style").value = preferencesState.screen_companion_style || "canon";
+    const bubbleDuration = Number(preferencesState.screen_companion_bubble_duration) || 11;
+    $("avatar-screen-bubble-duration").value = String(Math.max(4, Math.min(60, bubbleDuration)));
+    $("avatar-screen-bubble-duration-value").textContent = `${bubbleDuration} 秒`;
+    $("avatar-screen-random-interval").checked = Boolean(preferencesState.screen_companion_random_interval);
+    $("avatar-screen-interval-min").value = String(preferencesState.screen_companion_interval_min ?? 120);
+    $("avatar-screen-interval-max").value = String(preferencesState.screen_companion_interval_max ?? 600);
+    updateRandomIntervalControls("", {commit: true});
+    $("avatar-screen-skip-fullscreen").checked = preferencesState.screen_companion_skip_fullscreen !== false;
+    if (document.activeElement !== $("avatar-screen-ignore")) {
+      $("avatar-screen-ignore").value = preferencesState.screen_companion_ignore || "";
+    }
+    if ($("avatar-screen-now")) $("avatar-screen-now").disabled = !preferencesState.desktop_available;
+    renderAvatarCompanionModel();
+  }
+  const colorPreset = preferencesState.color_preset || "firefly";
+  document.querySelectorAll("[data-color-preset]").forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset.colorPreset === colorPreset && !preferencesState.custom_accent && !preferencesState.custom_code));
+  });
+  for (const key of ["accent", "code"]) {
+    const value = preferencesState[`custom_${key}`] || palettePresets[colorPreset]?.[theme]?.[key] || palettePresets.firefly[theme][key];
+    if ($(`custom-${key}-color`)) $(`custom-${key}-color`).value = value;
+    if ($(`custom-${key}-hex`)) $(`custom-${key}-hex`).textContent = value;
+  }
+  const bg = preferencesState.custom_bg || "";
+  if ($("custom-bg-color")) $("custom-bg-color").value = bg || (theme === "light" ? "#f9f7f2" : "#0b0f17");
+  if ($("custom-bg-hex")) $("custom-bg-hex").textContent = bg || "主题默认";
+  if ($("clear-custom-bg")) $("clear-custom-bg").hidden = !bg;
+  if ($("reset-theme-colors")) $("reset-theme-colors").hidden =
+    colorPreset === "firefly" && !preferencesState.custom_accent && !preferencesState.custom_code && !bg;
+  $("data-directory").textContent = preferencesState.data_path;
+  const storage = preferencesState.storage || {};
+  const autoClean = preferencesState.auto_clean_cache !== false;
+  if ($("storage-auto-clean")) $("storage-auto-clean").checked = autoClean;
+  if ($("storage-cache-limit")) {
+    $("storage-cache-limit").value = String(preferencesState.paper_cache_limit_mb ?? 500);
+    $("storage-cache-limit").disabled = !autoClean;
+  }
+  if ($("storage-paper-stats")) {
+    $("storage-paper-stats").textContent =
+      `${storage.paper_count || 0} 篇 · ${storage.paper_files || 0} 个文件 · ${formatBytes(storage.paper_bytes || 0)}`;
+  }
+  if ($("storage-figure-stats")) {
+    $("storage-figure-stats").textContent =
+      `${storage.figure_count || 0} 张 · ${formatBytes(storage.figure_bytes || 0)} · 未引用 ${storage.orphan_figure_count || 0} 张（${formatBytes(storage.orphan_figure_bytes || 0)}）`;
+  }
+  if ($("clear-paper-cache")) $("clear-paper-cache").disabled = !(storage.paper_files > 0);
+  if ($("clear-orphan-figures")) $("clear-orphan-figures").disabled = !(storage.orphan_figure_count > 0);
+  if ($("clear-all-figures")) $("clear-all-figures").disabled = !(storage.figure_count > 0);
+}
+function renderPaperCacheList(raw) {
+  const result = parseBridgePayload(raw, {ok: false, message: "无法读取文献缓存列表。"});
+  const list = $("storage-paper-list");
+  list.replaceChildren();
+  if (!result.ok || !result.items?.length) {
+    const empty = document.createElement("p");
+    empty.className = "storage-item-empty";
+    empty.textContent = result.ok ? "当前没有在线文献缓存。" : result.message || "无法读取文献缓存列表。";
+    list.append(empty);
+    return;
+  }
+  for (const item of result.items) {
+    const row = document.createElement("article");
+    row.className = "storage-item";
+    const info = document.createElement("div");
+    info.className = "storage-item-info";
+    const title = document.createElement("strong");
+    title.textContent = item.canonical_id;
+    title.title = item.source_url || item.source_label || item.canonical_id;
+    const project = document.createElement("span");
+    project.className = "storage-item-project";
+    project.textContent = item.project_name;
+    const meta = document.createElement("span");
+    meta.className = "storage-item-meta";
+    meta.textContent = `${item.page_count || 0} 页 · ${item.size_text} · ${item.has_pdf ? "含原 PDF" : "仅文本缓存"}`;
+    info.append(title, project, meta);
+    const actions = document.createElement("div");
+    actions.className = "storage-item-actions";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "secondary-button";
+    open.textContent = item.has_pdf ? "打开 PDF" : "打开目录";
+    open.onclick = () => preferencesBridge.openPaperCacheItem(item.project_id, item.digest, preferenceResult);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "secondary-button";
+    remove.textContent = "删除";
+    remove.setAttribute("aria-label", `删除文献缓存 ${item.canonical_id}`);
+    remove.onclick = () => {
+      remove.disabled = true;
+      preferencesBridge.deletePaperCacheItem(item.project_id, item.digest, preferenceResult);
+    };
+    actions.append(open, remove);
+    row.append(info, actions);
+    list.append(row);
+  }
+}
+let paperCacheListRequest = 0;
+function loadPaperCacheList() {
+  const request = ++paperCacheListRequest;
+  if (!$("storage-paper-list") || $("storage-paper-list").hidden) return;
+  preferencesBridge?.listPaperCache(raw => {
+    if (request === paperCacheListRequest) renderPaperCacheList(raw);
+  });
+}
+function renderFigureCacheList(raw) {
+  const result = parseBridgePayload(raw, {ok: false, message: "无法读取配图列表。"});
+  const list = $("storage-figure-list");
+  list.replaceChildren();
+  if (!result.ok || !result.items?.length) {
+    const empty = document.createElement("p");
+    empty.className = "storage-item-empty";
+    empty.textContent = result.ok ? "当前没有论文配图缓存。" : result.message || "无法读取配图列表。";
+    list.append(empty);
+    return;
+  }
+  for (const item of result.items) {
+    const card = document.createElement("article");
+    card.className = "storage-figure-card";
+    const image = document.createElement("img");
+    image.className = "md-figure-img storage-figure-thumb";
+    image.dataset.figureId = item.figure_id;
+    image.alt = item.figure_id;
+    image.tabIndex = 0;
+    image.setAttribute("role", "button");
+    image.setAttribute("aria-label", `放大配图 ${item.figure_id}`);
+    const badge = document.createElement("span");
+    badge.className = `storage-figure-badge${item.referenced === false ? " orphan" : ""}`;
+    badge.textContent = item.referenced === false ? "未引用" : item.referenced === true ? "引用中" : "引用状态未知";
+    const meta = document.createElement("span");
+    meta.className = "storage-item-meta";
+    meta.textContent = item.size_text;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "secondary-button";
+    remove.textContent = "删除";
+    remove.setAttribute("aria-label", `删除配图 ${item.figure_id}`);
+    remove.onclick = () => {
+      remove.disabled = true;
+      figureCache.delete(item.figure_id);
+      preferencesBridge.deleteFigureItem(item.figure_id, figureCacheResult);
+    };
+    card.append(image, badge, meta, remove);
+    list.append(card);
+  }
+  window.fireflyHydrateFigures(list);
+}
+let figureCacheListRequest = 0;
+function loadFigureCacheList() {
+  const request = ++figureCacheListRequest;
+  if (!$("storage-figure-list") || $("storage-figure-list").hidden) return;
+  preferencesBridge?.listFigures(raw => {
+    if (request === figureCacheListRequest) renderFigureCacheList(raw);
+  });
+}
+function refreshStorageLists() {
+  loadPaperCacheList();
+  loadFigureCacheList();
+}
+function figureCacheResult(raw) {
+  figureCache.clear();
+  preferenceResult(raw);
+}
+function preferenceResult(raw) {
+  const result = parseBridgePayload(raw, {ok: false, message: "偏好设置返回数据无效。"});
+  applyPreferences(result.preferences);
+  $("preferences-status").textContent = result.message;
+  $("preferences-status").dataset.tone = result.ok ? "success" : "error";
+  refreshStorageLists();
+}
+function updateRandomIntervalControls(source = "", {commit = false} = {}) {
+  const minInput = $("avatar-screen-interval-min");
+  const maxInput = $("avatar-screen-interval-max");
+  const random = $("avatar-screen-random-interval");
+  if (!minInput || !maxInput || !random) return;
+  const parse = value => /^\d+$/.test(value.trim()) ? Number(value.trim()) : null;
+  let min = parse(minInput.value);
+  let max = parse(maxInput.value);
+  if (!commit) {
+    if (min === null || max === null || min < 20 || min > 1800 || max < 20 || max > 1800) return;
+  } else {
+    min = Math.max(20, Math.min(1800, min ?? 120));
+    max = Math.max(20, Math.min(1800, max ?? 600));
+    if (source === "min" && min > max) max = min;
+    if (source === "max" && max < min) min = max;
+    if (min > max) max = min;
+    minInput.value = String(min);
+    maxInput.value = String(max);
+  }
+  $("avatar-screen-random-range").hidden = !random.checked;
+  $("avatar-screen-interval").disabled = random.checked;
+  const preview = min < 60
+    ? `每次在 ${min}–${max} 秒之间随机触发`
+    : `每次在 ${min}–${max} 秒（约 ${Math.round(min / 60)}–${Math.round(max / 60)} 分钟）之间随机触发`;
+  $("avatar-screen-random-preview").textContent = preview;
+}
+function renderAvatarCompanionModel() {
+  const label = $("avatar-screen-model-label");
+  const follow = $("avatar-screen-model-follow");
+  if (!label || !settingsState) return;
+  const selections = settingsState.selections || {};
+  const explicit = selections.companion;
+  if (explicit?.model) {
+    const profile = (settingsState.profiles || []).find(item => item.id === explicit.profile_id);
+    label.textContent = profile
+      ? `${profile.name} · ${explicit.model}`
+      : `互动模型提供商不可用 · ${explicit.model}`;
+    follow.hidden = false;
+    return;
+  }
+  const chat = selections.chat;
+  const profile = (settingsState.profiles || []).find(item => item.id === chat?.profile_id);
+  label.textContent = chat?.model && profile
+    ? `跟随对话模型（当前：${profile.name} · ${chat.model}）`
+    : "跟随对话模型（未配置对话模型）";
+  follow.hidden = true;
+}
+function focusSettingsTitle() {
+  $("settings-title")?.focus({preventScroll: true});
+}
+function setSettingsPage(section) {
+  const titles = {general: "常规", models: "模型服务", search: "联网搜索", usage: "Token 统计", chat: "聊天模式", writing: "写作模式", avatar: "桌面角色", storage: "数据与存储"};
+  for (const [key, id] of Object.entries({general: "general-settings", models: "provider-home", search: "search-settings", usage: "usage-settings", chat: "chat-settings", writing: "writing-settings", avatar: "avatar-settings", storage: "storage-settings"})) {
+    $(id).hidden = key !== section;
+  }
+  $("settings-form").hidden = true;
+  $("settings-back").hidden = true;
+  $("settings-title").textContent = titles[section];
+  $("preferences-status").hidden = ["models", "search", "usage", "writing"].includes(section);
+  $("preferences-status").textContent = "";
+  if (section === "chat") window.FireflyMemory?.openChat();
+  else window.FireflyMemory?.closeChat();
+  if (section === "chat" || section === "writing") refreshArchived(section);
+  if (section === "avatar") renderAvatarCompanionModel();
+  document.querySelectorAll("[data-settings-section]").forEach(button => {
+    if (button.dataset.settingsSection === section) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  focusSettingsTitle();
+}
+function selectSettingsSection(section) {
+  if (section === "models") { showProviders(); return; }
+  if (!$("settings-form").hidden) rememberApiDraft();
+  cancelSettingsRequest();
+  setSettingsPage(section);
+  if (section === "usage") window.usageUI?.open();
+  if (section === "search" && settingsState?.search) {
+    renderSearchSettings();
+    searchStatus("");
+    refreshSearchQuota(searchPayload(), false);
+  }
+  if (section === "avatar") {
+    preferencesBridge.snapshot(applyPreferences);
+    renderAvatarCompanionModel();
+  }
+  if (section === "storage") {
+    preferencesBridge.snapshot(raw => {
+      applyPreferences(raw);
+      refreshStorageLists();
+    });
+  }
+  if (section === "writing" && settingsState?.literature) {
+    renderLiteratureSettings();
+    literatureStatus("");
+  }
+}
+if ($("theme-select")) $("theme-select").onchange = () => preferencesBridge.setValue("theme", $("theme-select").value, preferenceResult);
+function saveThemeColors(prefs) {
+  preferencesBridge?.setThemeColors(JSON.stringify({
+    color_preset: prefs.color_preset || "firefly",
+    custom_accent: prefs.custom_accent || "",
+    custom_code: prefs.custom_code || "",
+    custom_bg: prefs.custom_bg || "",
+  }), preferenceResult);
+}
+document.querySelectorAll("[data-color-preset]").forEach(button => {
+  button.onclick = () => saveThemeColors({
+    ...preferencesState,
+    color_preset: button.dataset.colorPreset,
+    custom_accent: "",
+    custom_code: "",
+  });
+});
+for (const key of ["accent", "code", "bg"]) {
+  const input = $(`custom-${key}-color`);
+  if (!input) continue;
+  input.oninput = () => {
+    const next = {
+      ...preferencesState,
+      ...(key !== "bg" ? {color_preset: "custom"} : {}),
+      [`custom_${key}`]: input.value.toLowerCase(),
+    };
+    if ($(`custom-${key}-hex`)) $(`custom-${key}-hex`).textContent = input.value.toLowerCase();
+    if (key === "bg" && $("clear-custom-bg")) $("clear-custom-bg").hidden = false;
+    if ($("reset-theme-colors")) $("reset-theme-colors").hidden = false;
+    applyThemePalette(next);
+  };
+  input.onchange = () => saveThemeColors({
+    ...preferencesState,
+    ...(key !== "bg" ? {color_preset: "custom"} : {}),
+    [`custom_${key}`]: input.value.toLowerCase(),
+  });
+}
+if ($("clear-custom-bg")) $("clear-custom-bg").onclick = () =>
+  saveThemeColors({...preferencesState, custom_bg: ""});
+if ($("reset-theme-colors")) $("reset-theme-colors").onclick = () =>
+  preferencesBridge?.resetThemeColors(preferenceResult);
+if ($("font-size")) {
+  $("font-size").oninput = () => applyFontSize($("font-size").value);
+  $("font-size").onchange = () => preferencesBridge.setValue("font_size", String($("font-size").value), preferenceResult);
+}
+if ($("font-size-reset")) {
+  $("font-size-reset").onclick = () => {
+    applyFontSize(15);
+    preferencesBridge.setValue("font_size", "15", preferenceResult);
+  };
+}
+if ($("theme-toggle")) $("theme-toggle").onclick = () => {
+  const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  preferencesBridge?.setValue("theme", next, raw => applyPreferences(parseBridgePayload(raw)?.preferences));
+};
+$("start-mode").onchange = () => preferencesBridge.setValue("start_mode", $("start-mode").value, preferenceResult);
+$("send-key").onchange = () => preferencesBridge.setValue("send_key", $("send-key").value, preferenceResult);
+if ($("pref-code-permission-mode")) {
+  $("pref-code-permission-mode").onchange = () =>
+    preferencesBridge.setValue("code_permission_mode", $("pref-code-permission-mode").value, preferenceResult);
+}
+$("avatar-on-top").onchange = () => preferencesBridge.setAvatarOnTop($("avatar-on-top").checked, preferenceResult);
+$("avatar-size").oninput = () => { $("avatar-size-value").textContent = `${$("avatar-size").value} px`; };
+$("avatar-size").onchange = () => preferencesBridge.resizeAvatar(Number($("avatar-size").value), preferenceResult);
+$("reset-avatar").onclick = () => preferencesBridge.resetAvatarPosition(preferenceResult);
+function saveScreenCompanion() {
+  if (!preferencesBridge?.setScreenCompanion || !$("avatar-screen-enabled")) return;
+  updateRandomIntervalControls("", {commit: true});
+  preferencesBridge.setScreenCompanion(JSON.stringify({
+    enabled: $("avatar-screen-enabled").checked,
+    mode: $("avatar-screen-mode").value,
+    interval: Number($("avatar-screen-interval").value),
+    style: $("avatar-screen-style").value,
+    bubble_duration: Number($("avatar-screen-bubble-duration").value),
+    random_interval: $("avatar-screen-random-interval").checked,
+    interval_min: Number($("avatar-screen-interval-min").value),
+    interval_max: Number($("avatar-screen-interval-max").value),
+    skip_fullscreen: $("avatar-screen-skip-fullscreen").checked,
+    ignore: $("avatar-screen-ignore").value,
+  }), preferenceResult);
+}
+if ($("avatar-screen-enabled")) {
+  $("avatar-screen-enabled").onchange = saveScreenCompanion;
+  $("avatar-screen-mode").onchange = saveScreenCompanion;
+  $("avatar-screen-style").onchange = saveScreenCompanion;
+  $("avatar-screen-bubble-duration").oninput = () => {
+    $("avatar-screen-bubble-duration-value").textContent = `${$("avatar-screen-bubble-duration").value} 秒`;
+  };
+  $("avatar-screen-bubble-duration").onchange = saveScreenCompanion;
+  $("avatar-screen-interval").oninput = () => {
+    $("avatar-screen-interval-value").textContent = `${$("avatar-screen-interval").value} 秒`;
+  };
+  $("avatar-screen-interval").onchange = saveScreenCompanion;
+  $("avatar-screen-random-interval").onchange = () => {
+    updateRandomIntervalControls("", {commit: true});
+    saveScreenCompanion();
+  };
+  $("avatar-screen-interval-min").oninput = () => updateRandomIntervalControls("min");
+  $("avatar-screen-interval-max").oninput = () => updateRandomIntervalControls("max");
+  $("avatar-screen-interval-min").onchange = () => {
+    updateRandomIntervalControls("min", {commit: true});
+    saveScreenCompanion();
+  };
+  $("avatar-screen-interval-max").onchange = () => {
+    updateRandomIntervalControls("max", {commit: true});
+    saveScreenCompanion();
+  };
+  $("avatar-screen-skip-fullscreen").onchange = saveScreenCompanion;
+  $("avatar-screen-ignore").onchange = saveScreenCompanion;
+  $("avatar-screen-now").onclick = () => preferencesBridge?.triggerScreenCompanionNow?.(preferenceResult);
+}
+$("avatar-screen-model-pick").onclick = () => openProviderModelPicker("companion", $("avatar-screen-model-pick"));
+$("avatar-screen-model-follow").onclick = () => {
+  if (settingsBusy || !settingsBridge?.clearModel) return;
+  settingsLoading(true);
+  settingsBridge.clearModel("companion", raw => {
+    settingsLoading(false);
+    const result = parseBridgePayload(raw, {ok: false, message: "清除模型失败。"});
+    if (result.ok) {
+      settingsState = result.settings;
+      renderAvatarCompanionModel();
+      renderProviders();
+    }
+    settingsStatus(result.message, result.ok ? "success" : "error");
+    avatarSettingsStatus(result.message, result.ok ? "success" : "error");
+  });
+};
+$("open-data-folder").onclick = () => preferencesBridge.openDataFolder(preferenceResult);
+if ($("storage-auto-clean")) {
+  $("storage-auto-clean").onchange = () =>
+    preferencesBridge.setAutoCleanCache($("storage-auto-clean").checked, preferenceResult);
+}
+if ($("storage-cache-limit")) {
+  $("storage-cache-limit").onchange = () =>
+    preferencesBridge.setValue("paper_cache_limit_mb", $("storage-cache-limit").value, preferenceResult);
+}
+if ($("clear-paper-cache")) {
+  $("clear-paper-cache").onclick = () => preferencesBridge.clearPaperCache(preferenceResult);
+}
+if ($("toggle-paper-cache-list")) {
+  $("toggle-paper-cache-list").onclick = () => {
+    const list = $("storage-paper-list");
+    list.hidden = !list.hidden;
+    $("toggle-paper-cache-list").textContent = list.hidden ? "查看列表" : "收起列表";
+    $("toggle-paper-cache-list").setAttribute("aria-expanded", String(!list.hidden));
+    loadPaperCacheList();
+  };
+}
+if ($("open-paper-cache-folder")) {
+  $("open-paper-cache-folder").onclick = () => preferencesBridge.openPaperCacheFolder(preferenceResult);
+}
+if ($("clear-orphan-figures")) {
+  $("clear-orphan-figures").onclick = () => {
+    preferencesBridge.clearFigures(true, figureCacheResult);
+  };
+}
+if ($("clear-all-figures")) {
+  $("clear-all-figures").onclick = () => {
+    preferencesBridge.clearFigures(false, figureCacheResult);
+  };
+}
+if ($("toggle-figure-cache-list")) {
+  $("toggle-figure-cache-list").onclick = () => {
+    const list = $("storage-figure-list");
+    list.hidden = !list.hidden;
+    $("toggle-figure-cache-list").textContent = list.hidden ? "查看配图" : "收起配图";
+    $("toggle-figure-cache-list").setAttribute("aria-expanded", String(!list.hidden));
+    loadFigureCacheList();
+  };
+}
+if ($("open-figures-folder")) {
+  $("open-figures-folder").onclick = () => preferencesBridge.openFiguresFolder(preferenceResult);
+}
+document.querySelectorAll("[data-settings-section]").forEach(button => {
+  button.onclick = () => selectSettingsSection(button.dataset.settingsSection);
+});
+
+function settingsStatus(message, tone = "") {
+  for (const id of ["settings-status", "provider-status"]) {
+    $(id).textContent = message;
+    $(id).dataset.tone = tone;
+  }
+}
+function avatarSettingsStatus(message, tone = "") {
+  const status = $("preferences-status");
+  if (!status) return;
+  status.textContent = message;
+  status.dataset.tone = tone;
+  status.hidden = false;
+}
+function searchStatus(message, tone = "") {
+  $("search-status").textContent = message;
+  $("search-status").dataset.tone = tone;
+}
+function resetSearchKey(provider) {
+  $(`search-${provider}-key`).value = "";
+  $(`search-${provider}-key`).type = "password";
+  $(`search-${provider}-toggle`).textContent = "显示";
+  $(`search-${provider}-toggle`).setAttribute("aria-pressed", "false");
+}
+function resetSearchKeys() {
+  for (const provider of ["keenable", "tavily"]) {
+    searchClearKeys[provider] = false;
+    resetSearchKey(provider);
+  }
+}
+function renderSearchKey(provider) {
+  const saved = settingsState?.search?.[provider];
+  const clear = searchClearKeys[provider];
+  const input = $(`search-${provider}-key`);
+  const badge = $(`search-${provider}-badge`);
+  const enteredKey = input.value.trim();
+  badge.textContent = clear ? "待清除（保存后生效）" : enteredKey ? "新密钥待保存" :
+    ({saved: "已保存密钥", env: "环境变量", none: "未配置"}[saved?.key_source] || "未配置");
+  badge.dataset.configured = String(Boolean(!clear && (saved?.has_key || enteredKey)));
+  input.placeholder = clear ? "保存后清除本地密钥" : saved?.has_key ? "已有密钥，留空保持不变" : "输入 API 密钥";
+  $(`search-${provider}-clear`).disabled = settingsBusy || clear || saved?.key_source !== "saved";
+  renderSearchQuotaControl(provider);
+}
+function renderSearchQuota(provider, value) {
+  const state = searchQuotaState[provider] = value;
+  const element = $(`search-${provider}-quota`);
+  if (!element) return;
+  const text = state.status === "loading" ? "查询中…" :
+    state.status === "ok" ? state.summary :
+    state.status === "unconfigured" ? "未配置密钥" :
+    state.status === "error" ? (state.message || "查询失败") : "未查询";
+  element.textContent = text;
+  element.dataset.tone = state.status === "ok" ? "ok" :
+    state.status === "error" ? "error" : "muted";
+  element.title = state.fetched_at ? `${text}\n更新时间：${state.fetched_at}` : text;
+  renderSearchQuotaControl(provider);
+}
+function renderSearchQuotaControl(provider) {
+  const saved = settingsState?.search?.[provider];
+  const clear = searchClearKeys[provider];
+  const input = $(`search-${provider}-key`);
+  const button = $(`search-${provider}-quota-refresh`);
+  if (!button || !input) return;
+  button.disabled = settingsBusy || searchQuotaState[provider].status === "loading" ||
+    (!clear && !saved?.has_key && !input.value.trim());
+}
+function invalidateSearchQuota(provider) {
+  settingsBridge?.cancelSearchQuota();
+  for (const name of ["keenable", "tavily"]) {
+    if (name === provider || searchQuotaState[name].status === "loading") {
+      renderSearchQuota(name, {status: "idle"});
+    }
+  }
+}
+function refreshSearchQuota(raw = searchPayload(), force = false, providers = ["keenable", "tavily"]) {
+  if (!settingsBridge) return;
+  const payload = parseBridgePayload(raw, {});
+  payload.providers = providers;
+  for (const provider of ["keenable", "tavily"]) {
+    if (!providers.includes(provider) && searchQuotaState[provider].status === "loading") {
+      renderSearchQuota(provider, {status: "idle"});
+    }
+  }
+  for (const provider of providers) renderSearchQuota(provider, {status: "loading"});
+  settingsBridge.refreshSearchQuota(JSON.stringify(payload), force);
+}
+function renderSearchSettings() {
+  const search = settingsState.search;
+  resetSearchKeys();
+  $("search-enabled").checked = search.enabled;
+  $("search-strategy").value = search.strategy;
+  $("search-fallback-bing").checked = search.fallback_bing;
+  $("search-keenable-mode").value = search.keenable.mode;
+  $("search-tavily-depth").value = search.tavily.search_depth;
+  for (const provider of ["keenable", "tavily"]) renderSearchKey(provider);
+}
+function searchPayload() {
+  return JSON.stringify({
+    enabled: $("search-enabled").checked,
+    strategy: $("search-strategy").value,
+    fallback_bing: $("search-fallback-bing").checked,
+    keenable: {api_key: $("search-keenable-key").value, clear_key: searchClearKeys.keenable, mode: $("search-keenable-mode").value},
+    tavily: {api_key: $("search-tavily-key").value, clear_key: searchClearKeys.tavily, search_depth: $("search-tavily-depth").value},
+  });
+}
+for (const provider of ["keenable", "tavily"]) {
+  $(`search-${provider}-toggle`).onclick = () => {
+    const input = $(`search-${provider}-key`);
+    const visible = input.type === "password";
+    input.type = visible ? "text" : "password";
+    $(`search-${provider}-toggle`).textContent = visible ? "隐藏" : "显示";
+    $(`search-${provider}-toggle`).setAttribute("aria-pressed", String(visible));
+  };
+  $(`search-${provider}-clear`).onclick = () => {
+    searchClearKeys[provider] = true;
+    resetSearchKey(provider);
+    invalidateSearchQuota(provider);
+    renderSearchKey(provider);
+    searchStatus("保存后清除本地密钥；环境变量中的密钥仍然有效。");
+  };
+  $(`search-${provider}-key`).oninput = () => {
+    searchClearKeys[provider] = false;
+    invalidateSearchQuota(provider);
+    renderSearchKey(provider);
+  };
+  $(`search-${provider}-quota-refresh`).onclick = () => {
+    refreshSearchQuota(searchPayload(), true, [provider]);
+  };
+}
+$("search-keenable-mode").addEventListener("change", () => invalidateSearchQuota("keenable"));
+$("search-settings").addEventListener("input", () => searchStatus("有未保存的更改。"));
+$("save-search").onclick = () => {
+  if (settingsBusy) return;
+  settingsLoading(true);
+  settingsBridge.saveSearch(searchPayload(), raw => {
+    settingsLoading(false);
+    const result = parseBridgePayload(raw, {ok: false, message: "保存搜索设置失败。"});
+    if (result.ok) {
+      settingsState = result.settings;
+      renderSearchSettings();
+      if ($("settings-dialog").open) refreshSearchQuota(searchPayload(), false);
+    }
+    searchStatus(result.message, result.ok ? "success" : "error");
+  });
+};
+$("test-search").onclick = () => {
+  if (settingsBusy) return;
+  settingsOperation = "search_test";
+  settingsLoading(true);
+  searchStatus("正在测试当前搜索设置（最长 20 秒，可取消）…");
+  settingsBridge.request("search_test", searchPayload());
+};
+$("cancel-search").onclick = () => {
+  searchStatus("正在取消请求…");
+  settingsBridge.cancelRequest();
+};
+function resetKey() {
+  $("api-key").value = "";
+  $("api-key").type = "password";
+  $("key-visibility").textContent = "显示";
+  $("key-visibility").setAttribute("aria-pressed", "false");
+}
+function literatureStatus(message, tone = "") {
+  $("literature-status").textContent = message;
+  $("literature-status").dataset.tone = tone;
+}
+function resetLiteratureKey(id) {
+  $(`literature-${id}-key`).value = "";
+  $(`literature-${id}-key`).type = "password";
+  $(`literature-${id}-toggle`).textContent = "显示";
+  $(`literature-${id}-toggle`).setAttribute("aria-pressed", "false");
+}
+function resetLiteratureKeys() {
+  for (const id of Object.keys(literatureProviders)) {
+    literatureClearKeys[id] = false;
+    resetLiteratureKey(id);
+  }
+}
+function renderLiteratureKey(id) {
+  const saved = settingsState?.literature?.[literatureProviders[id]];
+  const clear = literatureClearKeys[id];
+  const input = $(`literature-${id}-key`);
+  const badge = $(`literature-${id}-badge`);
+  const enteredKey = input.value.trim();
+  badge.textContent = clear ? "待清除（保存后生效）" : enteredKey ? "新密钥待保存" :
+    ({saved: "已保存密钥", env: "环境变量", none: "免 Key"}[saved?.key_source] || "免 Key");
+  badge.dataset.configured = String(Boolean(!clear && (saved?.has_key || enteredKey)));
+  input.placeholder = clear ? "保存后清除本地密钥" : saved?.has_key ? "已有密钥，留空保持不变" : "选填，不填可免 Key 使用";
+  $(`literature-${id}-clear`).disabled = settingsBusy || clear || saved?.key_source !== "saved";
+}
+function renderLiteratureSettings() {
+  const literature = settingsState.literature;
+  resetLiteratureKeys();
+  $("literature-enabled").checked = literature.enabled;
+  $("literature-source").value = literature.source;
+  $("literature-crossref-mailto").value = literature.crossref.mailto;
+  for (const id of Object.keys(literatureProviders)) renderLiteratureKey(id);
+}
+function literaturePayload() {
+  const payload = {
+    enabled: $("literature-enabled").checked,
+    source: $("literature-source").value,
+    crossref: {mailto: $("literature-crossref-mailto").value.trim()},
+  };
+  for (const [id, provider] of Object.entries(literatureProviders)) {
+    payload[provider] = {api_key: $(`literature-${id}-key`).value.trim(), clear_key: literatureClearKeys[id]};
+  }
+  return JSON.stringify(payload);
+}
+for (const id of Object.keys(literatureProviders)) {
+  $(`literature-${id}-toggle`).onclick = () => {
+    const input = $(`literature-${id}-key`);
+    const visible = input.type === "password";
+    input.type = visible ? "text" : "password";
+    $(`literature-${id}-toggle`).textContent = visible ? "隐藏" : "显示";
+    $(`literature-${id}-toggle`).setAttribute("aria-pressed", String(visible));
+  };
+  $(`literature-${id}-clear`).onclick = () => {
+    literatureClearKeys[id] = true;
+    resetLiteratureKey(id);
+    renderLiteratureKey(id);
+    literatureStatus("保存后清除本地密钥；环境变量中的密钥仍然有效。");
+  };
+  $(`literature-${id}-key`).oninput = () => {
+    literatureClearKeys[id] = false;
+    renderLiteratureKey(id);
+  };
+}
+$("writing-settings").addEventListener("input", () => literatureStatus("有未保存的更改。"));
+$("save-literature").onclick = () => {
+  if (settingsBusy) return;
+  settingsLoading(true);
+  settingsBridge.saveLiterature(literaturePayload(), raw => {
+    settingsLoading(false);
+    const result = parseBridgePayload(raw, {ok: false, message: "保存文献设置失败。"});
+    if (result.ok) {
+      settingsState = result.settings;
+      renderLiteratureSettings();
+    }
+    literatureStatus(result.message, result.ok ? "success" : "error");
+  });
+};
+$("test-literature").onclick = () => {
+  if (settingsBusy) return;
+  settingsOperation = "literature_test";
+  settingsLoading(true);
+  literatureStatus("正在测试当前文献设置（最长 20 秒，可取消）…");
+  settingsBridge.request("literature_test", literaturePayload());
+};
+$("cancel-literature").onclick = () => {
+  literatureStatus("正在取消请求…");
+  settingsBridge.cancelRequest();
+};
+function providerFields() {
+  const openai = $("api-provider").value === "openai";
+  $("api-url-help").textContent = openai ? "填写 API 基础地址；仅填域名时自动补全 /v1。" : "填写 Anthropic API 根地址，例如 https://api.anthropic.com。";
+  $("api-advanced").hidden = !openai;
+  const saved = settingsState.profiles.find(p => p.id === editingApi);
+  const hasKey = saved?.provider === $("api-provider").value && saved.has_key;
+  $("api-key").placeholder = hasKey ? "已保存密钥，留空保持不变" : "输入 API 密钥";
+  $("api-key-help").textContent = hasKey ? "密钥不会回显。留空保持当前 API 的密钥，输入新值可替换。" : "每个 API 使用独立密钥，仅保存在本机。";
+}
+function cacheStatus() {
+  $("api-cache-status").textContent = cacheTime ? `已缓存 ${settingsModels.length} 个模型 · ${new Date(cacheTime).toLocaleString()} 更新。切换无需联网。` : "尚无已获取的列表。可手动输入模型 ID，或主动刷新一次。";
+  const state = $("api-model-options")?.querySelector(".editor-summary-state");
+  if (state) state.textContent = settingsModels.length ? `已缓存 ${settingsModels.length} 个模型` : "尚未获取模型列表";
+}
+function selectedModel() {
+  return selectionChange?.[settingsModelMode] || settingsState.selections?.[settingsModelMode] || null;
+}
+function renderModelSelection() {
+  const selection = selectedModel();
+  const value = selection?.profile_id === editingApi ? selection.model : "";
+  const button = $("api-model");
+  button.dataset.value = value;
+  button.querySelector("span").textContent = value || "选择模型";
+  button.title = value || "选择此 API 的模型";
+  document.querySelectorAll("[data-model-mode]").forEach(tab => {
+    tab.classList.toggle("active", tab.dataset.modelMode === settingsModelMode);
+    tab.setAttribute("aria-selected", String(tab.dataset.modelMode === settingsModelMode));
+  });
+}
+function rememberApiDraft() {
+  apiDrafts.set(editingApi, {form: JSON.parse(settingsPayload()), models: settingsModels, time: cacheTime});
+}
+function loadApiProfile(id) {
+  editingApi = id;
+  const saved = settingsState.profiles.find(p => p.id === id);
+  const draft = apiDrafts.get(id);
+  const value = draft?.form || saved || {name: "", provider: "openai", base_url: "", system_role: "system"};
+  $("api-name").value = value.name;
+  $("api-provider").value = value.provider;
+  $("api-url").value = value.base_url;
+  $("api-system-role").value = value.system_role || "system";
+  resetKey();
+  $("api-key").value = draft?.form.api_key || "";
+  selectionChange = draft?.form.selections || JSON.parse(JSON.stringify(settingsState.selections || {chat: null, writing: null, code: null}));
+  settingsModels = JSON.parse(JSON.stringify(draft?.models || saved?.models || []));
+  if (!settingsModels.length) {
+    for (const selection of Object.values(selectionChange || {})) {
+      if (selection?.profile_id === id && !settingsModels.some(model => model.id === selection.model)) {
+        settingsModels.push({id: selection.model, context_window: null, context_source: "unknown"});
+      }
+    }
+  }
+  cacheTime = draft ? draft.time : saved?.fetched_at;
+  providerFields(); renderModelSelection(); cacheStatus(); renderModelCatalog();
+}
+function renderModelRouting() {
+  const grid = $("model-routing-grid");
+  if (!grid || !settingsState) return;
+  const profiles = settingsState.profiles || [];
+  const selections = settingsState.selections || {};
+  for (const card of grid.querySelectorAll(".model-route-card")) {
+    const mode = card.dataset.routeMode;
+    const selection = selections[mode];
+    const profile = profiles.find(item => item.id === selection?.profile_id);
+    const model = card.querySelector(".model-route-model");
+    const provider = card.querySelector(".model-route-provider");
+    const configured = Boolean(selection?.model);
+    model.textContent = configured ? selection.model : "未配置模型";
+    model.title = configured ? selection.model : "未配置模型";
+    model.classList.toggle("is-empty", !configured);
+    provider.textContent = configured ? (profile?.name || "提供商不可用") :
+      (profiles.length ? "点击选择模型" : "请先添加提供商");
+    card.disabled = settingsBusy;
+    card.setAttribute("aria-label", `${card.querySelector(".model-route-label").textContent.trim()}：${model.textContent}`);
+  }
+}
+function updateCurrentModelLabel() {
+  const label = $("model")?.querySelector(".model-label");
+  if (!label) return;
+  const selection = settingsState?.selections?.[state?.mode];
+  const profile = settingsState?.profiles?.find(item => item.id === selection?.profile_id);
+  label.textContent = selection?.model && profile ? `${profile.name} · ${selection.model}` : (state?.model || "选择模型");
+  $("model").title = `当前模型：${label.textContent} · 点击切换`;
+}
+function openProviderModelPicker(mode, anchor) {
+  if (settingsBusy) return;
+  if (!settingsState.profiles.length) {
+    openApiEditor("");
+    return;
+  }
+  let profileId = settingsState.selections?.[mode]?.profile_id
+    || (mode === "companion" ? settingsState.selections?.chat?.profile_id : null)
+    || settingsState.profiles[0].id;
+  const modeLabel = {chat: "聊天模式", writing: "写作模式", code: "编程模式", image: "生图模型", companion: "桌面互动"}[mode] || "模型";
+  const showProfile = () => {
+    const profile = settingsState.profiles.find(item => item.id === profileId) || settingsState.profiles[0];
+    profileId = profile.id;
+    const selected = settingsState.selections?.[mode];
+    showModelPicker({
+      anchor, title: `${modeLabel} · 选择模型`, models: profile.models,
+      profiles: settingsState.profiles, profileId,
+      selected: selected?.profile_id === profileId ? selected.model : "",
+      onProfile: id => { profileId = id; showProfile(); },
+      onCancel: cancelSettingsRequest,
+      onSelect: id => {
+        if (settingsBusy) return;
+        settingsLoading(true);
+        updatePicker({loading: true});
+        settingsBridge.selectModel(mode, profileId, id, raw => {
+          settingsLoading(false);
+          const result = parseBridgePayload(raw, {ok: false, message: "模型选择失败。"});
+          if (result.ok) {
+            settingsState = result.settings;
+            renderModelRouting();
+            renderAvatarCompanionModel();
+            renderProviders();
+            updateCurrentModelLabel();
+            if (mode === "companion") avatarSettingsStatus(result.message, "success");
+            closePicker();
+          } else {
+            if (mode === "companion") avatarSettingsStatus(result.message, "error");
+            updatePicker({loading: false, error: result.message});
+          }
+        });
+      },
+      onRefresh: () => {
+        updatePicker({loading: true, error: ""});
+        requestSettings("models", JSON.stringify(profile), {
+          context: "provider-home",
+          update: result => {
+            settingsState = result.settings;
+            renderModelRouting();
+            renderAvatarCompanionModel();
+            renderProviders();
+            updatePicker({profiles: settingsState.profiles});
+          },
+        });
+      },
+    });
+  };
+  showProfile();
+}
+function renderProviders() {
+  const list = $("provider-list");
+  const profiles = settingsState?.profiles || [];
+  $("provider-count").textContent = `${profiles.length} 个`;
+  list.replaceChildren();
+  if (!profiles.length) {
+    const empty = document.createElement("div");
+    empty.className = "provider-empty-state";
+    empty.innerHTML = '<span class="provider-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5Z"/><path d="M8 10h8M8 14h5"/></svg></span><strong>尚未配置模型提供商</strong><span>添加一个 API 接口后，就可以为不同模式分配模型。</span>';
+    const add = document.createElement("button");
+    add.type = "button"; add.className = "secondary-button provider-empty-add"; add.textContent = "添加模型提供商";
+    add.disabled = settingsBusy; add.onclick = () => openApiEditor("");
+    empty.append(add); list.append(empty); return;
+  }
+  const usages = {chat: "聊天", writing: "写作", code: "编程", image: "生图", companion: "桌面互动"};
+  for (const profile of profiles) {
+    const card = document.createElement("article");
+    card.className = "provider-card"; card.dataset.id = profile.id;
+    const body = document.createElement("div"); body.className = "provider-card-body";
+    const head = document.createElement("div"); head.className = "provider-card-head";
+    const identity = document.createElement("div"); identity.className = "provider-identity";
+    const mark = document.createElement("span"); mark.className = `provider-protocol-mark ${profile.provider}`;
+    mark.textContent = profile.provider === "anthropic" ? "A" : "O"; mark.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span"); name.className = "provider-name"; name.textContent = profile.name; name.title = profile.name;
+    const protocol = document.createElement("span"); protocol.className = "provider-protocol";
+    protocol.textContent = profile.provider === "anthropic" ? "Anthropic" : "OpenAI 兼容";
+    const configured = Boolean(profile.has_key);
+    const statusPill = document.createElement("span"); statusPill.className = `provider-status-pill${configured ? " configured" : ""}`;
+    const dot = document.createElement("span"); dot.className = `provider-dot${configured ? " configured" : ""}`;
+    dot.setAttribute("aria-hidden", "true"); statusPill.append(dot, document.createTextNode(configured ? "已就绪" : "未填密钥"));
+    identity.append(mark, name, protocol, statusPill);
+    const actions = document.createElement("div"); actions.className = "provider-actions";
+    const edit = document.createElement("button"); edit.type = "button"; edit.className = "provider-edit"; edit.textContent = "编辑";
+    edit.setAttribute("aria-label", `编辑 ${profile.name}`); edit.disabled = settingsBusy; edit.onclick = () => openApiEditor(profile.id);
+    const remove = document.createElement("button"); remove.type = "button"; remove.className = "provider-delete"; remove.textContent = "删除";
+    remove.setAttribute("aria-label", `删除 ${profile.name}`); remove.disabled = settingsBusy;
+    remove.onclick = () => window.fireflyUI.confirm({
+      title: "删除模型提供商", message: `确定删除“${profile.name}”吗？`,
+      detail: "不会删除已产生的聊天记录。删除后需要重新选择其他模型。",
+      confirmText: "确认删除", cancelText: "取消", danger: true,
+      legacyPrompt: `确定删除“${profile.name}”吗？`,
+    }).then(ok => { if (ok) removeApiProfile(profile.id); });
+    actions.append(edit, remove); head.append(identity, actions);
+    const details = document.createElement("div"); details.className = "provider-card-details";
+    const meta = document.createElement("span"); meta.className = "provider-meta";
+    const fullUrl = (profile.base_url || "").trim();
+    const shortUrl = fullUrl ? fullUrl.replace(/^https?:\/\//i, "") : "默认地址";
+    meta.title = fullUrl || "使用协议默认地址";
+    meta.textContent = `${shortUrl} · 已缓存 ${profile.models?.length || 0} 个模型`;
+    if (profile.fetched_at) meta.textContent += ` · 更新 ${new Date(profile.fetched_at).toLocaleDateString()}`;
+    const usage = document.createElement("div"); usage.className = "provider-usage-badges";
+    for (const [mode, label] of Object.entries(usages)) {
+      if (settingsState.selections?.[mode]?.profile_id !== profile.id) continue;
+      const badge = document.createElement("span"); badge.className = `provider-usage-badge usage-${mode}`; badge.textContent = label; usage.append(badge);
+    }
+    details.append(meta, usage); body.append(head, details); card.append(body); list.append(card);
+  }
+}
+function showProviders(remember = true) {
+  if (remember && !$("settings-form").hidden) rememberApiDraft();
+  cancelSettingsRequest();
+  setSettingsPage("models");
+  renderModelRouting();
+  renderProviders();
+  settingsStatus("");
+  $("settings-title").focus();
+}
+function openApiEditor(id) {
+  if (settingsBusy) return;
+  loadApiProfile(id);
+  setSettingsPage("models");
+  $("provider-home").hidden = true;
+  $("settings-form").hidden = false;
+  $("settings-back").hidden = false;
+  $("settings-title").textContent = id ? "编辑模型提供商" : "添加模型提供商";
+  const saved = settingsState.profiles.find(profile => profile.id === id);
+  $("api-model-options").open = Boolean(id && saved?.has_key);
+  $("api-advanced").open = false;
+  document.querySelector(".settings-scroll").scrollTop = 0;
+  settingsStatus("");
+  if (!id) $("api-name").focus();
+  else $("settings-title").focus();
+}
+function removeApiProfile(id) {
+  if (settingsBusy) return;
+  settingsLoading(true);
+  settingsBridge.deleteProfile(id, raw => {
+    settingsLoading(false);
+    const result = parseBridgePayload(raw, {ok: false, message: "删除模型提供商失败。"});
+    if (result.ok) {
+      apiDrafts.delete(id);
+      settingsState = result.settings;
+      renderModelRouting();
+      renderAvatarCompanionModel();
+      renderProviders();
+    }
+    settingsStatus(result.message, result.ok ? "success" : "error");
+  });
+}
+function openSettings(section = "general") {
+  saveDraft();
+  for (const mode of ["chat", "writing"]) refreshArchived(mode);
+  settingsBridge.snapshot(raw => {
+    apiDrafts.clear();
+    $("settings-form").hidden = true;
+    settingsState = parseBridgePayload(raw, {});
+    if (!Array.isArray(settingsState.profiles)) {
+      settingsStatus("设置快照返回数据无效。", "error");
+      return;
+    }
+    renderAvatarCompanionModel();
+    renderSearchSettings();
+    searchStatus("");
+    renderLiteratureSettings();
+    literatureStatus("");
+    preferencesBridge.snapshot(rawPreferences => {
+      applyPreferences(rawPreferences);
+      selectSettingsSection(section);
+      if (!$("settings-dialog").open) $("settings-dialog").showModal();
+      focusSettingsTitle();
+    });
+  });
+}
+document.querySelectorAll("[data-model-mode]").forEach(tab => {
+  tab.onclick = () => {
+    settingsModelMode = tab.dataset.modelMode;
+    renderModelSelection();
+  };
+});
+document.querySelectorAll("[data-route-mode]").forEach(card => {
+  card.onclick = () => openProviderModelPicker(card.dataset.routeMode, card);
+});
+
+function settingsPayload() {
+  const selection = selectedModel();
+  return JSON.stringify({
+    id: editingApi, name: $("api-name").value,
+    provider: $("api-provider").value, base_url: $("api-url").value,
+    api_key: $("api-key").value,
+    models: settingsModels,
+    model: selection?.profile_id === editingApi ? selection.model : "",
+    model_mode: settingsModelMode,
+    system_role: $("api-system-role").value, selections: selectionChange,
+  });
+}
+function settingsLoading(busy) {
+  settingsBusy = busy;
+  if (!busy) settingsOperation = null;
+  $("settings-fields").disabled = busy;
+  $("save-settings").disabled = busy;
+  $("test-api").disabled = busy;
+  $("cancel-api").hidden = !busy;
+  $("add-api").disabled = busy;
+  document.querySelectorAll("#model-routing-grid button, #provider-list button").forEach(button => { button.disabled = busy; });
+  document.querySelectorAll("#search-settings input, #search-settings select, #search-settings button").forEach(control => {
+    control.disabled = busy && control.id !== "cancel-search";
+  });
+  $("cancel-search").hidden = !busy || settingsOperation !== "search_test";
+  for (const provider of ["keenable", "tavily"]) renderSearchKey(provider);
+  document.querySelectorAll("#writing-settings input, #writing-settings select, #writing-settings button").forEach(control => {
+    control.disabled = busy && control.id !== "cancel-literature";
+  });
+  $("cancel-literature").hidden = !busy || settingsOperation !== "literature_test";
+  for (const id of Object.keys(literatureProviders)) renderLiteratureKey(id);
+}
+function cancelSettingsRequest() {
+  if (!settingsBusy) return;
+  settingsStatus("正在取消请求…");
+  if (settingsOperation === "search_test") searchStatus("正在取消请求…");
+  if (settingsOperation === "literature_test") literatureStatus("正在取消请求…");
+  settingsBridge.cancelRequest();
+}
+function requestSettings(operation, raw = settingsPayload(), purpose = null) {
+  if (settingsBusy) return;
+  catalogPurpose = purpose;
+  settingsOperation = operation;
+  settingsLoading(true);
+  settingsStatus(operation === "models" ? "正在刷新模型列表（最长 15 秒，可取消）…" : "正在测试当前 API 的选定模型（最长 45 秒，可取消）…");
+  settingsBridge.request(operation, raw);
+}
+function openSettingsModel(refresh = false) {
+  if (settingsBusy) return;
+  const selection = selectedModel();
+  showModelPicker({
+    anchor: $("api-model"),
+    title: `${$("api-name").value || "新 API"} · 选择模型`,
+    selected: selection?.profile_id === editingApi ? selection.model : "",
+    models: settingsModels,
+    onCancel: cancelSettingsRequest,
+    onSelect: id => {
+      selectionChange[settingsModelMode] = {profile_id: editingApi, model: id};
+      if (!settingsModels.some(model => model.id === id)) {
+        settingsModels.push({id, context_window: null, context_source: "unknown"});
+        renderModelCatalog();
+      }
+      renderModelSelection();
+      const modeLabel = {chat: "聊天模式", writing: "写作模式", code: "编程模式", image: "生图模型", companion: "桌面互动"}[settingsModelMode] || "当前模式";
+      settingsStatus(`保存后，${modeLabel}使用此模型。`);
+      closePicker();
+    },
+    onRefresh: () => {
+      updatePicker({loading: true, error: ""});
+      requestSettings("models", settingsPayload(), {context: "settings"});
+    },
+  });
+  if (refresh) window.FireflyModelPicker?.refresh();
+}
+function openComposerModel() {
+  if (settingsBusy) return;
+  settingsBridge.snapshot(raw => {
+    let value = parseBridgePayload(raw, {});
+    if (!Array.isArray(value.profiles)) {
+      settingsStatus("模型快照返回数据无效。", "error");
+      return;
+    }
+    if (!value.profiles.length) { openSettings("models"); return; }
+    let profileId = value.selections?.[state.mode]?.profile_id || value.profiles[0].id;
+    const showProfile = () => {
+      const profile = value.profiles.find(p => p.id === profileId);
+      const selected = value.selections?.[state.mode];
+      showModelPicker({
+        anchor: $("model"), models: profile.models,
+        profiles: value.profiles, profileId,
+        selected: selected?.profile_id === profileId ? selected.model : "",
+        onProfile: id => { profileId = id; showProfile(); },
+        onCancel: cancelSettingsRequest,
+        onSelect: id => {
+          if (settingsBusy) return;
+          settingsLoading(true);
+          updatePicker({loading: true});
+          settingsBridge.selectModel(state.mode, profileId, id, saved => {
+            settingsLoading(false);
+            const result = parseBridgePayload(saved, {ok: false, message: "模型选择失败。"});
+            if (result.ok) {
+              settingsState = result.settings;
+              renderAvatarCompanionModel();
+              renderProviders();
+              updateCurrentModelLabel();
+              closePicker();
+            }
+            else updatePicker({loading: false, error: result.message});
+          });
+        },
+        onRefresh: () => {
+          updatePicker({loading: true, error: ""});
+          requestSettings("models", JSON.stringify(profile), {
+            context: "composer",
+            update: result => { value = result.settings; updatePicker({profiles: value.profiles}); },
+          });
+        },
+      });
+    };
+    showProfile();
+  });
+}
+$("settings-close").onclick = () => $("settings-dialog").close();
+$("cancel-api").onclick = cancelSettingsRequest;
+$("settings-dialog").addEventListener("close", () => {
+  cancelSettingsRequest();
+  settingsBridge?.cancelSearchQuota();
+  for (const provider of ["keenable", "tavily"]) renderSearchQuota(provider, {status: "idle"});
+  apiDrafts.clear(); resetKey(); resetSearchKeys();
+  resetLiteratureKeys();
+  window.FireflyMemory?.closeChat();
+});
+$("settings-back").onclick = () => showProviders();
+$("editor-cancel").onclick = () => showProviders();
+$("add-api").onclick = () => openApiEditor("");
+$("api-provider").onchange = () => {
+  $("api-url").value = $("api-provider").value === "openai" ? "https://api.openai.com/v1" : "https://api.anthropic.com";
+  resetKey(); providerFields(); invalidateCatalog();
+  settingsStatus("已切换协议，请填写此接口的地址、密钥，再刷新或手动选择模型。");
+};
+function invalidateCatalog() { settingsModels = []; cacheTime = null; cacheStatus(); renderModelCatalog(); }
+$("api-url").addEventListener("input", invalidateCatalog);
+$("api-key").addEventListener("input", invalidateCatalog);
+
+$("settings-fields").addEventListener("input", () => settingsStatus("有未保存的更改。"));
+$("key-visibility").onclick = () => {
+  const visible = $("api-key").type === "password";
+  $("api-key").type = visible ? "text" : "password";
+  $("key-visibility").textContent = visible ? "隐藏" : "显示";
+  $("key-visibility").setAttribute("aria-pressed", String(visible));
+};
+$("fetch-models").onclick = () => openSettingsModel(true);
+$("api-model").onclick = () => openSettingsModel();
+$("context-status").onclick = event => {
+  event.stopPropagation();
+  const open = $("context-status").dataset.open === "true";
+  $("context-status").dataset.open = String(!open);
+  $("context-status").setAttribute("aria-expanded", String(!open));
+};
+document.addEventListener("click", event => {
+  const status = $("context-status");
+  if (!status.contains(event.target)) {
+    status.dataset.open = "false";
+    status.setAttribute("aria-expanded", "false");
+  }
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    $("context-status").dataset.open = "false";
+    $("context-status").setAttribute("aria-expanded", "false");
+  }
+});
+$("test-api").onclick = () => {
+  const form = JSON.parse(settingsPayload());
+  if (!form.model) {
+    $("api-model-options").open = true;
+    settingsStatus("请先选择当前 API 的模型，再测试连接。");
+    $("api-model").focus();
+    return;
+  }
+  requestSettings("test");
+};
+$("settings-form").addEventListener("submit", event => {
+  event.preventDefault();
+  if (settingsBusy) return;
+  settingsLoading(true);
+  settingsBridge.save(settingsPayload(), raw => {
+    settingsLoading(false);
+    const result = parseBridgePayload(raw, {ok: false, message: "保存模型提供商失败。"});
+    if (result.ok) {
+      apiDrafts.delete(editingApi);
+      settingsState = result.settings;
+      renderAvatarCompanionModel();
+      resetKey();
+      showProviders(false);
+    }
+    settingsStatus(result.message, result.ok ? "success" : "error");
+  });
+});
+new QWebChannel(qt.webChannelTransport, channel => {
+  bridge = channel.objects.bridge;
+  window.FireflyCode?.bind(bridge);
+  bindArchivedToolbars();
+  settingsBridge = channel.objects.settings;
+  preferencesBridge = channel.objects.preferences;
+  window.FireflyMemory?.init(channel.objects.memory, bridge);
+  window.FireflyCode?.bindMemory?.(channel.objects.memory);
+  window.FireflyReading?.init(channel.objects.reading, bridge);
+  window.FireflyNovel?.init(channel.objects.novel, bridge);
+  window.usageUI?.bind(channel.objects.usage);
+  window.reviewUI.bind(channel.objects.review);
+  window.workspaceUI?.bind(bridge, channel.objects.review);
+  preferencesBridge.changed.connect(applyPreferences);
+  preferencesBridge.snapshot(applyPreferences);
+  settingsBridge.busyChanged.connect(settingsLoading);
+  settingsBridge.searchQuotaUpdated.connect(raw => {
+    if (!$("settings-dialog").open) return;
+    const result = parseBridgePayload(raw, {ok: false, message: "搜索配额返回数据无效。"});
+    for (const [provider, value] of Object.entries(result.providers || {})) {
+      renderSearchQuota(provider, value);
+    }
+    if (result.message) {
+      for (const provider of ["keenable", "tavily"]) {
+        if (searchQuotaState[provider].status === "loading") {
+          renderSearchQuota(provider, {status: "error", message: result.message});
+        }
+      }
+    }
+  });
+  settingsBridge.completed.connect(raw => {
+    settingsLoading(false);
+    const result = parseBridgePayload(raw, {ok: false, message: "设置请求返回数据无效。"});
+    if (result.operation === "literature_test") {
+      if (result.settings) settingsState = result.settings;
+      for (const id of Object.keys(literatureProviders)) renderLiteratureKey(id);
+      const attempts = (result.attempts || []).map(attempt => `${attempt.source}：${attempt.message}`).join(" ");
+      literatureStatus([result.message, attempts].filter(Boolean).join(" "),
+        result.ok ? "success" : result.cancelled ? "" : "error");
+      return;
+    }
+    if (result.operation === "search_test") {
+      if (result.settings) settingsState = result.settings;
+      for (const provider of ["keenable", "tavily"]) renderSearchKey(provider);
+      const attempts = (result.attempts || []).map(attempt => `${attempt.provider}：${attempt.message}`).join(" ");
+      const messages = [result.message];
+      if ((result.attempts || []).length > 1) messages.push(attempts);
+      searchStatus(messages.join(" "), result.ok ? "success" : result.cancelled ? "" : "error");
+      if ($("settings-dialog").open && result.ok && ["keenable", "tavily"].includes(result.provider)) {
+        refreshSearchQuota(searchPayload(), true, [result.provider]);
+      }
+      return;
+    }
+    if (result.operation === "models") {
+      if (catalogPurpose?.context === "settings" && result.ok) {
+        const records = new Map(result.models.map(model => [model.id, model]));
+        for (const model of settingsModels) {
+          if (records.has(model.id) && model.context_source === "manual") records.set(model.id, model);
+        }
+        settingsModels = [...records.values()]; cacheTime = result.fetched_at;
+        renderModelCatalog();
+        settingsState = result.settings; cacheStatus(); renderAvatarCompanionModel();
+      }
+      if (catalogPurpose?.context === "composer" && result.ok) catalogPurpose.update(result);
+      if (catalogPurpose?.context === "provider-home" && result.ok) catalogPurpose.update(result);
+      updatePicker({loading: false, ...(result.ok ? {models: result.models, error: ""} : {error: result.message})});
+    }
+    if (!result.operation || !["literature_test", "search_test", "models"].includes(result.operation)) {
+      updatePicker({loading: false, error: result.message || "设置请求返回数据无效。"});
+    }
+    catalogPurpose = null;
+    settingsStatus(result.message, result.ok ? "success" : result.cancelled ? "" : "error");
+  });
+  bridge.changed.connect(raw => {
+    render(raw);
+    for (const mode of ["chat", "writing"]) refreshArchived(mode);
+  });
+  bridge.approvalRequested?.connect(raw => window.FireflyCode?.onApproval?.(raw));
+  bridge.terminalUpdated?.connect(raw => window.FireflyCode?.onTerminal?.(raw));
+  bridge.streamUpdated.connect(streamUpdate);
+  bridge.accepted.connect((mode, key) => {
+    if (!submitted || submitted.mode !== mode) return;
+    if (state.mode === mode) window.fireflyAmbientEffects?.burstFrom($("send"));
+    drafts.delete(submitted.key);
+    drafts.delete(`${mode}:${key}`);
+    if (state.mode === mode && (draftKey(state) === submitted.key || state.active === key)
+        && $("input").value === submitted.text) {
+      $("input").value = "";
+    }
+    submitted = null;
+  });
+  bridge.dropState.connect(active => {
+    $("drop-hint").hidden = !active;
+  $("composer").classList.toggle("dragging", active);
+  });
+  bridge.snapshot(render);
+  $("new").onclick = () => bridge.newConversation();
+  document.querySelectorAll("[data-mode]").forEach(el => {
+    el.onclick = () => bridge.switchMode(el.dataset.mode);
+    el.onkeydown = event => {
+      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+        event.preventDefault();
+        const tabs = [...document.querySelectorAll(".mode-switch [data-mode]")];
+        const index = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 :
+          (tabs.indexOf(el) + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+        bridge.switchMode(tabs[index].dataset.mode);
+        tabs[index].focus();
+      }
+    };
+  });
+  $("config").onclick = () => openSettings();
+  $("companion-card").onclick = () => openSettings("avatar");
+  $("model").onclick = openComposerModel;
+  document.addEventListener("keydown", event => {
+    if (event.ctrlKey && event.key.toLowerCase() === "n" && !$("settings-dialog").open && !$("model-picker").open) {
+      event.preventDefault(); bridge.newConversation(); $("input").focus();
+    }
+  });
+  $("input").focus();
+});
+(() => {
+  const resizer = $("sidebar-resizer");
+  const sidebar = document.querySelector(".sidebar");
+  if (!resizer || !sidebar) return;
+  const DEFAULT_WIDTH = 252;
+  const MIN_WIDTH = 200;
+  const MAX_WIDTH = 420;
+  const STORAGE_KEY = "fireflyccw.sidebarWidth";
+  let savedWidth = null;
+  let currentWidth = DEFAULT_WIDTH;
+  let dragging = false;
+  let activePointerId = null;
+  let pendingWidth = null;
+  let resizeFrame = null;
+
+  function maxAllowedWidth() {
+    const viewport = window.innerWidth || 1200;
+    return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.floor(viewport * 0.45), viewport - 420));
+  }
+
+  function clampWidth(value) {
+    return Math.round(Math.max(MIN_WIDTH, Math.min(maxAllowedWidth(), Number(value) || DEFAULT_WIDTH)));
+  }
+
+  function applyWidth(value, persist = false) {
+    const width = clampWidth(value);
+    currentWidth = width;
+    document.documentElement.style.setProperty("--sidebar-width", `${width}px`);
+    resizer.setAttribute("aria-valuemin", String(MIN_WIDTH));
+    resizer.setAttribute("aria-valuemax", String(maxAllowedWidth()));
+    resizer.setAttribute("aria-valuenow", String(width));
+    if (persist) {
+      savedWidth = width;
+      try { localStorage.setItem(STORAGE_KEY, String(width)); } catch (_) {}
+    }
+    return width;
+  }
+
+  try {
+    const stored = Number(localStorage.getItem(STORAGE_KEY));
+    if (Number.isFinite(stored) && stored >= MIN_WIDTH) {
+      savedWidth = stored;
+      applyWidth(stored, false);
+    }
+  } catch (_) {}
+
+  function stopDrag() {
+    if (!dragging) return;
+    if (pendingWidth !== null) {
+      if (resizeFrame !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(resizeFrame);
+      }
+      resizeFrame = null;
+      applyWidth(pendingWidth, false);
+      pendingWidth = null;
+    }
+    dragging = false;
+    document.body.classList.remove("resizing-sidebar");
+    if (activePointerId !== null) {
+      try { resizer.releasePointerCapture?.(activePointerId); } catch (_) {}
+      activePointerId = null;
+    }
+    applyWidth(currentWidth, true);
+  }
+
+  function flushPendingWidth() {
+    resizeFrame = null;
+    if (pendingWidth === null) return;
+    const width = pendingWidth;
+    pendingWidth = null;
+    applyWidth(width, false);
+  }
+
+  function scheduleWidth(value) {
+    pendingWidth = value;
+    if (resizeFrame !== null) return;
+    if (typeof requestAnimationFrame !== "function") {
+      flushPendingWidth();
+      return;
+    }
+    resizeFrame = requestAnimationFrame(flushPendingWidth);
+  }
+
+  resizer.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || document.body.classList.contains("collapsed")) return;
+    event.preventDefault();
+    dragging = true;
+    currentWidth = Math.round(sidebar.getBoundingClientRect().width) || currentWidth;
+    activePointerId = event.pointerId ?? null;
+    document.body.classList.add("resizing-sidebar");
+    if (activePointerId !== null) {
+      try { resizer.setPointerCapture?.(activePointerId); } catch (_) {}
+    }
+  });
+
+  window.addEventListener("pointermove", event => {
+    if (!dragging) return;
+    scheduleWidth(event.clientX);
+  });
+  window.addEventListener("pointerup", stopDrag);
+  window.addEventListener("pointercancel", stopDrag);
+
+  resizer.addEventListener("dblclick", () => applyWidth(DEFAULT_WIDTH, true));
+  resizer.addEventListener("keydown", event => {
+    if (document.body.classList.contains("collapsed")) return;
+    const current = Math.round(sidebar.getBoundingClientRect().width) || DEFAULT_WIDTH;
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      applyWidth(current - 16, true);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      applyWidth(current + 16, true);
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      applyWidth(DEFAULT_WIDTH, true);
+    }
+  });
+
+  window.addEventListener("resize", () => {
+    if (savedWidth !== null) applyWidth(savedWidth, false);
+    else resizer.setAttribute("aria-valuemax", String(maxAllowedWidth()));
+  }, { passive: true });
+})();
