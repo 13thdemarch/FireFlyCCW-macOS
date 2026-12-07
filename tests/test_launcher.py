@@ -1,0 +1,174 @@
+"""Tests for Windows desktop launcher scripts and desktop crash logging."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from fireflyccw import cli, runtime
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows .cmd launcher tests")
+def test_launcher_handles_parentheses_and_ampersand_paths_without_syntax_crash(tmp_path: Path):
+    target_dir = tmp_path / "FireFlyCCW (1) & Test"
+    target_dir.mkdir()
+    launcher = target_dir / "start-fireflyccw.cmd"
+    shutil.copy2(REPO_ROOT / "start-fireflyccw.cmd", launcher)
+
+    env = {
+        "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+        "COMSPEC": os.environ.get("COMSPEC", r"C:\Windows\System32\cmd.exe"),
+        "PATH": os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32"),
+        "TEMP": str(tmp_path),
+        "TMP": str(tmp_path),
+        "USERPROFILE": str(tmp_path / "empty-user"),
+        "LOCALAPPDATA": str(tmp_path / "empty-local"),
+    }
+
+    result = subprocess.run(
+        f'cmd.exe /c ""{launcher}" "',
+        input="\r\n",
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        env=env,
+        timeout=20,
+    )
+
+    assert result.returncode == 1
+    assert "was unexpected at this time" not in result.stdout
+    assert "was unexpected at this time" not in result.stderr
+    assert "pyproject.toml was not found" in result.stdout
+    log_file = target_dir / ".fireflycw" / "logs" / "launcher.log"
+    assert log_file.is_file()
+    log_text = log_file.read_text(encoding="utf-8", errors="replace")
+    assert "pyproject.toml was not found" in log_text
+    assert str(target_dir) in log_text
+    # Pause must have executed on double-click (/c) when CI/FIREFLY_NO_PAUSE are unset.
+    assert ("Press any key" in result.stdout) or ("请按任意键" in result.stdout)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows .cmd launcher tests")
+def test_start_live2d_alias_logs_missing_uv_and_pauses(tmp_path: Path):
+    target_dir = tmp_path / "FireFlyCCW (2)"
+    target_dir.mkdir()
+    shutil.copy2(REPO_ROOT / "start-fireflyccw.cmd", target_dir / "start-fireflyccw.cmd")
+    alias = target_dir / "start-live2d.cmd"
+    shutil.copy2(REPO_ROOT / "start-live2d.cmd", alias)
+    (target_dir / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
+    (target_dir / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+
+    env = {
+        "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+        "COMSPEC": os.environ.get("COMSPEC", r"C:\Windows\System32\cmd.exe"),
+        "PATH": os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32"),
+        "TEMP": str(tmp_path),
+        "TMP": str(tmp_path),
+        "USERPROFILE": str(tmp_path / "no-uv-home"),
+        "LOCALAPPDATA": str(tmp_path / "no-uv-local"),
+        "FIREFLY_NO_PAUSE": "1",
+    }
+
+    result = subprocess.run(
+        ["cmd.exe", "/c", str(alias)],
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        env=env,
+        timeout=20,
+    )
+
+    assert result.returncode == 1
+    assert "uv was not found" in result.stdout
+    log_file = target_dir / ".fireflycw" / "logs" / "launcher.log"
+    assert log_file.is_file()
+    assert "uv was not found" in log_file.read_text(encoding="utf-8", errors="replace")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows .cmd launcher tests")
+def test_launcher_captures_uv_failure_output_to_log(tmp_path: Path):
+    target_dir = tmp_path / "FireFlyCCW (3)"
+    target_dir.mkdir()
+    launcher = target_dir / "start-fireflyccw.cmd"
+    shutil.copy2(REPO_ROOT / "start-fireflyccw.cmd", launcher)
+    (target_dir / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
+    (target_dir / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    (fake_bin / "uv.cmd").write_text(
+        "@echo off\r\n"
+        "if \"%1\"==\"--version\" (echo uv 0.0.0-test & exit /b 0)\r\n"
+        "echo simulated-desktop-failure 1>&2\r\n"
+        "exit /b 42\r\n",
+        encoding="ascii",
+    )
+
+    env = {
+        "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+        "COMSPEC": os.environ.get("COMSPEC", r"C:\Windows\System32\cmd.exe"),
+        "PATH": f"{fake_bin};{os.path.join(os.environ.get('SystemRoot', r'C:\\Windows'), 'System32')}",
+        "TEMP": str(tmp_path),
+        "TMP": str(tmp_path),
+        "USERPROFILE": str(tmp_path / "home"),
+        "LOCALAPPDATA": str(tmp_path / "local"),
+        "FIREFLY_NO_PAUSE": "1",
+    }
+
+    result = subprocess.run(
+        ["cmd.exe", "/c", str(launcher)],
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        env=env,
+        timeout=20,
+    )
+
+    assert result.returncode == 42
+    assert "simulated-desktop-failure" in result.stdout
+    log_file = target_dir / ".fireflycw" / "logs" / "launcher.log"
+    log_text = log_file.read_text(encoding="utf-8", errors="replace")
+    assert "uv 0.0.0-test" in log_text
+    assert "simulated-desktop-failure" in log_text
+    assert "Process exited with code 42." in log_text
+
+
+def test_cli_desktop_crash_records_sanitized_traceback(tmp_path: Path, monkeypatch, capsys):
+    monkeypatch.setenv("FIREFLY_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["fireflyccw", "desktop"])
+
+    import types
+
+    fake_desktop = types.ModuleType("fireflyccw.desktop")
+
+    def boom(*, check=False, screenshot=None):
+        raise RuntimeError("boom with sk-secret123456789 and Bearer tok_abc.123")
+
+    fake_desktop.run_desktop = boom
+    monkeypatch.setitem(sys.modules, "fireflyccw.desktop", fake_desktop)
+
+    code = cli.main()
+
+    assert code == 1
+    captured = capsys.readouterr()
+    assert "桌面端启动失败（RuntimeError）" in captured.err
+    assert "sk-secret123456789" not in captured.err
+    assert "tok_abc.123" not in captured.err
+    assert "[REDACTED]" in captured.err
+
+    crash_log = runtime.DATA_ROOT / "logs" / "desktop-error.log"
+    assert crash_log.is_file()
+    log_text = crash_log.read_text(encoding="utf-8")
+    assert "RuntimeError: boom with" in log_text
+    assert "sk-secret123456789" not in log_text
+    assert "tok_abc.123" not in log_text

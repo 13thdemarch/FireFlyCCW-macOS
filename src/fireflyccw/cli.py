@@ -4,13 +4,53 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
+import traceback
+from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 from fireflyccw import runtime
+
+
+_SECRET_PATTERNS = (
+    re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._\-]+"),
+    re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}\b"),
+    re.compile(r"(?i)((?:api[_-]?key|token|authorization)\s*[=:]\s*['\"]?)([^'\"\s,;]+)"),
+)
+
+
+def _sanitize_traceback(text: str) -> str:
+    cleaned = text
+    for pattern in _SECRET_PATTERNS:
+        if pattern.groups >= 2:
+            cleaned = pattern.sub(r"\1[REDACTED]", cleaned)
+        elif pattern.groups == 1:
+            cleaned = pattern.sub(r"\1[REDACTED]", cleaned)
+        else:
+            cleaned = pattern.sub("[REDACTED]", cleaned)
+    return cleaned
+
+
+def _record_desktop_crash(error: Exception) -> Path | None:
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    body = _sanitize_traceback(
+        f"=== FireFlyCCW Desktop Crash ({timestamp}) ===\n"
+        f"{traceback.format_exc()}\n"
+    )
+    print(body, file=sys.stderr, end="")
+    try:
+        log_dir = runtime.DATA_ROOT / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log_path = log_dir / "desktop-error.log"
+        with log_path.open("a", encoding="utf-8") as handle:
+            handle.write(body)
+        return log_path
+    except OSError:
+        return None
 
 
 def reply_text(result: dict) -> str:
@@ -93,6 +133,13 @@ def main() -> int:
         print(str(error), file=sys.stderr)
         return 2
     except Exception as error:
+        if args.command == "desktop":
+            log_path = _record_desktop_crash(error)
+            if log_path is not None:
+                print(f"桌面端启动失败（{type(error).__name__}），详情已写入：{log_path}", file=sys.stderr)
+            else:
+                print(f"桌面端启动失败（{type(error).__name__}）。", file=sys.stderr)
+            return 1
         # Provider exception strings can contain request details; omit them here.
         print(f"运行失败（{type(error).__name__}），请核对模型配置、连接和请求限制。", file=sys.stderr)
         return 1
