@@ -24,6 +24,13 @@ def reply_text(result: dict) -> str:
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
     parser = argparse.ArgumentParser(description="FireFlyCCW：Deep Agents 聊天 / 写作 / 编程底座")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check", help="离线验证工具执行、checkpoint 和模式隔离，不请求模型 API")
