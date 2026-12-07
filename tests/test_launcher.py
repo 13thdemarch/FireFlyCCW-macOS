@@ -57,7 +57,7 @@ def test_launcher_handles_parentheses_and_ampersand_paths_without_syntax_crash(t
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows .cmd launcher tests")
-def test_start_live2d_alias_logs_missing_uv_and_pauses(tmp_path: Path):
+def test_start_live2d_alias_respects_no_auto_install_and_logs_missing_uv(tmp_path: Path):
     target_dir = tmp_path / "FireFlyCCW (2)"
     target_dir.mkdir()
     shutil.copy2(REPO_ROOT / "start-fireflyccw.cmd", target_dir / "start-fireflyccw.cmd")
@@ -74,6 +74,7 @@ def test_start_live2d_alias_logs_missing_uv_and_pauses(tmp_path: Path):
         "TMP": str(tmp_path),
         "USERPROFILE": str(tmp_path / "no-uv-home"),
         "LOCALAPPDATA": str(tmp_path / "no-uv-local"),
+        "FIREFLY_NO_AUTO_INSTALL": "1",
         "FIREFLY_NO_PAUSE": "1",
     }
 
@@ -95,7 +96,7 @@ def test_start_live2d_alias_logs_missing_uv_and_pauses(tmp_path: Path):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows .cmd launcher tests")
-def test_launcher_captures_uv_failure_output_to_log(tmp_path: Path):
+def test_launcher_syncs_dependencies_before_running_desktop(tmp_path: Path):
     target_dir = tmp_path / "FireFlyCCW (3)"
     target_dir.mkdir()
     launcher = target_dir / "start-fireflyccw.cmd"
@@ -108,8 +109,9 @@ def test_launcher_captures_uv_failure_output_to_log(tmp_path: Path):
     (fake_bin / "uv.cmd").write_text(
         "@echo off\r\n"
         "if \"%1\"==\"--version\" (echo uv 0.0.0-test & exit /b 0)\r\n"
-        "echo simulated-desktop-failure 1>&2\r\n"
-        "exit /b 42\r\n",
+        "if \"%1\"==\"sync\" (echo synced:%* downloads=%UV_PYTHON_DOWNLOADS% & exit /b 0)\r\n"
+        "if \"%1\"==\"run\" (echo ran:%* & echo simulated-desktop-failure 1>&2 & exit /b 42)\r\n"
+        "exit /b 99\r\n",
         encoding="ascii",
     )
 
@@ -139,8 +141,56 @@ def test_launcher_captures_uv_failure_output_to_log(tmp_path: Path):
     log_file = target_dir / ".fireflycw" / "logs" / "launcher.log"
     log_text = log_file.read_text(encoding="utf-8", errors="replace")
     assert "uv 0.0.0-test" in log_text
+    assert "synced:sync --locked --inexact downloads=automatic" in log_text
+    assert "ran:run --locked --no-sync fireflyccw desktop" in log_text
     assert "simulated-desktop-failure" in log_text
     assert "Process exited with code 42." in log_text
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows .cmd launcher tests")
+def test_launcher_stops_and_logs_hint_when_dependency_sync_fails(tmp_path: Path):
+    target_dir = tmp_path / "FireFlyCCW (4)"
+    target_dir.mkdir()
+    launcher = target_dir / "start-fireflyccw.cmd"
+    shutil.copy2(REPO_ROOT / "start-fireflyccw.cmd", launcher)
+    (target_dir / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
+    (target_dir / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    (fake_bin / "uv.cmd").write_text(
+        "@echo off\r\n"
+        "if \"%1\"==\"--version\" (echo uv 0.0.0-test & exit /b 0)\r\n"
+        "if \"%1\"==\"sync\" (echo network-timeout-during-sync 1>&2 & exit /b 7)\r\n"
+        "echo should-not-run-desktop & exit /b 0\r\n",
+        encoding="ascii",
+    )
+
+    env = {
+        "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+        "COMSPEC": os.environ.get("COMSPEC", r"C:\Windows\System32\cmd.exe"),
+        "PATH": f"{fake_bin};{os.path.join(os.environ.get('SystemRoot', r'C:\\Windows'), 'System32')}",
+        "TEMP": str(tmp_path),
+        "TMP": str(tmp_path),
+        "USERPROFILE": str(tmp_path / "home"),
+        "LOCALAPPDATA": str(tmp_path / "local"),
+        "FIREFLY_NO_PAUSE": "1",
+    }
+
+    result = subprocess.run(
+        ["cmd.exe", "/c", str(launcher)],
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        env=env,
+        timeout=20,
+    )
+
+    assert result.returncode == 7
+    assert "network-timeout-during-sync" in result.stdout
+    assert "Failed to sync Python 3.12 or locked dependencies" in result.stdout
+    assert "should-not-run-desktop" not in result.stdout
 
 
 def test_cli_desktop_crash_records_sanitized_traceback(tmp_path: Path, monkeypatch, capsys):

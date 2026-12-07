@@ -109,6 +109,18 @@ uv run --locked fireflyccw code --project <name> [--workspace <dir>]
 
 ## 安装
 
+### Windows 一键启动（自动下载依赖）
+
+下载并**完整解压**项目到本地普通文件夹（不要在压缩包预览中直接双击）后，直接双击 `start-fireflyccw.cmd`（或兼容别名 `start-live2d.cmd`）即可：
+
+1. **自动安装 `uv`**：若本机尚未安装 `uv`，启动脚本会自动调用官方 PowerShell 安装脚本下载并安装 `uv`（如需关闭自动安装，可提前设置环境变量 `FIREFLY_NO_AUTO_INSTALL=1`）。
+2. **自动下载 Python 3.12 与锁定依赖**：脚本会自动执行 `uv sync --locked --inexact`，按 `.python-version` 下载 Python 3.12 并安装 `uv.lock` 固定的全部依赖到项目 `.venv/`。首次启动需要联网且可能耗时数分钟，完成后后续启动直接复用本地环境。
+3. **自动启动桌面端并记录日志**：同步完成后自动拉起 Live2D 与三模式对话窗口（打开界面无需先配置 API Key）。每次启动的输出会写入 `.fireflycw/logs/launcher.log`，桌面端未预期崩溃栈会脱敏后写入 `.fireflycw/logs/desktop-error.log`；若启动失败，命令窗口会自动暂停并打印日志内容和路径。反馈问题时请附上这两个日志文件。
+
+如网络较慢或需要代理，可在终端中先配置 `HTTPS_PROXY` 或镜像源 `UV_DEFAULT_INDEX` 后再运行 `start-fireflyccw.cmd`。
+
+### 手动安装（命令行）
+
 在 PowerShell 中运行：
 
 ```powershell

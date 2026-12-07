@@ -1,6 +1,6 @@
 @echo off
 setlocal DisableDelayedExpansion
-rem Primary FireFlyCCW desktop launcher: Live2D plus the multi-mode conversation window.
+rem Primary FireFlyCCW desktop launcher: auto-installs uv/Python/dependencies and launches Live2D + conversation window.
 chcp 65001 >nul 2>&1
 cd /d "%~dp0"
 
@@ -25,29 +25,27 @@ ver >> "%LOG_FILE%" 2>&1
 if not exist "pyproject.toml" goto :missing_project
 if not exist "uv.lock" goto :missing_lock
 
-set "UV_BIN="
-where uv >nul 2>&1
-if not errorlevel 1 set "UV_BIN=uv"
+echo [FireFlyCCW] [1/3] Checking uv...
+call :find_uv
 if defined UV_BIN goto :uv_ready
-if exist "%USERPROFILE%\.local\bin\uv.exe" goto :use_local_uv
-if exist "%USERPROFILE%\.cargo\bin\uv.exe" goto :use_cargo_uv
-if exist "%LOCALAPPDATA%\Programs\uv\uv.exe" goto :use_appdata_uv
-goto :missing_uv
+if defined FIREFLY_NO_AUTO_INSTALL goto :missing_uv
 
-:use_local_uv
-set "PATH=%USERPROFILE%\.local\bin;%PATH%"
-set "UV_BIN=%USERPROFILE%\.local\bin\uv.exe"
-goto :uv_ready
+echo [FireFlyCCW] [1/3] uv not found. Downloading and installing uv automatically...
+echo [FireFlyCCW] This requires internet access on first launch.
+call :log "[FireFlyCCW] uv not found; attempting automatic installation via https://astral.sh/uv/install.ps1"
 
-:use_cargo_uv
-set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
-set "UV_BIN=%USERPROFILE%\.cargo\bin\uv.exe"
-goto :uv_ready
+set "PS_BIN="
+where powershell >nul 2>&1
+if not errorlevel 1 set "PS_BIN=powershell"
+if not defined PS_BIN if exist "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" set "PS_BIN=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+if not defined PS_BIN goto :missing_powershell
 
-:use_appdata_uv
-set "PATH=%LOCALAPPDATA%\Programs\uv;%PATH%"
-set "UV_BIN=%LOCALAPPDATA%\Programs\uv\uv.exe"
-goto :uv_ready
+"%PS_BIN%" -NoProfile -ExecutionPolicy Bypass -Command "irm https://astral.sh/uv/install.ps1 | iex" >> "%LOG_FILE%" 2>&1
+set "UV_INSTALL_RC=%ERRORLEVEL%"
+call :log "[FireFlyCCW] uv installer exited with code %UV_INSTALL_RC%."
+call :find_uv
+if defined UV_BIN goto :uv_ready
+goto :uv_install_failed
 
 :missing_project
 call :log "[FireFlyCCW] pyproject.toml was not found in the launcher directory."
@@ -62,8 +60,20 @@ set "EXIT_CODE=1"
 goto :finish
 
 :missing_uv
-call :log "[FireFlyCCW] uv was not found in PATH or common user install locations."
+call :log "[FireFlyCCW] uv was not found in PATH or common user install locations (auto-install disabled)."
 call :log "Install uv from https://docs.astral.sh/uv/ and then reopen this launcher."
+set "EXIT_CODE=1"
+goto :finish
+
+:missing_powershell
+call :log "[FireFlyCCW] PowerShell was not found, so uv could not be installed automatically."
+call :log "Install uv manually from https://docs.astral.sh/uv/ and then reopen this launcher."
+set "EXIT_CODE=1"
+goto :finish
+
+:uv_install_failed
+call :log "[FireFlyCCW] Automatic uv installation failed."
+call :log "Check your internet/proxy connection, or install uv manually from https://docs.astral.sh/uv/."
 set "EXIT_CODE=1"
 goto :finish
 
@@ -71,10 +81,22 @@ goto :finish
 call :log_var "Using uv: " UV_BIN
 call "%UV_BIN%" --version >> "%LOG_FILE%" 2>&1
 
-echo [FireFlyCCW] Starting desktop application...
-echo [FireFlyCCW] First launch may take a moment while uv prepares Python and dependencies.
+if not defined UV_PYTHON_DOWNLOADS set "UV_PYTHON_DOWNLOADS=automatic"
+echo [FireFlyCCW] [2/3] Syncing Python 3.12 and dependencies (first launch may take a few minutes)...
 call :say_var "[FireFlyCCW] Launcher log: " LOG_FILE
-call "%UV_BIN%" run --locked fireflyccw desktop %* >> "%LOG_FILE%" 2>&1
+call :log "[FireFlyCCW] Running uv sync --locked --inexact"
+call "%UV_BIN%" sync --locked --inexact >> "%LOG_FILE%" 2>&1
+set "EXIT_CODE=%ERRORLEVEL%"
+if "%EXIT_CODE%"=="0" goto :sync_ok
+call :log "[FireFlyCCW] Failed to sync Python 3.12 or locked dependencies (exit code %EXIT_CODE%)."
+call :log "Check your internet/proxy connection, or configure HTTPS_PROXY / UV_DEFAULT_INDEX."
+goto :finish
+
+:sync_ok
+
+echo [FireFlyCCW] [3/3] Starting FireFlyCCW desktop...
+call :log "[FireFlyCCW] Running fireflyccw desktop"
+call "%UV_BIN%" run --locked --no-sync fireflyccw desktop %* >> "%LOG_FILE%" 2>&1
 set "EXIT_CODE=%ERRORLEVEL%"
 call :log "[FireFlyCCW] Process exited with code %EXIT_CODE%."
 
@@ -88,6 +110,31 @@ if exist "%LOG_FILE%" type "%LOG_FILE%"
 echo --------------------
 call :maybe_pause
 exit /b %EXIT_CODE%
+
+:find_uv
+set "UV_BIN="
+where uv >nul 2>&1
+if not errorlevel 1 set "UV_BIN=uv"
+if defined UV_BIN exit /b 0
+if exist "%USERPROFILE%\.local\bin\uv.exe" goto :found_local_uv
+if exist "%USERPROFILE%\.cargo\bin\uv.exe" goto :found_cargo_uv
+if exist "%LOCALAPPDATA%\Programs\uv\uv.exe" goto :found_appdata_uv
+exit /b 1
+
+:found_local_uv
+set "PATH=%USERPROFILE%\.local\bin;%PATH%"
+set "UV_BIN=%USERPROFILE%\.local\bin\uv.exe"
+exit /b 0
+
+:found_cargo_uv
+set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
+set "UV_BIN=%USERPROFILE%\.cargo\bin\uv.exe"
+exit /b 0
+
+:found_appdata_uv
+set "PATH=%LOCALAPPDATA%\Programs\uv;%PATH%"
+set "UV_BIN=%LOCALAPPDATA%\Programs\uv\uv.exe"
+exit /b 0
 
 :log
 setlocal DisableDelayedExpansion
