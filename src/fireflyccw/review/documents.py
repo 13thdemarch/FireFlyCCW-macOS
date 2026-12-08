@@ -10,6 +10,8 @@ import zipfile
 from io import BytesIO
 from pathlib import Path
 
+from fireflyccw import platform_support
+
 FORMATS = {".md", ".markdown", ".txt", ".tex", ".latex", ".docx", ".pdf"}
 MAX_BYTES = 50 * 1024 * 1024
 MAX_TEXT = 200000
@@ -21,7 +23,7 @@ MAX_DOCX_COMPRESSION_RATIO = 100
 
 def office(*args):
     executable = shutil.which("officecli")
-    if not executable:
+    if not executable and platform_support.IS_WINDOWS:
         candidate = Path.home() / "AppData/Local/OfficeCLI/officecli.exe"
         if candidate.is_file():
             executable = str(candidate)
