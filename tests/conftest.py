@@ -59,6 +59,29 @@ def qapp():
     return app
 
 
+@pytest.fixture(autouse=True)
+def _never_request_real_screen_recording(monkeypatch):
+    """Keep unittest suites from opening a real TCC dialog.
+
+    The companion's permission seam is the only thing that may call
+    ``CGRequestScreenCaptureAccess``; tests that exercise the denied path
+    monkeypatch these functions explicitly.
+    """
+    if sys.platform != "darwin":
+        return
+    from fireflyccw import macos_desktop
+
+    monkeypatch.setattr(macos_desktop, "has_screen_recording_permission", lambda: True)
+
+    def _forbidden():
+        raise AssertionError("tests must not request real Screen Recording permission")
+
+    monkeypatch.setattr(
+        macos_desktop, "request_screen_recording_permission", _forbidden
+    )
+
+
+
 def pytest_configure(config):
     _configure_qt()
 

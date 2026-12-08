@@ -32,6 +32,10 @@ dev = [
     "pytest>=8,<10",
     "hatchling>=1.27,<2",
 ]
+macos = [
+    "pyobjc-framework-Cocoa>=10.3 ; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz>=10.3 ; sys_platform == 'darwin'",
+]
 
 [project.scripts]
 fireflyccw = "fireflyccw.cli:main"

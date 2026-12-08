@@ -22,6 +22,7 @@ from typing import Callable
 from PySide6.QtCore import QBuffer, QIODevice, QObject, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QImage, QScreen
 
+from fireflyccw import macos_desktop
 from fireflyccw.context import count_context
 from fireflyccw.thinking import message_parts, split_thinking
 from fireflyccw.usage import nonnegative
@@ -1028,6 +1029,7 @@ class ScreenCompanionController(QObject):
         self._last_bubble_message = ""
         self._last_bubble_quick_replies: list[str] = []
         self._stopped = False
+        self._permission_notice_sent = False
 
         self.enabled: bool = False
         self.mode: str = "smart"
@@ -1419,6 +1421,24 @@ class ScreenCompanionController(QObject):
     def _run_check(self, *, manual: bool) -> bool:
         if self._worker is not None or (not manual and self.bubble_engaged):
             return False
+        if (
+            sys.platform == "darwin"
+            and macos_desktop.is_available()
+            and not macos_desktop.has_screen_recording_permission()
+        ):
+            if not macos_desktop.request_screen_recording_permission():
+                if not self._permission_notice_sent:
+                    self._permission_notice_sent = True
+                    self.notice.emit(
+                        "我需要「屏幕录制」权限才能看到你的屏幕。"
+                        "点这里打开系统设置 → 隐私与安全性 → 屏幕录制，"
+                        "勾选 FireFlyCCW 后重启应用。"
+                    )
+                    macos_desktop.notify(
+                        "FireFlyCCW",
+                        "需要屏幕录制权限：系统设置 → 隐私与安全性 → 屏幕录制。",
+                    )
+                return False
         fg = self.foreground_provider()
         now = time.monotonic()
         self._record_activity(fg, now)
