@@ -103,7 +103,7 @@ Word 分页视觉验收尚未支持；逻辑与语言质量取决于所选模型
 uv run --locked fireflyccw code --project <name> [--workspace <dir>]
 ```
 
-在 Windows 上，`run_command` 使用 PowerShell 执行测试、检查、构建和诊断命令。默认权限策略是 `request_review`：命令执行前通过 `request_review` 请求人工审批，也可以在设置中管理会话权限策略。路径检查和审批提示只是应用层控制，不是 Windows 的 OS 级沙箱；当前没有容器、受限 token 或 Job Object 隔离。用户审批是 shell 执行的前置条件。
+在 Windows 上，`run_command` 使用 PowerShell 执行测试、检查、构建和诊断命令；在 macOS 上使用 `/bin/sh -c`（POSIX shell，支持 `&&`、管道与 heredoc），Windows 专用命令不可用。默认权限策略是 `request_review`：命令执行前通过 `request_review` 请求人工审批，也可以在设置中管理会话权限策略。路径检查和审批提示只是应用层控制，不是 Windows 的 OS 级沙箱；当前没有容器、受限 token 或 Job Object 隔离。用户审批是 shell 执行的前置条件。
 
 编程模式有独立的会话、项目工作区和代码记忆，不会把聊天或写作账本当作同一范围的数据。仓库文档、外部搜索结果和代码记忆都属于不可信输入，不能覆盖系统安全规则、审批规则或用户明确的工程约束。
 
@@ -130,6 +130,45 @@ uv run --locked fireflyccw code --project <name> [--workspace <dir>]
 3. **自动启动桌面端并记录日志**：同步完成后自动拉起 Live2D 与三模式对话窗口（打开界面无需先配置 API Key）。每次启动的输出会写入 `.fireflycw/logs/launcher.log`，桌面端未预期崩溃栈会脱敏后写入 `.fireflycw/logs/desktop-error.log`；若启动失败，命令窗口会自动暂停并打印日志内容和路径。反馈问题时请附上这两个日志文件。
 
 如网络较慢或需要代理，可在终端中先配置 `HTTPS_PROXY` 或镜像源 `UV_DEFAULT_INDEX` 后再运行 `start-fireflyccw.cmd`。
+
+### macOS（Apple Silicon）
+
+macOS 版本支持 macOS 14 及以上、Apple Silicon 机器，提供源码启动和未签名 `.dmg` 两种方式。源码启动要求本机可用的 `uv`（macOS 启动器**不会**自动安装 `uv`）；若通过 `git clone` 获取源码，还需要 `git`（通常随 Xcode Command Line Tools 提供，缺少时运行 `xcode-select --install`；直接下载压缩包可跳过）。`.dmg` 已内置 `uv`，无需 Xcode 工具：
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+#### 源码一键启动
+
+下载或克隆仓库后，在 Finder 中双击 `start-fireflyccw.command`（若从压缩包解压后没有执行权限，先运行 `chmod +x start-fireflyccw.command`）。脚本会：
+
+1. 在 `PATH`、`~/.local/bin`、`~/.cargo/bin`、`/opt/homebrew/bin`、`/usr/local/bin` 中查找 `uv`；找不到时打印安装命令并退出，不会静默安装。
+2. 执行 `uv sync --locked --inexact --extra macos --python 3.12` 安装锁定的依赖（`macos` extra 提供 PyObjC 原生窗口与屏幕录制能力）。
+3. 启动桌面端；启动进度显示在终端，应用输出（含启动失败堆栈）只写入 `.fireflycw/logs/launcher.log`。
+
+#### 安装 `.dmg`
+
+从 [GitHub Releases](https://github.com/whereareme/FireFlyCCW/releases) 下载 `FireFlyCCW.dmg`，打开后把 `FireFlyCCW` 拖入“应用程序”。应用目前**未签名、未公证**，首次打开请在 Finder 中右键选择“打开”，或执行：
+
+```bash
+xattr -dr com.apple.quarantine /Applications/FireFlyCCW.app
+```
+
+`.dmg` 内置 `uv` 与 Python 3.12 运行时。首次启动会联网，在 `~/.fireflycw/venv` 创建运行环境并安装锁定依赖；启动日志位于 `~/.fireflycw/logs/launcher.log`（若该目录不可写则回退到 `$TMPDIR/fireflyccw-logs/launcher.log`）。应用数据（设置、会话、桌面端错误日志）默认位于 `~/Library/Application Support/FireFlyCCW/.fireflycw/`，可用 `FIREFLY_DATA_DIR` 指定其他根目录。
+
+首次使用屏幕伴侣截图时，macOS 会要求“屏幕录制”权限。拒绝后应用会打开“系统设置 → 隐私与安全性 → 屏幕录制”，并在授权前只看到前台应用名称、看不到窗口内容；授权后需要重启应用。
+
+Finder 双击启动时的工作目录不是应用所在目录，请不要依赖放在 `.app` 旁边的 `.env`；请在应用左下角“设置”中配置，或用 `FIREFLY_ENV_FILE` 指定 `.env` 的绝对路径。
+
+本地构建未签名 `.dmg`：
+
+```bash
+uv sync --locked --extra dev
+uv run --locked python scripts/build_macos_release.py --dist-dir dist
+```
+
+产物为 `dist/FireFlyCCW.app` 与 `dist/FireFlyCCW.dmg`，脚本会打印 DMG 的 SHA-256，但不会签名、公证或上传。
 
 ### 手动安装（命令行）
 

@@ -27,6 +27,78 @@ uv run --locked python scripts/check_package.py --source-root . `
 轻量检查会确认前端、Live2D、角色资料、coding skill、academic skill 和第三方说明文件
 存在于源码及构建产物中，也会拒绝把本机绝对路径留在公开文档里。
 
+## macOS 发布与运行（2026-12-08）
+
+macOS 目标是 macOS 14+ / Apple Silicon。Windows 构建与发布流程保持不变，macOS 是附加目标。
+
+### 构建未签名 `.dmg`
+
+```bash
+uv sync --locked --extra dev
+uv run --locked python scripts/build_macos_release.py --dist-dir dist
+```
+
+脚本仅在 macOS 上运行，产出 `dist/FireFlyCCW.app` 和 `dist/FireFlyCCW.dmg`（UDZO），并打印 DMG 的 SHA-256。脚本本身不会签名、公证或上传；GitHub Actions 的 `build-macos` 任务构建未签名产物，上传为 `fireflyccw-macos-dmg` artifact，并附加到对应的 GitHub Release（Release 不存在时创建）。可选参数：`--app-dir`（指定 `.app` 输出位置）、`--python-version`（默认 3.12）、`--dry-run`（只打印计划）。
+
+`.app` 内容布局：
+
+```text
+FireFlyCCW.app/
+  Contents/
+    Info.plist                 # bundle id com.fireflyccw.app，最低系统 14.0
+    MacOS/FireFlyCCW           # packaging/macos/runtime-launcher.sh
+    Resources/
+      firefly.icns
+      runtime/uv               # 内置 uv
+      runtime/python/          # 独立 Python 3.12
+      wheel/fireflyccw-*.whl
+      requirements.lock.txt
+      package-stamp.txt        # 与 venv 内 stamp 比对，过期时重建环境
+```
+
+### 启动器与首次运行
+
+- 源码启动器 `start-fireflyccw.command` 要求本机已安装 `uv`，不会自动安装；日志写入仓库内 `.fireflycw/logs/launcher.log`，执行 `uv sync --locked --inexact --extra macos --python 3.12` 后启动 `fireflyccw desktop`。
+- 打包启动器使用内置 `runtime/uv` 与 `runtime/python`，首次运行在 `~/.fireflycw/venv` 安装 `requirements.lock.txt` 与 wheel，之后复用；环境 stamp 不匹配时自动重建。日志为 `~/.fireflycw/logs/launcher.log`，该目录不可写时回退到 `$TMPDIR/fireflyccw-logs/launcher.log`。
+- `FIREFLY_DATA_DIR` 同时影响启动器与 Python 应用数据：设置后启动器在 `$FIREFLY_DATA_DIR/.fireflycw/venv` 建环境、日志写入 `$FIREFLY_DATA_DIR/.fireflycw/logs/launcher.log`，Python 数据也落在 `$FIREFLY_DATA_DIR/.fireflycw/`。未设置时启动器使用 `~/.fireflycw/`，安装包的应用数据默认 `~/Library/Application Support/FireFlyCCW/.fireflycw/`，源码 checkout 默认仓库内 `.fireflycw/`。
+
+### 配置与 `.env`
+
+Finder 双击 `.app` 时工作目录不是应用目录，应用不会读取 `.app` 旁边的 `.env`。桌面端请在“设置”中配置模型与凭据；CLI/自动化场景可用 `FIREFLY_ENV_FILE` 指向 `.env` 的绝对路径。未设置该变量时，若从源码 checkout 运行（仓库根存在 `pyproject.toml`），读取仓库根目录的 `.env`；否则读取当前工作目录的 `.env`。环境变量只作为本地设置文件缺失时的迁移/回退值。
+
+### 屏幕录制权限
+
+屏幕伴侣在 macOS 上截图前会检查 Screen Recording 权限。未授权时只发送一次提示，并：
+
+1. 调用系统 API 请求权限；
+2. 在气泡中提示“系统设置 → 隐私与安全性 → 屏幕录制”；
+3. 打开对应的系统设置面板；
+4. 通过 `macos_desktop.notify` 发送系统通知。
+
+授权前隐私过滤只能拿到前台应用名称，拿不到窗口标题和屏幕内容；授权后需要重启应用。`trigger_now()` 同样经过该门禁。
+
+### macOS 上的 CLI
+
+源码环境中的命令与 Windows 相同（注意没有 `repl` 子命令）：
+
+```bash
+uv run --locked fireflyccw check
+uv run --locked fireflyccw desktop
+uv run --locked fireflyccw chat --message '你好'
+uv run --locked fireflyccw writing --project my-paper
+uv run --locked fireflyccw code --project my-project --workspace .
+```
+
+打包后的 `.app` 只通过启动器进入 `desktop`；需要 CLI 时使用源码环境或安装 wheel。
+
+### 已知限制
+
+- 未签名、未公证：分发时需用户右键“打开”或移除 quarantine 属性。
+- DOCX 编辑依赖外部的 `officecli`；未安装时相关格式化能力不可用。
+- Windows DWM 深色标题栏不适用于 macOS 原生窗口。
+- 授权屏幕录制前，关键词过滤只看到应用名称。
+- CI 不启动 GUI：macOS runner 以 offscreen 平台运行平台/窗口属性测试，交互式窗口检查在本地 `gui` lane 手工执行（见 `docs/TESTING-macos.md`）。
+
 ## 第三方资源限制
 
 `src/fireflyccw/live2d/ATTRIBUTION.md` 和 `UPSTREAM-LICENSE` 必须随发布物保留。
@@ -48,7 +120,7 @@ Cubism Core 使用专有软件许可；PixiJS、`pixi-live2d-display` 和 PaperR
 
 ### 编程模式与安全边界
 
-`fireflyccw code` 和桌面编程模式包含 Windows PowerShell `run_command`。默认通过 `request_review` / 权限策略在执行前请求 HITL 人工审批。工作区路径检查与审批提示是应用层控制，不是 Windows OS 级沙箱；当前没有容器、受限 token 或 Job Object 隔离。
+`fireflyccw code` 和桌面编程模式在 Windows 上使用 PowerShell `run_command`，在 macOS 上使用 `/bin/sh -c`。默认通过 `request_review` / 权限策略在执行前请求 HITL 人工审批。工作区路径检查与审批提示是应用层控制，不是 OS 级沙箱；当前没有容器、受限 token 或 Windows Job Object 隔离。
 
 ## 历史部署检查点（归档记录，仅代表当时状态）
 

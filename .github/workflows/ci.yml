@@ -6,7 +6,11 @@ on:
 
 jobs:
   package:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     env:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: "utf-8"
@@ -22,8 +26,17 @@ jobs:
       - run: node --check src/fireflyccw/conversation/web/ambient-effects.js
       - run: node --check src/fireflyccw/conversation/web/avatar-particles.js
       - run: uv run --locked fireflyccw check
+      - name: Test platform support and macOS window properties
+        if: runner.os == 'macOS'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: uv run --locked pytest tests/test_platform_support.py tests/test_desktop_macos_windows.py -m "not gui" -q
+      - name: Test platform support
+        if: runner.os == 'Windows'
+        run: uv run --locked pytest tests/test_platform_support.py -q
       - run: uv build --out-dir dist --no-sources
-      - shell: pwsh
+      - if: runner.os == 'Windows'
+        shell: pwsh
         run: |
           $archives = Get-ChildItem dist -File | ForEach-Object { "--archive", $_.FullName }
           uv run --locked python scripts/check_package.py --source-root . @archives

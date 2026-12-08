@@ -37,6 +37,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QColor,
     QFontMetrics,
+    QGuiApplication,
     QIcon,
     QLinearGradient,
     QPainter,
@@ -61,6 +62,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from fireflyccw import platform_support
 from fireflyccw.live2d.server import AssetServer
 from fireflyccw.preferences import COLOR_PRESETS
 from fireflyccw.runtime import DATA_ROOT, PROJECT_ROOT, make_screen_companion_model
@@ -780,6 +782,80 @@ class _BubbleCanvas(QWidget):
         painter.end()
 
 
+def _darwin_pet_flags(*, always_on_top: bool = True) -> Qt.WindowFlags:
+    """Window flags for the pet on macOS.
+
+    ``Qt.Tool`` must not be used: AppKit hides tool windows as soon as the
+    application is deactivated, which makes the pet vanish behind other apps.
+    """
+    flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowDoesNotAcceptFocus
+    if always_on_top:
+        flags |= Qt.WindowType.WindowStaysOnTopHint
+    return flags
+
+
+def _nswindow(widget) -> object | None:
+    """Return the ``NSWindow`` backing ``widget``, or ``None`` when unavailable."""
+    if sys.platform != "darwin":
+        return None
+    # Under the offscreen platform winId() is not an NSView pointer; feeding it
+    # to PyObjC would dereference garbage. Only the native Cocoa plugin is safe.
+    if QGuiApplication.platformName() != "cocoa":
+        return None
+    try:
+        import objc
+        from AppKit import NSView  # noqa: F401 - registers the Objective-C class
+
+        pointer = int(widget.winId())
+        if not pointer:
+            return None
+        view = objc.objc_object(c_void_p=pointer)
+        return view.window()
+    except Exception:
+        return None
+
+
+def _configure_darwin_window(widget, *, non_activating: bool) -> None:
+    """Apply the AppKit window properties the pet and bubble need on macOS."""
+    window = _nswindow(widget)
+    if window is None:
+        return
+    try:
+        from AppKit import (
+            NSFloatingWindowLevel,
+            NSWindowCollectionBehaviorCanJoinAllSpaces,
+            NSWindowCollectionBehaviorFullScreenAuxiliary,
+            NSWindowCollectionBehaviorStationary,
+        )
+
+        window.setLevel_(NSFloatingWindowLevel)
+        window.setCollectionBehavior_(
+            NSWindowCollectionBehaviorCanJoinAllSpaces
+            | NSWindowCollectionBehaviorStationary
+            | NSWindowCollectionBehaviorFullScreenAuxiliary
+        )
+        window.setHidesOnDeactivate_(False)
+        window.setReleasedWhenClosed_(False)
+        if non_activating:
+            # Keep drag/zoom clicks working even though the window never takes focus.
+            window.setIgnoresMouseEvents_(False)
+    except Exception:
+        logger.warning("Unable to configure the macOS window", exc_info=True)
+
+
+def _clamp_to_available_screen(widget) -> None:
+    """Recenter ``widget`` on the primary screen when it is entirely off-screen."""
+    screen = QGuiApplication.primaryScreen()
+    if screen is None:
+        return
+    frame = widget.frameGeometry()
+    if any(s.availableGeometry().intersects(frame) for s in QGuiApplication.screens()):
+        return
+    clamped = widget.frameGeometry()
+    clamped.moveCenter(screen.availableGeometry().center())
+    widget.move(clamped.topLeft())
+
+
 class FireflySpeechBubble(QWidget):
     """Non-activating floating speech bubble anchored beside the desktop companion."""
 
@@ -933,20 +1009,33 @@ class FireflySpeechBubble(QWidget):
         prefs.paletteChanged.connect(lambda *_: self.refresh_theme())
 
     def _apply_window_flags(self, on_top: bool, accepts_focus: bool = False):
-        flags = (
-            Qt.WindowType.Tool
-            | Qt.WindowType.FramelessWindowHint
-        )
-        if not accepts_focus:
-            flags |= Qt.WindowType.WindowDoesNotAcceptFocus
+        if sys.platform == "darwin":
+            # A borderless window (without Qt.Tool) can still become key and take
+            # keystrokes; only the non-focusable state opts out of focus.
+            flags = Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
+            if not accepts_focus:
+                flags |= Qt.WindowType.WindowDoesNotAcceptFocus
+        else:
+            flags = (
+                Qt.WindowType.Tool
+                | Qt.WindowType.FramelessWindowHint
+            )
+            if not accepts_focus:
+                flags |= Qt.WindowType.WindowDoesNotAcceptFocus
         if on_top:
             flags |= Qt.WindowType.WindowStaysOnTopHint
-        if flags == self.windowFlags():
-            return
-        was_visible = self.isVisible()
-        self.setWindowFlags(flags)
-        if was_visible:
-            self.show()
+        if flags != self.windowFlags():
+            was_visible = self.isVisible()
+            self.setWindowFlags(flags)
+            if was_visible:
+                self.show()
+        if sys.platform == "darwin":
+            _configure_darwin_window(self, non_activating=not accepts_focus)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if sys.platform == "darwin":
+            _configure_darwin_window(self, non_activating=not self._editing)
 
     def set_always_on_top(self, on_top: bool):
         self._apply_window_flags(on_top)
@@ -1421,9 +1510,12 @@ class Live2DWindow(QWidget):
         self.settings = QSettings(str(data_root / "desktop.ini"), QSettings.Format.IniFormat)
         self.always_on_top = True if check else self.settings.value("always_on_top", True, type=bool)
         self.setWindowTitle("FireFlyCCW · 流萤")
-        flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
-        if self.always_on_top:
-            flags |= Qt.WindowType.WindowStaysOnTopHint
+        if sys.platform == "darwin":
+            flags = _darwin_pet_flags(always_on_top=self.always_on_top)
+        else:
+            flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
+            if self.always_on_top:
+                flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setMouseTracking(True)
@@ -1436,6 +1528,8 @@ class Live2DWindow(QWidget):
         self.move(position if isinstance(position, QPoint) else default_position)
         if not any(s.availableGeometry().intersects(self.geometry()) for s in QApplication.screens()):
             self.move(default_position)
+        if sys.platform == "darwin":
+            _clamp_to_available_screen(self)
 
         self.view = QWebEngineView(self)
         self.view.setStyleSheet("background: transparent;")
@@ -1614,6 +1708,11 @@ class Live2DWindow(QWidget):
         print(json.dumps(self.state, ensure_ascii=True), flush=True)
         print("PASS: Live2D WebGL / expression / focus / lip sync" if passed else "FAIL: Live2D render check", flush=True)
         QApplication.instance().exit(0 if passed else 1)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if sys.platform == "darwin":
+            _configure_darwin_window(self, non_activating=True)
 
     def resizeEvent(self, event):
         if hasattr(self, "view"):
@@ -2293,7 +2392,7 @@ def run_desktop(*, check: bool = False, screenshot: Path | None = None) -> int:
     app = QApplication([])
     _configure_webengine_profile()
     app.setApplicationName("FireFlyCCW")
-    icon_path = Path(__file__).resolve().parent / "conversation" / "web" / "assets" / "firefly_avatar.ico"
+    icon_path = platform_support.app_icon_path()
     if icon_path.is_file():
         app.setWindowIcon(QIcon(str(icon_path)))
     server = None

@@ -1,5 +1,11 @@
 import gc
+import os
 import sys
+
+# Hosted CI has no display; use Qt's offscreen platform there. Locally leave the
+# native plugin alone so tier-3 manual runs still create real windows.
+if os.environ.get("CI"):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QThread, QThreadPool, Qt
@@ -42,6 +48,38 @@ def _flush_qt(app):
 
 
 _configure_qt()
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    """Return the process-wide QApplication, creating it on first use."""
+    app = QApplication.instance()
+    if app is None:
+        app = QApplication([])
+    return app
+
+
+@pytest.fixture(autouse=True)
+def _never_request_real_screen_recording(monkeypatch):
+    """Keep unittest suites from opening a real TCC dialog.
+
+    The companion's permission seam is the only thing that may call
+    ``CGRequestScreenCaptureAccess``; tests that exercise the denied path
+    monkeypatch these functions explicitly.
+    """
+    if sys.platform != "darwin":
+        return
+    from fireflyccw import macos_desktop
+
+    monkeypatch.setattr(macos_desktop, "has_screen_recording_permission", lambda: True)
+
+    def _forbidden():
+        raise AssertionError("tests must not request real Screen Recording permission")
+
+    monkeypatch.setattr(
+        macos_desktop, "request_screen_recording_permission", _forbidden
+    )
+
 
 
 def pytest_configure(config):
