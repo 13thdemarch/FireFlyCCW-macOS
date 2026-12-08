@@ -33,7 +33,7 @@ from fireflyccw.storage_cache import (
     resolve_paper_cache_target,
     storage_stats,
 )
-from fireflyccw import updater
+from fireflyccw import i18n, updater
 
 
 DEFAULT_FONT_SIZE = 15
@@ -73,6 +73,12 @@ COLOR_PRESETS = {
 }
 COLOR_PRESET_NAMES = set(COLOR_PRESETS) | {"custom"}
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+DEFAULT_UI_LANGUAGE = i18n.DEFAULT_LANGUAGE
+UI_LANGUAGES = set(i18n.SUPPORTED)
+
+
+def _parse_ui_language(value):
+    return value if isinstance(value, str) and value in UI_LANGUAGES else DEFAULT_UI_LANGUAGE
 
 
 def _parse_font_size(value):
@@ -242,6 +248,7 @@ class PreferencesBridge(QObject):
         font_size = _parse_font_size(self.settings.value("font_size", DEFAULT_FONT_SIZE))
         if font_size is None:
             font_size = DEFAULT_FONT_SIZE
+        ui_language = _parse_ui_language(self.settings.value("ui_language", DEFAULT_UI_LANGUAGE))
         auto_clean_cache = _parse_bool(self.settings.value("auto_clean_cache", True))
         paper_cache_limit_mb = _parse_cache_limit(self.settings.value("paper_cache_limit_mb", 500))
         if paper_cache_limit_mb is None:
@@ -306,6 +313,7 @@ class PreferencesBridge(QObject):
             "send_key": self.settings.value("send_key", "enter"),
             "theme": theme,
             "font_size": font_size,
+            "ui_language": ui_language,
             "desktop_available": self.desktop is not None,
             "avatar_width": self.desktop.width() if self.desktop else 430,
             "avatar_on_top": self.desktop.always_on_top if self.desktop else True,
@@ -341,6 +349,12 @@ class PreferencesBridge(QObject):
     def snapshot(self):
         return json.dumps(self.current(), ensure_ascii=False)
 
+    @Slot(result=str)
+    def i18nCatalog(self):
+        language = _parse_ui_language(self.settings.value("ui_language", DEFAULT_UI_LANGUAGE))
+        i18n.set_language(language)
+        return json.dumps({"language": language, "catalog": i18n.catalog()}, ensure_ascii=False)
+
     @Slot(str, str, result=str)
     def setValue(self, name, value):
         if name == "font_size":
@@ -348,6 +362,10 @@ class PreferencesBridge(QObject):
             if parsed is None:
                 return self.result(False, f"字体大小应在 {MIN_FONT_SIZE}–{MAX_FONT_SIZE} 像素之间。")
             stored = parsed
+        elif name == "ui_language":
+            if not isinstance(value, str) or value not in UI_LANGUAGES:
+                return self.result(False, i18n.tr("界面语言无效。"))
+            stored = value
         elif name == "paper_cache_limit_mb":
             parsed = _parse_cache_limit(value)
             if parsed is None:
@@ -393,6 +411,8 @@ class PreferencesBridge(QObject):
             else:
                 self.settings.setValue(name, old)
             return self.result(False, "设置未能保存，请检查本地目录是否可写。")
+        if name == "ui_language":
+            i18n.set_language(stored)
         if name == "theme":
             self.themeChanged.emit(stored)
         if name == "paper_cache_limit_mb" and _parse_bool(self.settings.value("auto_clean_cache", True)):
