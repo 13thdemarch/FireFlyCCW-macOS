@@ -33,3 +33,7 @@ docs/superpowers/
 docs/plans/
 benchmarks/
 tests/test_screen_persona_eval.py
+
+# Local worktrees
+.worktrees/
+.DS_Store
