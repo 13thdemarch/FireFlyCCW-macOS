@@ -28,8 +28,8 @@ def test_run_command_uses_platform_shell_spec(monkeypatch, tmp_path: Path):
         return real(command)
 
     monkeypatch.setattr(platform_support, "shell_spec", recording_spec)
-    coding_shell.run_shell_process("printf hi", cwd=str(tmp_path), workspace_root=tmp_path)
-    assert seen == ["printf hi"]
+    coding_shell.run_shell_process("echo hi", cwd=str(tmp_path), workspace_root=tmp_path)
+    assert seen == ["echo hi"]
 
 
 def test_background_manager_uses_platform_shell_spec(monkeypatch, tmp_path: Path):
@@ -45,8 +45,8 @@ def test_background_manager_uses_platform_shell_spec(monkeypatch, tmp_path: Path
     monkeypatch.setattr(platform_support, "shell_spec", recording_spec)
     manager = BackgroundProcessManager()
     try:
-        result = manager.start("printf hi", workspace_root=tmp_path, startup_wait=1.0)
+        result = manager.start("echo hi", workspace_root=tmp_path, startup_wait=1.0)
         assert result["output"].strip() == "hi"
     finally:
         manager.shutdown_all()
-    assert seen == ["printf hi"]
+    assert seen == ["echo hi"]
