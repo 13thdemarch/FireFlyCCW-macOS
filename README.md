@@ -133,7 +133,7 @@ uv run --locked fireflyccw code --project <name> [--workspace <dir>]
 
 ### macOS（Apple Silicon）
 
-macOS 版本支持 macOS 14 及以上、Apple Silicon 机器，提供源码启动和未签名 `.dmg` 两种方式。源码启动要求本机可用的 `uv`（macOS 启动器**不会**自动安装 `uv`）；`.dmg` 已内置 `uv`：
+macOS 版本支持 macOS 14 及以上、Apple Silicon 机器，提供源码启动和未签名 `.dmg` 两种方式。源码启动要求本机可用的 `uv`（macOS 启动器**不会**自动安装 `uv`）；若通过 `git clone` 获取源码，还需要 `git`（通常随 Xcode Command Line Tools 提供，缺少时运行 `xcode-select --install`；直接下载压缩包可跳过）。`.dmg` 已内置 `uv`，无需 Xcode 工具：
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -144,8 +144,8 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 下载或克隆仓库后，在 Finder 中双击 `start-fireflyccw.command`（若从压缩包解压后没有执行权限，先运行 `chmod +x start-fireflyccw.command`）。脚本会：
 
 1. 在 `PATH`、`~/.local/bin`、`~/.cargo/bin`、`/opt/homebrew/bin`、`/usr/local/bin` 中查找 `uv`；找不到时打印安装命令并退出，不会静默安装。
-2. 执行 `uv sync --locked --inexact --python 3.12` 安装锁定的依赖。
-3. 启动桌面端，并把输出同步到 `.fireflycw/logs/launcher.log`（同时显示在终端）。
+2. 执行 `uv sync --locked --inexact --extra macos --python 3.12` 安装锁定的依赖（`macos` extra 提供 PyObjC 原生窗口与屏幕录制能力）。
+3. 启动桌面端；启动进度显示在终端，应用输出（含启动失败堆栈）只写入 `.fireflycw/logs/launcher.log`。
 
 #### 安装 `.dmg`
 

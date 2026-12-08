@@ -14,7 +14,7 @@ uv run --locked fireflyccw check
 
 `--extra macos` 安装 PyObjC。CI 不安装该 extra，因此 Cocoa 相关用例会自动跳过；这是预期行为。
 
-交接基线（HEAD `fe55fea`）为 39 failed、842 passed、15 skipped，失败均在既有的 macOS Qt 存储/WebEngine 用例。本次收尾实测为 30 failed、851 passed、15 skipped（`-m "not gui"`；gui lane 另计 2 passed），失败集合同样属于这批既有用例。数量会随 Qt 缓存和运行顺序浮动，比较时以失败用例集合为准，不看绝对数字。
+交接基线（HEAD `fe55fea`）为 39 failed、842 passed、15 skipped，失败均在既有的 macOS Qt 存储/WebEngine 用例。本次收尾实测为 30 failed、853 passed、15 skipped（`-m "not gui"`；gui lane 另计 2 passed），失败集合同样属于这批既有用例。数量会随 Qt 缓存和运行顺序浮动，比较时以失败用例集合为准，不看绝对数字。
 
 ## 2. 自动化测试分层
 
@@ -38,7 +38,7 @@ CI 的 macOS job 只跑这一层，不启动 GUI。离屏平台下无法验证�
 uv run --locked pytest -m gui -v
 ```
 
-该 lane 需要 `cocoa` 平台和真实登录会话；`QT_QPA_PLATFORM=offscreen` 时用例显式 skip。当前包含：
+该 lane 需要 `cocoa` 平台、真实登录会话，以及环境准备中 `--extra macos` 安装的 PyObjC；`QT_QPA_PLATFORM=offscreen` 时用例显式 skip。当前包含：
 
 - 桌宠窗口为 floating level，且加入所有 Space、不随应用失活隐藏；
 - 气泡输入框可获得焦点并接收键入。
@@ -49,7 +49,7 @@ uv run --locked pytest -m gui -v
 
 | 编号 | 操作 | 预期 |
 | --- | --- | --- |
-| M1 | 双击 `start-fireflyccw.command`（源码 checkout） | 终端打开，依赖同步完成后出现桌宠与对话窗口；输出同时写入 `.fireflycw/logs/launcher.log` |
+| M1 | 双击 `start-fireflyccw.command`（源码 checkout） | 终端打开并显示启动进度；依赖同步完成后出现桌宠与对话窗口。应用输出只写入 `.fireflycw/logs/launcher.log`，不同步显示在终端 |
 | M2 | 在未安装 `uv` 的机器上运行启动器 | 打印官方安装命令并退出，不自动下载安装 |
 | M3 | 挂载 `FireFlyCCW.dmg`，把应用拖入“应用程序”后首次打开 | 首次启动创建 `~/.fireflycw/venv` 并安装依赖；日志写入 `~/.fireflycw/logs/launcher.log`；需要联网 |
 | M4 | 未移除 quarantine 时直接双击 `.app` | 被 Gatekeeper 拦截；右键“打开”或执行 `xattr -dr com.apple.quarantine /Applications/FireFlyCCW.app` 后可启动 |

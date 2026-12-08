@@ -133,6 +133,8 @@ def _export_requirements(repo_root: Path, uv: Path, dest: Path) -> Path:
             "export",
             "--locked",
             "--no-dev",
+            "--extra",
+            "macos",
             "--no-emit-project",
             "--no-hashes",
             "--format",

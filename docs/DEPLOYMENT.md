@@ -38,7 +38,7 @@ uv sync --locked --extra dev
 uv run --locked python scripts/build_macos_release.py --dist-dir dist
 ```
 
-脚本仅在 macOS 上运行，产出 `dist/FireFlyCCW.app` 和 `dist/FireFlyCCW.dmg`（UDZO），并打印 DMG 的 SHA-256。它不会签名、公证或上传；GitHub Actions 的 `build-macos` 任务只构建未签名产物并上传为 `fireflyccw-macos-dmg` artifact。可选参数：`--app-dir`（指定 `.app` 输出位置）、`--python-version`（默认 3.12）、`--dry-run`（只打印计划）。
+脚本仅在 macOS 上运行，产出 `dist/FireFlyCCW.app` 和 `dist/FireFlyCCW.dmg`（UDZO），并打印 DMG 的 SHA-256。脚本本身不会签名、公证或上传；GitHub Actions 的 `build-macos` 任务构建未签名产物，上传为 `fireflyccw-macos-dmg` artifact，并附加到对应的 GitHub Release（Release 不存在时创建）。可选参数：`--app-dir`（指定 `.app` 输出位置）、`--python-version`（默认 3.12）、`--dry-run`（只打印计划）。
 
 `.app` 内容布局：
 
@@ -58,13 +58,13 @@ FireFlyCCW.app/
 
 ### 启动器与首次运行
 
-- 源码启动器 `start-fireflyccw.command` 要求本机已安装 `uv`，不会自动安装；日志写入仓库内 `.fireflycw/logs/launcher.log`，执行 `uv sync --locked --inexact --python 3.12` 后启动 `fireflyccw desktop`。
+- 源码启动器 `start-fireflyccw.command` 要求本机已安装 `uv`，不会自动安装；日志写入仓库内 `.fireflycw/logs/launcher.log`，执行 `uv sync --locked --inexact --extra macos --python 3.12` 后启动 `fireflyccw desktop`。
 - 打包启动器使用内置 `runtime/uv` 与 `runtime/python`，首次运行在 `~/.fireflycw/venv` 安装 `requirements.lock.txt` 与 wheel，之后复用；环境 stamp 不匹配时自动重建。日志为 `~/.fireflycw/logs/launcher.log`，该目录不可写时回退到 `$TMPDIR/fireflyccw-logs/launcher.log`。
 - `FIREFLY_DATA_DIR` 同时影响启动器与 Python 应用数据：设置后启动器在 `$FIREFLY_DATA_DIR/.fireflycw/venv` 建环境、日志写入 `$FIREFLY_DATA_DIR/.fireflycw/logs/launcher.log`，Python 数据也落在 `$FIREFLY_DATA_DIR/.fireflycw/`。未设置时启动器使用 `~/.fireflycw/`，安装包的应用数据默认 `~/Library/Application Support/FireFlyCCW/.fireflycw/`，源码 checkout 默认仓库内 `.fireflycw/`。
 
 ### 配置与 `.env`
 
-Finder 双击 `.app` 时工作目录不是应用目录，应用不会读取 `.app` 旁边的 `.env`。桌面端请在“设置”中配置模型与凭据；CLI/自动化场景可用 `FIREFLY_ENV_FILE` 指向 `.env` 的绝对路径，否则按当前工作目录查找。环境变量只作为本地设置文件缺失时的迁移/回退值。
+Finder 双击 `.app` 时工作目录不是应用目录，应用不会读取 `.app` 旁边的 `.env`。桌面端请在“设置”中配置模型与凭据；CLI/自动化场景可用 `FIREFLY_ENV_FILE` 指向 `.env` 的绝对路径。未设置该变量时，若从源码 checkout 运行（仓库根存在 `pyproject.toml`），读取仓库根目录的 `.env`；否则读取当前工作目录的 `.env`。环境变量只作为本地设置文件缺失时的迁移/回退值。
 
 ### 屏幕录制权限
 

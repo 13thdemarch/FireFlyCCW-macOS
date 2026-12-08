@@ -60,8 +60,8 @@ log "Using uv: $UV"
 "$UV" --version >>"$LOG" 2>&1 || true
 
 say "[FireFlyCCW] [2/3] Syncing Python 3.12 and locked dependencies (first launch may take a few minutes)..."
-log "[FireFlyCCW] Running uv sync --locked --inexact --python 3.12"
-if ! UV_PYTHON_DOWNLOADS="${UV_PYTHON_DOWNLOADS:-automatic}" "$UV" sync --locked --inexact --python 3.12 >>"$LOG" 2>&1; then
+log "[FireFlyCCW] Running uv sync --locked --inexact --extra macos --python 3.12"
+if ! UV_PYTHON_DOWNLOADS="${UV_PYTHON_DOWNLOADS:-automatic}" "$UV" sync --locked --inexact --extra macos --python 3.12 >>"$LOG" 2>&1; then
     log "[FireFlyCCW] Failed to sync Python 3.12 or the locked dependencies."
     log "Check the network connection, or set HTTPS_PROXY / UV_DEFAULT_INDEX."
     say "[FireFlyCCW] Launch failed. Full log: $LOG"

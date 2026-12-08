@@ -172,6 +172,32 @@ def test_build_script_dry_run_writes_nothing(tmp_path, monkeypatch, capsys):
     assert not dist.exists()
 
 
+def test_start_command_syncs_the_macos_extra():
+    text = START_COMMAND.read_text(encoding="utf-8")
+    assert "uv sync --locked --inexact --extra macos --python 3.12" in text
+
+
+def test_export_requirements_includes_the_macos_extra(tmp_path, monkeypatch):
+    from scripts import build_macos_release as b
+
+    calls = []
+
+    def fake_run(cmd, cwd=None):
+        calls.append((list(cmd), cwd))
+        return "pyobjc==13.1\n"
+
+    monkeypatch.setattr(b, "_run", fake_run)
+    dest = tmp_path / "requirements.lock.txt"
+    b._export_requirements(tmp_path, Path("/usr/bin/uv"), dest)
+
+    cmd, cwd = calls[0]
+    assert cwd == tmp_path
+    assert "--no-dev" in cmd
+    assert "--extra" in cmd
+    assert cmd[cmd.index("--extra") + 1] == "macos"
+    assert dest.read_text(encoding="utf-8") == "pyobjc==13.1\n"
+
+
 def test_build_script_refuses_to_run_off_darwin(capsys, monkeypatch):
     import sys
 
