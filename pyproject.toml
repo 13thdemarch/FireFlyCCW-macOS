@@ -40,6 +40,9 @@ macos = [
 [project.scripts]
 fireflyccw = "fireflyccw.cli:main"
 
+[tool.pytest.ini_options]
+markers = ["gui: interactive macOS window checks, excluded from CI"]
+
 [project.urls]
 Homepage = "https://github.com/whereareme/FireFlyCCW"
 Repository = "https://github.com/whereareme/FireFlyCCW"

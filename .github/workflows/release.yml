@@ -1,4 +1,4 @@
-name: Release Windows Packages
+name: Release Packages
 
 on:
   push:
@@ -132,3 +132,32 @@ jobs:
           } else {
             gh release create $tag @assets --title "FireFlyCCW $tag" --notes-file $notesPath
           }
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Install development dependencies
+        run: uv sync --locked --extra dev
+
+      - name: Run pre-release verification
+        run: |
+          uv run --locked python scripts/check_package.py --source-root .
+          uv run --locked fireflyccw check
+
+      - name: Build macOS app bundle and disk image
+        run: uv run --locked python scripts/build_macos_release.py --dist-dir dist
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fireflyccw-macos-dmg
+          path: dist/FireFlyCCW.dmg
+          if-no-files-found: error
