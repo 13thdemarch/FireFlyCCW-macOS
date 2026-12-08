@@ -97,7 +97,7 @@
   "{url} · 已缓存 {count} 个模型": "{url} · {count} models cached",
   "{year} 年 {month} 月": "{month}/{year}",
   "← 返回": "← Back",
-  "「{title}」": "“{title}”",
+  "「{title}」": "“{title}” ",
   "「会找到的，属于我的梦…」": "“I'll find it—the dream that's mine…”",
   "「清理未引用配图」仅删除已删会话留下的孤立图片，不会让现有历史对话破图。": "“Clean up unused figures” only removes orphaned images left by deleted sessions; existing conversations keep their images.",
   "一": "Mon",

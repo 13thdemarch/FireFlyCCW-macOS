@@ -491,7 +491,7 @@ window.FireflyCode = (() => {
       return;
     }
     const title = conversationTitles.get(target);
-    const label = title ? t("「{title}」", {title}) + " " : "";
+    const label = title ? t("「{title}」", {title}) : "";
     const message = approvalId
       ? t("另一会话{label}正在等待终端命令审批", {label})
       : t("另一会话{label}{state}", {label, state: state?.compacting ? t("正在整理上下文…") : t("正在执行中…")});
