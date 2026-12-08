@@ -109,7 +109,19 @@ uv run --locked fireflyccw code --project <name> [--workspace <dir>]
 
 ## 安装
 
-### Windows 一键启动（自动下载依赖）
+### Windows 安装包与便携包（推荐，无需接触源码）
+
+前往 [GitHub Releases](https://github.com/whereareme/FireFlyCCW/releases) 下载对应版本，两种包均会在**首次运行时自动下载安装 `uv`、Python 3.12 及全部运行依赖**：
+
+- **安装包（`FireFlyCCW-v<version>-windows-setup.exe`）**：图形化安装向导，免管理员权限，自动创建桌面与开始菜单快捷方式（含“修复运行环境”和“打开日志目录”）；用户数据保存在 `%APPDATA%\FireFlyCCW\.fireflycw\`，升级或卸载保留数据。
+- **便携包（`FireFlyCCW-v<version>-windows-portable.zip`）**：完整解压到任意普通文件夹后双击 `start-fireflyccw.cmd`（或 `start-live2d.cmd`）；运行环境（`.venv\`）、用户数据与日志（`.fireflycw\`）全部保存在便携目录内，可直接拷贝带走。
+
+> 本地自行构建便携包与安装包（安装了 Inno Setup 6 时自动生成 `.exe`）：
+> ```powershell
+> uv run --locked python scripts/build_windows_release.py
+> ```
+
+### Windows 源码一键启动（自动下载依赖）
 
 下载并**完整解压**项目到本地普通文件夹（不要在压缩包预览中直接双击）后，直接双击 `start-fireflyccw.cmd`（或兼容别名 `start-live2d.cmd`）即可：
 

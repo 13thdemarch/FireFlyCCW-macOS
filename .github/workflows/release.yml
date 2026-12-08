@@ -1,0 +1,115 @@
+name: Release Windows Packages
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (leave blank to use v<version> from pyproject.toml)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Install development dependencies
+        run: uv sync --locked --extra dev
+
+      - name: Run pre-release verification
+        run: |
+          uv run --locked python scripts/check_package.py --source-root .
+          uv run --locked pytest tests/test_launcher.py -v
+          uv run --locked fireflyccw check
+
+      - name: Ensure Inno Setup 6 is installed
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc -and -not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build Windows installer and portable ZIP
+        run: uv run --locked python scripts/build_windows_release.py --require-installer
+
+      - name: Smoke-test portable package end-to-end
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem dist/release/*-windows-portable.zip | Select-Object -First 1
+          if (-not $zip) { throw "Portable ZIP not found" }
+          $extractRoot = Join-Path $env:RUNNER_TEMP "FireFlyCCW (smoke)"
+          if (Test-Path $extractRoot) { Remove-Item -Recurse -Force $extractRoot }
+          Expand-Archive -Path $zip.FullName -DestinationPath $extractRoot -Force
+          $bundleDir = Get-ChildItem $extractRoot -Directory | Select-Object -First 1
+          $env:FIREFLY_NO_PAUSE = "1"
+          & cmd.exe /c "`"`"$($bundleDir.FullName)\repair-env.cmd`" `""
+          if ($LASTEXITCODE -ne 0) { throw "repair-env.cmd failed with exit code $LASTEXITCODE" }
+          $env:FIREFLY_DATA_DIR = $bundleDir.FullName
+          & (Join-Path $bundleDir.FullName ".venv\Scripts\python.exe") -m fireflyccw.cli check
+          if ($LASTEXITCODE -ne 0) { throw "Portable fireflyccw check failed with exit code $LASTEXITCODE" }
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fireflyccw-windows-packages
+          path: dist/release/*
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = uv run --locked python -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text(encoding='utf-8'))['project']['version'])"
+          $tag = if ("${{ github.event_name }}" -eq "push" -and "${{ github.ref_type }}" -eq "tag") {
+            "${{ github.ref_name }}"
+          } elseif ("${{ inputs.tag }}".Trim()) {
+            "${{ inputs.tag }}".Trim()
+          } else {
+            "v$($version.Trim())"
+          }
+
+          $notesPath = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          @"
+          ## FireFlyCCW $tag (Windows)
+
+          面向不熟悉源码/命令行的 Windows 用户，提供**安装包**与**便携包**两种形式，**首次运行均会自动下载安装 `uv`、Python 3.12 及全部运行依赖**：
+
+          ### 下载选择
+          - **安装包（推荐）**：`FireFlyCCW-v$($version.Trim())-windows-setup.exe`
+            - 图形化安装向导，免管理员权限（默认装到 `%LOCALAPPDATA%\Programs\FireFlyCCW`），自动创建桌面与开始菜单快捷方式。
+            - 聊天记录、记忆、API 配置和日志保存在 `%APPDATA%\FireFlyCCW\.fireflycw\`，升级或卸载不会丢失用户数据。
+          - **便携包（免安装绿色版）**：`FireFlyCCW-v$($version.Trim())-windows-portable.zip`
+            - 完整解压到任意普通文件夹后，双击 `start-fireflyccw.cmd` 即可。
+            - 所有依赖（`.venv\`）、聊天数据与日志（`.fireflycw\`）全部保存在解压目录内，可直接拷贝带走。
+
+          ### 首次运行与排查说明
+          1. 首次启动需要联网自动下载 Python 3.12 与运行依赖（视网络情况约需数分钟，请勿关闭命令行窗口）；完成后后续启动会直接复用本地环境秒开。
+          2. 若环境损坏，可运行 `repair-env.cmd` 一键重建依赖环境（不删除用户数据）。
+          3. 如遇启动失败，窗口会自动暂停并保存日志到 `launcher.log`（以及桌面异常栈 `desktop-error.log`），可运行 `open-logs.cmd` 打开日志目录并提交 Issue 反馈。
+          "@ | Set-Content -Path $notesPath -Encoding utf8
+
+          $assets = Get-ChildItem dist/release -File | ForEach-Object { $_.FullName }
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --clobber
+            gh release edit $tag --notes-file $notesPath
+          } else {
+            gh release create $tag @assets --title "FireFlyCCW $tag" --notes-file $notesPath
+          }

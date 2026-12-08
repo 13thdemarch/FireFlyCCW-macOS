@@ -222,3 +222,156 @@ def test_cli_desktop_crash_records_sanitized_traceback(tmp_path: Path, monkeypat
     assert "RuntimeError: boom with" in log_text
     assert "sk-secret123456789" not in log_text
     assert "tok_abc.123" not in log_text
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows packaged runtime launcher tests")
+def test_packaged_runtime_launcher_portable_installs_caches_and_repairs(tmp_path: Path):
+    bundle = tmp_path / "FireFlyCCW (Portable) & Test"
+    app_dir = bundle / "app"
+    app_dir.mkdir(parents=True)
+    shutil.copy2(REPO_ROOT / "packaging" / "windows" / "runtime-launcher.cmd", app_dir / "runtime-launcher.cmd")
+    (app_dir / "fireflyccw-0.1.0-py3-none-any.whl").write_bytes(b"fake-wheel")
+    (app_dir / "requirements.lock.txt").write_text("pydantic==2.0.0\r\n", encoding="utf-8")
+    (app_dir / ".python-version").write_text("3.12\r\n", encoding="ascii")
+    (app_dir / "package-stamp.txt").write_text("0.1.0-abc123\r\n", encoding="ascii")
+
+    entry = bundle / "start-fireflyccw.cmd"
+    entry.write_text(
+        "@echo off\r\n"
+        "setlocal\r\n"
+        "set \"FIREFLY_DIST_MODE=portable\"\r\n"
+        "call \"%~dp0app\\runtime-launcher.cmd\" %*\r\n"
+        "exit /b %ERRORLEVEL%\r\n",
+        encoding="ascii",
+    )
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    uv_calls_log = tmp_path / "uv-calls.log"
+    # Fake uv creates .venv\Scripts\python.exe (a tiny cmd-based shim isn't executable as .exe,
+    # so we copy real python.exe? Better: test setup-only flow with fake uv creating a dummy marker,
+    # then verify stamp skip on second setup-only call!)
+    (fake_bin / "uv.cmd").write_text(
+        "@echo off\r\n"
+        f"echo %*>>\"{uv_calls_log}\"\r\n"
+        "if \"%1\"==\"--version\" (echo uv 0.9.0-test & exit /b 0)\r\n"
+        "if \"%1\"==\"venv\" (\r\n"
+        "  if not exist \".venv\\Scripts\" mkdir \".venv\\Scripts\"\r\n"
+        "  type nul > \".venv\\Scripts\\python.exe\"\r\n"
+        "  exit /b 0\r\n"
+        ")\r\n"
+        "if \"%1\"==\"pip\" exit /b 0\r\n"
+        "exit /b 1\r\n",
+        encoding="ascii",
+    )
+
+    env = {
+        "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+        "COMSPEC": os.environ.get("COMSPEC", r"C:\Windows\System32\cmd.exe"),
+        "PATH": f"{fake_bin};{os.path.join(os.environ.get('SystemRoot', r'C:\\Windows'), 'System32')}",
+        "TEMP": str(tmp_path),
+        "TMP": str(tmp_path),
+        "APPDATA": str(tmp_path / "appdata"),
+        "USERPROFILE": str(tmp_path / "home"),
+        "LOCALAPPDATA": str(tmp_path / "local"),
+        "FIREFLY_SETUP_ONLY": "1",
+        "FIREFLY_NO_PAUSE": "1",
+    }
+
+    # First run: creates .venv, installs requirements + wheel, writes stamp & portable log
+    first = subprocess.run(
+        f'cmd.exe /c ""{entry}" "',
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        env=env,
+        timeout=20,
+    )
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert (bundle / ".venv" / ".fireflyccw-env-stamp").is_file()
+    portable_log = bundle / ".fireflycw" / "logs" / "launcher.log"
+    assert portable_log.is_file()
+    assert not (tmp_path / "appdata" / "FireFlyCCW").exists()
+    calls_first = uv_calls_log.read_text(encoding="utf-8")
+    assert 'venv --python "3.12" --allow-existing' in calls_first
+    assert "pip install --python" in calls_first
+    assert "--no-deps --force-reinstall" in calls_first
+
+    # Second run: stamp matches -> skips uv completely!
+    uv_calls_log.unlink()
+    second = subprocess.run(
+        f'cmd.exe /c ""{entry}" "',
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        env=env,
+        timeout=20,
+    )
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert not uv_calls_log.exists()
+
+    # Repair run: FIREFLY_FORCE_REPAIR=1 forces uv venv --clear and reinstall
+    repair_env = dict(env, FIREFLY_FORCE_REPAIR="1")
+    repaired = subprocess.run(
+        f'cmd.exe /c ""{entry}" "',
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        env=repair_env,
+        timeout=20,
+    )
+    assert repaired.returncode == 0, repaired.stdout + repaired.stderr
+    assert 'venv --python "3.12" --clear' in uv_calls_log.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows packaged runtime launcher tests")
+def test_packaged_runtime_launcher_installed_mode_uses_appdata_logs(tmp_path: Path):
+    bundle = tmp_path / "InstalledApp"
+    app_dir = bundle / "app"
+    app_dir.mkdir(parents=True)
+    shutil.copy2(REPO_ROOT / "packaging" / "windows" / "runtime-launcher.cmd", app_dir / "runtime-launcher.cmd")
+    (app_dir / "fireflyccw-0.1.0-py3-none-any.whl").write_bytes(b"fake-wheel")
+    (app_dir / "requirements.lock.txt").write_text("pydantic==2.0.0\r\n", encoding="utf-8")
+    (app_dir / ".python-version").write_text("3.12\r\n", encoding="ascii")
+    (app_dir / "package-stamp.txt").write_text("0.1.0-abc123\r\n", encoding="ascii")
+
+    entry = bundle / "start-fireflyccw.cmd"
+    entry.write_text(
+        "@echo off\r\n"
+        "setlocal\r\n"
+        "set \"FIREFLY_DIST_MODE=installed\"\r\n"
+        "call \"%~dp0app\\runtime-launcher.cmd\" %*\r\n"
+        "exit /b %ERRORLEVEL%\r\n",
+        encoding="ascii",
+    )
+
+    appdata = tmp_path / "appdata"
+    env = {
+        "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+        "COMSPEC": os.environ.get("COMSPEC", r"C:\Windows\System32\cmd.exe"),
+        "PATH": os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32"),
+        "TEMP": str(tmp_path),
+        "TMP": str(tmp_path),
+        "APPDATA": str(appdata),
+        "USERPROFILE": str(tmp_path / "home"),
+        "LOCALAPPDATA": str(tmp_path / "local"),
+        "FIREFLY_NO_AUTO_INSTALL": "1",
+        "FIREFLY_NO_PAUSE": "1",
+    }
+
+    result = subprocess.run(
+        f'cmd.exe /c ""{entry}" "',
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        env=env,
+        timeout=20,
+    )
+    assert result.returncode == 1
+    assert (appdata / "FireFlyCCW" / ".fireflycw" / "logs" / "launcher.log").is_file()
+    assert not (bundle / ".fireflycw").exists()
+
