@@ -50,10 +50,10 @@ def _read_catalog() -> dict[str, str]:
 def set_language(code: str) -> None:
     """Switch the active language, falling back to the default when unsupported."""
     global _language, _catalog
-    code = code if code in SUPPORTED else DEFAULT_LANGUAGE
-    if code != _language:
-        _language = code
-        _catalog = None
+    _language = code if code in SUPPORTED else DEFAULT_LANGUAGE
+    # Always drop the cache so a replaced catalog file (or a monkeypatched
+    # _catalog_path) is picked up on the next lookup.
+    _catalog = None
 
 
 def current_language() -> str:
@@ -80,7 +80,13 @@ def tr(text: str, /, **params: object) -> str:
     """Translate ``text`` into the active language, substituting known params."""
     translated = _load_catalog().get(text)
     if translated is None:
-        if _CJK_RE.search(text) and text not in _missing_seen:
+        # Misses are only meaningful while an actual catalog is consulted;
+        # identity lookups in Chinese mode must not pollute the report.
+        if (
+            _language == "en-US"
+            and _CJK_RE.search(text)
+            and text not in _missing_seen
+        ):
             _missing_seen.add(text)
             _missing.append(text)
         translated = text
