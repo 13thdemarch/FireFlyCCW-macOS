@@ -1426,18 +1426,19 @@ class ScreenCompanionController(QObject):
             and macos_desktop.is_available()
             and not macos_desktop.has_screen_recording_permission()
         ):
+            if self._permission_notice_sent:
+                return False
+            self._permission_notice_sent = True
             if not macos_desktop.request_screen_recording_permission():
-                if not self._permission_notice_sent:
-                    self._permission_notice_sent = True
-                    self.notice.emit(
-                        "我需要「屏幕录制」权限才能看到你的屏幕。"
-                        "点这里打开系统设置 → 隐私与安全性 → 屏幕录制，"
-                        "勾选 FireFlyCCW 后重启应用。"
-                    )
-                    macos_desktop.notify(
-                        "FireFlyCCW",
-                        "需要屏幕录制权限：系统设置 → 隐私与安全性 → 屏幕录制。",
-                    )
+                self.notice.emit(
+                    "我已为你打开「系统设置 → 隐私与安全性 → 屏幕录制」。"
+                    "请为 FireFlyCCW 打开屏幕录制权限，然后重启应用。"
+                )
+                macos_desktop.notify(
+                    "FireFlyCCW",
+                    "需要屏幕录制权限：系统设置 → 隐私与安全性 → 屏幕录制。",
+                )
+                macos_desktop.open_screen_recording_settings()
                 return False
         fg = self.foreground_provider()
         now = time.monotonic()
