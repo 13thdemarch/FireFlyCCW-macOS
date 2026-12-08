@@ -49,7 +49,7 @@ jobs:
       - name: Build Windows installer and portable ZIP
         run: uv run --locked python scripts/build_windows_release.py --require-installer
 
-      - name: Smoke-test portable package end-to-end
+      - name: Smoke-test portable package end-to-end (bundled uv + Python, isolated PATH)
         shell: pwsh
         run: |
           $zip = Get-ChildItem dist/release/*-windows-portable.zip | Select-Object -First 1
@@ -58,9 +58,25 @@ jobs:
           if (Test-Path $extractRoot) { Remove-Item -Recurse -Force $extractRoot }
           Expand-Archive -Path $zip.FullName -DestinationPath $extractRoot -Force
           $bundleDir = Get-ChildItem $extractRoot -Directory | Select-Object -First 1
-          $env:FIREFLY_NO_PAUSE = "1"
-          & (Join-Path $bundleDir.FullName "repair-env.cmd")
-          if ($LASTEXITCODE -ne 0) { throw "repair-env.cmd failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path (Join-Path $bundleDir.FullName "app\bin\uv.exe"))) { throw "Bundled uv.exe missing" }
+          if (-not (Test-Path (Join-Path $bundleDir.FullName "app\python\python.exe"))) { throw "Bundled python.exe missing" }
+
+          # Run with minimal PATH (no system uv/python) and official PyPI first on US runner
+          # while verifying the bundled uv.exe + standalone Python 3.12 work completely self-contained.
+          $savedPath = $env:PATH
+          try {
+            $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+            $env:FIREFLY_NO_AUTO_INSTALL = "1"
+            $env:FIREFLY_NO_PAUSE = "1"
+            $env:FIREFLY_PYPI_MIRRORS = "https://pypi.org/simple https://pypi.tuna.tsinghua.edu.cn/simple"
+            & (Join-Path $bundleDir.FullName "repair-env.cmd")
+            if ($LASTEXITCODE -ne 0) { throw "repair-env.cmd failed with exit code $LASTEXITCODE" }
+          } finally {
+            $env:PATH = $savedPath
+            Remove-Item Env:FIREFLY_PYPI_MIRRORS -ErrorAction SilentlyContinue
+            Remove-Item Env:FIREFLY_NO_AUTO_INSTALL -ErrorAction SilentlyContinue
+          }
+
           $env:FIREFLY_DATA_DIR = $bundleDir.FullName
           & (Join-Path $bundleDir.FullName ".venv\Scripts\python.exe") -m fireflyccw.cli check
           if ($LASTEXITCODE -ne 0) { throw "Portable fireflyccw check failed with exit code $LASTEXITCODE" }
@@ -87,9 +103,10 @@ jobs:
 
           $notesPath = Join-Path $env:RUNNER_TEMP "release-notes.md"
           $notes = @'
-          ## FireFlyCCW __TAG__ (Windows)
+          ## FireFlyCCW __TAG__ (Windows · 免梯子国内直连版)
 
-          面向不熟悉源码/命令行的 Windows 用户，提供**安装包**与**便携包**两种形式，**首次运行均会自动下载安装 `uv`、Python 3.12 及全部运行依赖**：
+          面向不熟悉源码/命令行、以及**国内无梯子网络环境**的 Windows 用户，提供**安装包**与**便携包**两种形式。
+          两个包均已**内置 `uv` 和独立 Python 3.12 运行时**（不访问 `astral.sh` 或 GitHub），首次运行时会自动按 **清华大学镜像 → 阿里云镜像 → 腾讯云镜像 → PyPI 官方源** 顺序高速下载依赖：
 
           ### 下载选择
           - **安装包（推荐）**：`FireFlyCCW-v__VERSION__-windows-setup.exe`
@@ -100,9 +117,10 @@ jobs:
             - 所有依赖（`.venv\`）、聊天数据与日志（`.fireflycw\`）全部保存在解压目录内，可直接拷贝带走。
 
           ### 首次运行与排查说明
-          1. 首次启动需要联网自动下载 Python 3.12 与运行依赖（视网络情况约需数分钟，请勿关闭命令行窗口）；完成后后续启动会直接复用本地环境秒开。
-          2. 若环境损坏，可运行 `repair-env.cmd` 一键重建依赖环境（不删除用户数据）。
-          3. 如遇启动失败，窗口会自动暂停并保存日志到 `launcher.log`（以及桌面异常栈 `desktop-error.log`），可运行 `open-logs.cmd` 打开日志目录并提交 Issue 反馈。
+          1. 首次启动需要正常联网从国内镜像自动下载依赖（一般 15~60 秒，请勿关闭命令行窗口）；完成后后续启动会直接复用本地环境秒开，无需再次下载。
+          2. 打开界面无需先配 API Key；进入软件后可在左下角「设置」中配置 DeepSeek、通义千问、智谱 GLM、Kimi、硅基流动、本地 Ollama 或 OpenAI/Anthropic 兼容接口。
+          3. 若环境损坏或移动便携目录后异常，可运行 `repair-env.cmd` 一键重建依赖环境（不删除用户数据）。
+          4. 如遇启动失败，窗口会自动暂停并保存日志到 `launcher.log`（以及桌面异常栈 `desktop-error.log`），可运行 `open-logs.cmd` 打开日志目录并提交 Issue 反馈。
           '@
           $notes.Replace("__TAG__", $tag).Replace("__VERSION__", $version.Trim()) | Set-Content -Path $notesPath -Encoding utf8
 

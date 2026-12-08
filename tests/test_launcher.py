@@ -248,17 +248,14 @@ def test_packaged_runtime_launcher_portable_installs_caches_and_repairs(tmp_path
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     uv_calls_log = tmp_path / "uv-calls.log"
-    # Fake uv creates .venv\Scripts\python.exe (a tiny cmd-based shim isn't executable as .exe,
-    # so we copy real python.exe? Better: test setup-only flow with fake uv creating a dummy marker,
-    # then verify stamp skip on second setup-only call!)
+    real_python = sys.executable
     (fake_bin / "uv.cmd").write_text(
         "@echo off\r\n"
         f"echo %*>>\"{uv_calls_log}\"\r\n"
         "if \"%1\"==\"--version\" (echo uv 0.9.0-test & exit /b 0)\r\n"
         "if \"%1\"==\"venv\" (\r\n"
-        "  if not exist \".venv\\Scripts\" mkdir \".venv\\Scripts\"\r\n"
-        "  type nul > \".venv\\Scripts\\python.exe\"\r\n"
-        "  exit /b 0\r\n"
+        f"  \"{real_python}\" -m venv --without-pip \".venv\"\r\n"
+        "  exit /b %ERRORLEVEL%\r\n"
         ")\r\n"
         "if \"%1\"==\"pip\" exit /b 0\r\n"
         "exit /b 1\r\n",
@@ -374,4 +371,83 @@ def test_packaged_runtime_launcher_installed_mode_uses_appdata_logs(tmp_path: Pa
     assert result.returncode == 1
     assert (appdata / "FireFlyCCW" / ".fireflycw" / "logs" / "launcher.log").is_file()
     assert not (bundle / ".fireflycw").exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows packaged runtime launcher tests")
+def test_packaged_runtime_launcher_uses_bundled_python_and_falls_back_mirrors(tmp_path: Path):
+    bundle = tmp_path / "FireFlyCCW (CN Direct)"
+    app_dir = bundle / "app"
+    bundled_py_dir = app_dir / "python"
+    bundled_py_dir.mkdir(parents=True)
+    shutil.copy2(REPO_ROOT / "packaging" / "windows" / "runtime-launcher.cmd", app_dir / "runtime-launcher.cmd")
+    (app_dir / "fireflyccw-0.1.0-py3-none-any.whl").write_bytes(b"fake-wheel")
+    (app_dir / "requirements.lock.txt").write_text("pydantic==2.0.0\r\n", encoding="utf-8")
+    (app_dir / ".python-version").write_text("3.12\r\n", encoding="ascii")
+    (app_dir / "package-stamp.txt").write_text("0.1.0-cn123\r\n", encoding="ascii")
+    (bundled_py_dir / "python.exe").write_bytes(b"placeholder")
+
+    entry = bundle / "start-fireflyccw.cmd"
+    entry.write_text(
+        "@echo off\r\n"
+        "setlocal\r\n"
+        "set \"FIREFLY_DIST_MODE=portable\"\r\n"
+        "call \"%~dp0app\\runtime-launcher.cmd\" %*\r\n"
+        "exit /b %ERRORLEVEL%\r\n",
+        encoding="ascii",
+    )
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    uv_calls_log = tmp_path / "uv-mirror-calls.log"
+    real_python = sys.executable
+    # Fail first mirror (mirror1), succeed on second mirror (mirror2), verify wheel install follows.
+    (fake_bin / "uv.cmd").write_text(
+        "@echo off\r\n"
+        f"echo %*>>\"{uv_calls_log}\"\r\n"
+        "if \"%1\"==\"--version\" (echo uv 0.9.0-test & exit /b 0)\r\n"
+        "if \"%1\"==\"venv\" (\r\n"
+        f"  \"{real_python}\" -m venv --without-pip \".venv\"\r\n"
+        "  exit /b %ERRORLEVEL%\r\n"
+        ")\r\n"
+        "if \"%1\"==\"pip\" (\r\n"
+        "  echo %* | findstr /i \"mirror1.example\" >nul && exit /b 2\r\n"
+        "  exit /b 0\r\n"
+        ")\r\n"
+        "exit /b 1\r\n",
+        encoding="ascii",
+    )
+
+    env = {
+        "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+        "COMSPEC": os.environ.get("COMSPEC", r"C:\Windows\System32\cmd.exe"),
+        "PATH": f"{fake_bin};{os.path.join(os.environ.get('SystemRoot', r'C:\\Windows'), 'System32')}",
+        "TEMP": str(tmp_path),
+        "TMP": str(tmp_path),
+        "APPDATA": str(tmp_path / "appdata"),
+        "USERPROFILE": str(tmp_path / "home"),
+        "LOCALAPPDATA": str(tmp_path / "local"),
+        "FIREFLY_PYPI_MIRRORS": "https://mirror1.example/simple https://mirror2.example/simple",
+        "FIREFLY_SETUP_ONLY": "1",
+        "FIREFLY_NO_PAUSE": "1",
+    }
+
+    result = subprocess.run(
+        f'cmd.exe /c ""{entry}" "',
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        env=env,
+        timeout=20,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = uv_calls_log.read_text(encoding="utf-8")
+    assert "--no-python-downloads" in calls
+    assert str(bundled_py_dir / "python.exe") in calls
+    assert "--default-index \"https://mirror1.example/simple\"" in calls
+    assert "--default-index \"https://mirror2.example/simple\"" in calls
+    assert "--no-deps --force-reinstall" in calls
+    log_text = (bundle / ".fireflycw" / "logs" / "launcher.log").read_text(encoding="utf-8", errors="replace")
+    assert "Mirror failed with exit code 2; trying next mirror" in log_text
+
 

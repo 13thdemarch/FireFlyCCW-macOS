@@ -1,6 +1,7 @@
 @echo off
 setlocal DisableDelayedExpansion
 rem Shared Windows runtime launcher for FireFlyCCW installer and portable packages.
+rem Uses bundled uv + standalone Python 3.12 when present and falls back across CN PyPI mirrors.
 chcp 65001 >nul 2>&1
 
 for %%I in ("%~dp0.") do set "APP_DIR=%%~fI"
@@ -33,6 +34,8 @@ ver >> "%LOG_FILE%" 2>&1
 set "REQ_FILE=%APP_DIR%\requirements.lock.txt"
 set "STAMP_FILE=%APP_DIR%\package-stamp.txt"
 set "PYVER_FILE=%APP_DIR%\.python-version"
+set "BUNDLED_UV=%APP_DIR%\bin\uv.exe"
+set "BUNDLED_PYTHON=%APP_DIR%\python\python.exe"
 set "WHEEL_FILE="
 for %%F in ("%APP_DIR%\fireflyccw-*.whl") do set "WHEEL_FILE=%%~fF"
 
@@ -51,10 +54,13 @@ if defined FIREFLY_FORCE_REPAIR goto :setup_env
 if not exist "%VENV_PYTHON%" goto :setup_env
 if not exist "%VENV_STAMP%" goto :setup_env
 fc /b "%VENV_STAMP%" "%STAMP_FILE%" >nul 2>&1
+if errorlevel 1 goto :setup_env
+"%VENV_PYTHON%" -c "import sys" >nul 2>&1
 if not errorlevel 1 goto :env_ready
+call :log "[FireFlyCCW] Existing .venv is broken or moved; refreshing environment."
 
 :setup_env
-echo [FireFlyCCW] [1/3] Checking uv...
+echo [FireFlyCCW] [1/3] Preparing uv...
 call :say_var "[FireFlyCCW] Launcher log: " LOG_FILE
 call :find_uv
 if defined UV_BIN goto :uv_ready
@@ -81,14 +87,16 @@ goto :uv_install_failed
 call :log_var "Using uv: " UV_BIN
 call "%UV_BIN%" --version >> "%LOG_FILE%" 2>&1
 
-if not defined UV_PYTHON_DOWNLOADS set "UV_PYTHON_DOWNLOADS=automatic"
+if not defined UV_HTTP_TIMEOUT set "UV_HTTP_TIMEOUT=60"
 echo [FireFlyCCW] [2/3] Preparing Python %PY_VERSION% and downloading dependencies...
-echo [FireFlyCCW] First launch may take a few minutes; please keep this window open.
-call :log "[FireFlyCCW] Creating/updating virtual environment"
+echo [FireFlyCCW] First launch may take a moment; please keep this window open.
 
 set "VENV_FLAG=--allow-existing"
 if defined FIREFLY_FORCE_REPAIR set "VENV_FLAG=--clear"
 
+if exist "%BUNDLED_PYTHON%" goto :venv_with_bundled_python
+if not defined UV_PYTHON_DOWNLOADS set "UV_PYTHON_DOWNLOADS=automatic"
+call :log "[FireFlyCCW] Creating/updating virtual environment via uv-managed Python"
 call "%UV_BIN%" venv --python "%PY_VERSION%" %VENV_FLAG% "%VENV_DIR%" >> "%LOG_FILE%" 2>&1
 set "EXIT_CODE=%ERRORLEVEL%"
 if "%EXIT_CODE%"=="0" goto :venv_ok
@@ -96,13 +104,45 @@ call :log "[FireFlyCCW] Failed to prepare Python %PY_VERSION% virtual environmen
 call :log "Check your internet/proxy connection (HTTPS_PROXY) and retry."
 goto :finish
 
+:venv_with_bundled_python
+call :log_var "[FireFlyCCW] Using bundled standalone Python: " BUNDLED_PYTHON
+call "%UV_BIN%" venv --python "%BUNDLED_PYTHON%" --no-python-downloads %VENV_FLAG% "%VENV_DIR%" >> "%LOG_FILE%" 2>&1
+set "EXIT_CODE=%ERRORLEVEL%"
+if "%EXIT_CODE%"=="0" goto :venv_ok
+call :log "[FireFlyCCW] Failed to create virtual environment from bundled Python (exit code %EXIT_CODE%)."
+goto :finish
+
 :venv_ok
-call :log "[FireFlyCCW] Installing locked runtime dependencies"
+if defined UV_DEFAULT_INDEX goto :install_deps_custom
+if defined UV_INDEX_URL goto :install_deps_custom
+if defined PIP_INDEX_URL goto :install_deps_pip_env
+
+set "_MIRRORS=https://pypi.tuna.tsinghua.edu.cn/simple https://mirrors.aliyun.com/pypi/simple/ https://mirrors.cloud.tencent.com/pypi/simple https://pypi.org/simple"
+if defined FIREFLY_PYPI_MIRRORS set "_MIRRORS=%FIREFLY_PYPI_MIRRORS%"
+set "EXIT_CODE=1"
+for %%M in (%_MIRRORS%) do (
+    call :try_pip_mirror "%%~M"
+    if not errorlevel 1 goto :deps_ok
+)
+call :log "[FireFlyCCW] Failed to download dependencies from all configured PyPI mirrors."
+call :log "Check your internet connection, or set UV_DEFAULT_INDEX / HTTPS_PROXY and retry."
+goto :finish
+
+:install_deps_custom
+call :log "[FireFlyCCW] Installing locked runtime dependencies using user-configured UV index"
 call "%UV_BIN%" pip install --python "%VENV_PYTHON%" --requirement "%REQ_FILE%" >> "%LOG_FILE%" 2>&1
 set "EXIT_CODE=%ERRORLEVEL%"
 if "%EXIT_CODE%"=="0" goto :deps_ok
 call :log "[FireFlyCCW] Failed to download or install dependencies (exit code %EXIT_CODE%)."
-call :log "Check your internet/proxy connection, or set HTTPS_PROXY / UV_DEFAULT_INDEX."
+call :log "Check your UV_DEFAULT_INDEX / UV_INDEX_URL / HTTPS_PROXY settings."
+goto :finish
+
+:install_deps_pip_env
+call :log_var "[FireFlyCCW] Installing locked runtime dependencies using PIP_INDEX_URL: " PIP_INDEX_URL
+call "%UV_BIN%" pip install --python "%VENV_PYTHON%" --requirement "%REQ_FILE%" --default-index "%PIP_INDEX_URL%" >> "%LOG_FILE%" 2>&1
+set "EXIT_CODE=%ERRORLEVEL%"
+if "%EXIT_CODE%"=="0" goto :deps_ok
+call :log "[FireFlyCCW] Failed to download or install dependencies from PIP_INDEX_URL (exit code %EXIT_CODE%)."
 goto :finish
 
 :deps_ok
@@ -142,7 +182,7 @@ set "EXIT_CODE=1"
 goto :finish
 
 :missing_uv
-call :log "[FireFlyCCW] uv was not found in PATH or common user install locations (auto-install disabled)."
+call :log "[FireFlyCCW] uv was not found in app\bin or PATH (auto-install disabled)."
 call :log "Install uv from https://docs.astral.sh/uv/ and then reopen this launcher."
 set "EXIT_CODE=1"
 goto :finish
@@ -170,8 +210,19 @@ echo --------------------
 call :maybe_pause
 exit /b %EXIT_CODE%
 
+:try_pip_mirror
+set "_INDEX=%~1"
+echo [FireFlyCCW] Downloading dependencies via %_INDEX%
+call :log_var "[FireFlyCCW] Trying PyPI mirror: " _INDEX
+call "%UV_BIN%" pip install --python "%VENV_PYTHON%" --requirement "%REQ_FILE%" --default-index "%_INDEX%" >> "%LOG_FILE%" 2>&1
+set "EXIT_CODE=%ERRORLEVEL%"
+if "%EXIT_CODE%"=="0" exit /b 0
+call :log "[FireFlyCCW] Mirror failed with exit code %EXIT_CODE%; trying next mirror..."
+exit /b %EXIT_CODE%
+
 :find_uv
 set "UV_BIN="
+if exist "%BUNDLED_UV%" goto :found_bundled_uv
 where uv >nul 2>&1
 if not errorlevel 1 set "UV_BIN=uv"
 if defined UV_BIN exit /b 0
@@ -179,6 +230,10 @@ if exist "%USERPROFILE%\.local\bin\uv.exe" goto :found_local_uv
 if exist "%USERPROFILE%\.cargo\bin\uv.exe" goto :found_cargo_uv
 if exist "%LOCALAPPDATA%\Programs\uv\uv.exe" goto :found_appdata_uv
 exit /b 1
+
+:found_bundled_uv
+set "UV_BIN=%BUNDLED_UV%"
+exit /b 0
 
 :found_local_uv
 set "PATH=%USERPROFILE%\.local\bin;%PATH%"

@@ -1,9 +1,16 @@
-"""Build Windows portable ZIP and Inno Setup installer artifacts for FireFlyCCW."""
+"""Build Windows portable ZIP and Inno Setup installer artifacts for FireFlyCCW.
+
+By default, bundles uv.exe and a relocatable standalone Python 3.12 runtime so
+users in mainland China do not need a VPN/proxy to reach astral.sh or GitHub
+during first launch; Python package dependencies are fetched automatically via
+domestic PyPI mirrors with fallback.
+"""
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import shutil
 import subprocess
 import sys
@@ -19,10 +26,20 @@ def read_project_version(repo_root: Path) -> str:
     return str(data["project"]["version"]).strip()
 
 
-def run_checked(cmd: list[str], *, cwd: Path) -> str:
+def read_python_version(repo_root: Path) -> str:
+    version_file = repo_root / ".python-version"
+    if version_file.is_file():
+        value = version_file.read_text(encoding="utf-8").strip()
+        if value:
+            return value
+    return "3.12"
+
+
+def run_checked(cmd: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> str:
     result = subprocess.run(
         cmd,
         cwd=str(cwd),
+        env=env,
         text=True,
         encoding="utf-8",
         errors="replace",
@@ -48,13 +65,88 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def build_wheel_and_requirements(repo_root: Path, staging_root: Path) -> tuple[Path, Path]:
+def find_uv_executable() -> Path:
+    candidates: list[Path] = []
+    which_uv = shutil.which("uv")
+    if which_uv:
+        candidates.append(Path(which_uv))
+    for fallback in (
+        Path.home() / ".local" / "bin" / "uv.exe",
+        Path.home() / ".cargo" / "bin" / "uv.exe",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "uv" / "uv.exe",
+    ):
+        if str(fallback):
+            candidates.append(fallback)
+    for candidate in candidates:
+        if candidate.is_file() and candidate.suffix.lower() == ".exe":
+            return candidate.resolve()
+    raise RuntimeError("Could not locate a native uv.exe binary to bundle.")
+
+
+def prepare_standalone_python(
+    repo_root: Path,
+    staging_root: Path,
+    *,
+    uv_exe: Path,
+    python_version: str,
+) -> Path:
+    """Install/reuse a relocatable uv-managed standalone Python directory."""
+    python_cache = staging_root / "python-runtime"
+    python_cache.mkdir(parents=True, exist_ok=True)
+
+    def _find_cached() -> Path | None:
+        matches = sorted(
+            (
+                child
+                for child in python_cache.iterdir()
+                if child.is_dir()
+                and child.name.startswith(f"cpython-{python_version}")
+                and (child / "python.exe").is_file()
+            ),
+            reverse=True,
+        )
+        return matches[0] if matches else None
+
+    existing = _find_cached()
+    if existing is not None:
+        return existing
+
+    env = dict(os.environ)
+    env["UV_PYTHON_DOWNLOADS"] = "automatic"
+    run_checked(
+        [
+            str(uv_exe),
+            "python",
+            "install",
+            "--install-dir",
+            str(python_cache),
+            "--managed-python",
+            "--no-bin",
+            python_version,
+        ],
+        cwd=repo_root,
+        env=env,
+    )
+    installed = _find_cached()
+    if installed is None:
+        raise RuntimeError(
+            f"Standalone Python {python_version} was not found under {python_cache} after uv python install."
+        )
+    return installed
+
+
+def build_wheel_and_requirements(
+    repo_root: Path,
+    staging_root: Path,
+    *,
+    uv_exe: Path,
+) -> tuple[Path, Path]:
     wheels_dir = staging_root / "wheels"
     if wheels_dir.exists():
         shutil.rmtree(wheels_dir)
     wheels_dir.mkdir(parents=True, exist_ok=True)
 
-    run_checked(["uv", "build", "--wheel", "--out-dir", str(wheels_dir), "--no-sources"], cwd=repo_root)
+    run_checked([str(uv_exe), "build", "--wheel", "--out-dir", str(wheels_dir), "--no-sources"], cwd=repo_root)
     wheels = sorted(wheels_dir.glob("fireflyccw-*.whl"))
     if len(wheels) != 1:
         raise RuntimeError(f"Expected 1 built wheel in {wheels_dir}, found {len(wheels)}")
@@ -74,7 +166,7 @@ def build_wheel_and_requirements(repo_root: Path, staging_root: Path) -> tuple[P
 
     requirements_text = run_checked(
         [
-            "uv",
+            str(uv_exe),
             "export",
             "--locked",
             "--no-dev",
@@ -153,19 +245,20 @@ def make_user_guide(*, version: str, mode: str) -> str:
     return (
         f"FireFlyCCW v{version} ({'Windows 便携版' if mode == 'portable' else 'Windows 安装版'}) 使用说明\n"
         "============================================================\n\n"
-        "1. 启动方法\n"
+        "1. 启动方法（免梯子直连）\n"
         "   - 便携版请先将压缩包完整解压到普通文件夹（不要在压缩包预览中直接双击）。\n"
         "   - 双击 start-fireflyccw.cmd（安装版可直接点桌面或开始菜单中的 FireFlyCCW 图标）。\n\n"
-        "2. 首次启动自动安装依赖（需要联网）\n"
-        "   - 第 1 步：若本机未安装 uv，会自动下载并安装 uv。\n"
-        "   - 第 2 步：自动下载 Python 3.12 及所有运行依赖到程序自带的 .venv 目录。\n"
-        "     首次下载约需数分钟，请耐心等待，不要关闭命令行窗口。\n"
-        "   - 第 3 步：环境准备好后自动启动 Live2D 与三模式对话窗口，之后再次打开会直接跳过下载秒开。\n"
-        "   - 打开界面无需先配置 API Key；进入软件后可在左下角「设置」里配置模型 API。\n\n"
-        "3. 国内网络 / 代理说明\n"
-        "   - 如果首次下载依赖较慢或超时，可先在终端设置环境变量后再运行：\n"
-        "       set HTTPS_PROXY=http://127.0.0.1:你的代理端口\n"
+        "2. 首次启动自动安装依赖（无需梯子，正常联网即可）\n"
+        "   - 本包已内置 uv 与独立 Python 3.12 运行时，无需访问 GitHub 或手动装 Python。\n"
+        "   - 首次启动会自动从国内镜像源（清华大学 → 阿里云 → 腾讯云 → PyPI 官方源自动切换）\n"
+        "     下载运行依赖到程序自带的 .venv 目录，一般 15~60 秒完成，请耐心等待不要关闭黑框。\n"
+        "   - 安装完成后自动启动 Live2D 与三模式对话窗口；后续启动直接复用本地环境秒开。\n"
+        "   - 打开界面无需先配置 API Key；进入软件后可在左下角「设置」中接入 DeepSeek、通义千问、\n"
+        "     智谱 GLM、Kimi、硅基流动、本地 Ollama 或 OpenAI/Anthropic 兼容接口。\n\n"
+        "3. 自定义镜像或代理（可选）\n"
+        "   - 如需指定自定义镜像或公司代理，可在终端设置环境变量后再启动：\n"
         "       set UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple\n"
+        "       set HTTPS_PROXY=http://127.0.0.1:你的代理端口\n"
         "       start-fireflyccw.cmd\n\n"
         "4. 修复环境与日志反馈\n"
         "   - 数据目录：" + data_desc + "\n"
@@ -175,25 +268,43 @@ def make_user_guide(*, version: str, mode: str) -> str:
         "     https://github.com/whereareme/FireFlyCCW/issues\n\n"
         "5. 许可与第三方资源声明\n"
         "   - 本项目自研代码采用 MIT License（见 LICENSE）。\n"
-        "   - 随附 Live2D 模型与运行库受各自上游许可约束，详见 ATTRIBUTION.md 与 UPSTREAM-LICENSE。\n"
+        "   - 内置运行库（uv、Python 3.12）及 Live2D 资源许可见 THIRD-PARTY-NOTICES.txt、\n"
+        "     ATTRIBUTION.md 与 UPSTREAM-LICENSE。\n"
     )
 
 
 def make_install_notice(version: str) -> str:
     return (
-        f"FireFlyCCW v{version} Windows Installer\n"
+        f"FireFlyCCW v{version} Windows Installer (Direct CN Mirror Edition)\n"
         "------------------------------------------------------------\n\n"
-        "What happens on first launch:\n"
-        "1. If uv is not installed on this PC, FireFlyCCW automatically installs uv.\n"
-        "2. FireFlyCCW automatically downloads Python 3.12 and locked runtime\n"
-        "   dependencies into its private .venv directory (requires internet once).\n"
+        "What is included & what happens on first launch:\n"
+        "1. uv and standalone Python 3.12 are ALREADY bundled inside this package\n"
+        "   (no GitHub/astral.sh access required).\n"
+        "2. On first launch, FireFlyCCW automatically downloads locked Python\n"
+        "   packages into its private .venv using fast domestic PyPI mirrors\n"
+        "   (Tsinghua -> Aliyun -> Tencent -> official PyPI fallback).\n"
         "3. Subsequent launches reuse the local environment directly.\n\n"
         "User data & logs are stored in:\n"
         "  %APPDATA%\\FireFlyCCW\\.fireflycw\\\n"
         "Upgrading or uninstalling preserves your conversations and settings.\n\n"
-        "Third-party assets:\n"
-        "Bundled Live2D model and Cubism Core remain subject to their upstream\n"
-        "licenses (see ATTRIBUTION.md and UPSTREAM-LICENSE; personal/non-commercial).\n"
+        "Third-party components:\n"
+        "See THIRD-PARTY-NOTICES.txt, ATTRIBUTION.md and UPSTREAM-LICENSE.\n"
+    )
+
+
+def make_third_party_notices(python_dir_name: str | None) -> str:
+    py_note = python_dir_name or "Python 3.12"
+    return (
+        "FireFlyCCW Windows Package - Third-Party Runtime Notices\n"
+        "========================================================\n\n"
+        "1. uv (app/bin/uv.exe)\n"
+        "   - Project: https://github.com/astral-sh/uv\n"
+        "   - License: Dual-licensed under MIT License and Apache License, Version 2.0.\n\n"
+        f"2. Standalone Python Runtime ({py_note}, app/python/)\n"
+        "   - Project: CPython / astral-sh/python-build-standalone\n"
+        "   - License: Python Software Foundation License (see app/python/LICENSE.txt).\n\n"
+        "3. Live2D Model, Cubism Core, PixiJS & PaperRefine References\n"
+        "   - See ATTRIBUTION.md and UPSTREAM-LICENSE in this directory.\n"
     )
 
 
@@ -206,6 +317,8 @@ def populate_bundle(
     stamp_text: str,
     version: str,
     mode: str,
+    bundled_uv: Path | None,
+    bundled_python_dir: Path | None,
 ) -> None:
     if target_dir.exists():
         shutil.rmtree(target_dir)
@@ -227,11 +340,24 @@ def populate_bundle(
         raise FileNotFoundError(f"Missing application icon: {icon_src}")
     shutil.copy2(icon_src, app_dir / "firefly_avatar.ico")
 
+    if bundled_uv is not None:
+        bin_dir = app_dir / "bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(bundled_uv, bin_dir / "uv.exe")
+
+    if bundled_python_dir is not None:
+        shutil.copytree(bundled_python_dir, app_dir / "python")
+
     write_crlf(target_dir / "start-fireflyccw.cmd", make_entry_launcher(mode=mode), encoding="ascii")
     write_crlf(target_dir / "start-live2d.cmd", make_live2d_alias(), encoding="ascii")
     write_crlf(target_dir / "repair-env.cmd", make_repair_launcher(mode=mode), encoding="ascii")
     write_crlf(target_dir / "open-logs.cmd", make_open_logs_script(mode=mode), encoding="ascii")
     write_crlf(target_dir / "README-Windows.txt", make_user_guide(version=version, mode=mode), encoding="utf-8-sig")
+    write_crlf(
+        target_dir / "THIRD-PARTY-NOTICES.txt",
+        make_third_party_notices(bundled_python_dir.name if bundled_python_dir else None),
+        encoding="utf-8",
+    )
 
     shutil.copy2(repo_root / "LICENSE", target_dir / "LICENSE")
     shutil.copy2(repo_root / "src" / "fireflyccw" / "live2d" / "ATTRIBUTION.md", target_dir / "ATTRIBUTION.md")
@@ -315,6 +441,11 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, default=REPO_ROOT / "dist" / "release")
     parser.add_argument("--staging-dir", type=Path, default=REPO_ROOT / "dist" / "staging")
     parser.add_argument("--require-installer", action="store_true", help="Fail if Inno Setup (ISCC.exe) is unavailable.")
+    parser.add_argument(
+        "--no-bundle-runtime",
+        action="store_true",
+        help="Skip bundling uv.exe and standalone Python 3.12 (produces a smaller online-only package).",
+    )
     args = parser.parse_args()
 
     repo_root = args.source_root.resolve()
@@ -324,11 +455,28 @@ def main() -> int:
     staging_dir.mkdir(parents=True, exist_ok=True)
 
     version = read_project_version(repo_root)
-    wheel_path, requirements_path = build_wheel_and_requirements(repo_root, staging_dir)
+    python_version = read_python_version(repo_root)
+    uv_exe = find_uv_executable()
 
-    stamp_hash = hashlib.sha256(
-        (sha256_file(wheel_path) + ":" + sha256_file(requirements_path)).encode("ascii")
-    ).hexdigest()[:12]
+    wheel_path, requirements_path = build_wheel_and_requirements(repo_root, staging_dir, uv_exe=uv_exe)
+
+    bundled_uv: Path | None = None
+    bundled_python_dir: Path | None = None
+    if not args.no_bundle_runtime:
+        bundled_uv = uv_exe
+        bundled_python_dir = prepare_standalone_python(
+            repo_root,
+            staging_dir,
+            uv_exe=uv_exe,
+            python_version=python_version,
+        )
+
+    stamp_parts = [
+        sha256_file(wheel_path),
+        sha256_file(requirements_path),
+        bundled_python_dir.name if bundled_python_dir else python_version,
+    ]
+    stamp_hash = hashlib.sha256(":".join(stamp_parts).encode("ascii")).hexdigest()[:12]
     stamp_text = f"{version}-{stamp_hash}"
 
     portable_dir = staging_dir / "portable"
@@ -340,6 +488,8 @@ def main() -> int:
         stamp_text=stamp_text,
         version=version,
         mode="portable",
+        bundled_uv=bundled_uv,
+        bundled_python_dir=bundled_python_dir,
     )
     portable_zip = create_portable_zip(
         portable_dir,
@@ -356,6 +506,8 @@ def main() -> int:
         stamp_text=stamp_text,
         version=version,
         mode="installed",
+        bundled_uv=bundled_uv,
+        bundled_python_dir=bundled_python_dir,
     )
     installer_exe = build_installer(
         repo_root=repo_root,
@@ -370,6 +522,8 @@ def main() -> int:
         artifacts.append(installer_exe)
     checksum_path = write_checksums(output_dir, artifacts)
 
+    if bundled_python_dir is not None:
+        print(f"Bundled runtime:        uv.exe + {bundled_python_dir.name}")
     print(f"Built portable package: {portable_zip} ({portable_zip.stat().st_size:,} bytes)")
     if installer_exe is not None:
         print(f"Built installer:        {installer_exe} ({installer_exe.stat().st_size:,} bytes)")
