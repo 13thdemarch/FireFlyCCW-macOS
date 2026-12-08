@@ -59,7 +59,7 @@ jobs:
           Expand-Archive -Path $zip.FullName -DestinationPath $extractRoot -Force
           $bundleDir = Get-ChildItem $extractRoot -Directory | Select-Object -First 1
           $env:FIREFLY_NO_PAUSE = "1"
-          & cmd.exe /c "`"`"$($bundleDir.FullName)\repair-env.cmd`" `""
+          & (Join-Path $bundleDir.FullName "repair-env.cmd")
           if ($LASTEXITCODE -ne 0) { throw "repair-env.cmd failed with exit code $LASTEXITCODE" }
           $env:FIREFLY_DATA_DIR = $bundleDir.FullName
           & (Join-Path $bundleDir.FullName ".venv\Scripts\python.exe") -m fireflyccw.cli check
