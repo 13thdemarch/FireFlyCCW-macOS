@@ -11,14 +11,22 @@
 set -euo pipefail
 
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
-RESOURCES="$(cd "$SELF_DIR/../Resources" && pwd)"
+RESOURCES="$(cd "$SELF_DIR/../Resources" 2>/dev/null && pwd)" || RESOURCES="$SELF_DIR/../Resources"
 RUNTIME="$RESOURCES/runtime"
 UV="$RUNTIME/uv"
 PY="$RUNTIME/python/bin/python3.12"
 
-DATA_ROOT="${FIREFLY_DATA_DIR:-$HOME}"
+DATA_ROOT="${FIREFLY_DATA_DIR:-${HOME:-${TMPDIR:-/tmp}}}"
 LOG_DIR="$DATA_ROOT/.fireflycw/logs"
-mkdir -p "$LOG_DIR"
+if ! mkdir -p "$LOG_DIR" 2>/dev/null; then
+    # A Finder launch has no terminal: never die before a log exists.
+    LOG_DIR="${TMPDIR:-/tmp}/fireflyccw-logs"
+    if ! mkdir -p "$LOG_DIR" 2>/dev/null; then
+        printf '[FireFlyCCW] Could not create a log directory under %s or %s.\n' \
+            "$DATA_ROOT/.fireflycw/logs" "${TMPDIR:-/tmp}/fireflyccw-logs" >&2
+        exit 1
+    fi
+fi
 LOG="$LOG_DIR/launcher.log"
 exec >>"$LOG" 2>&1
 

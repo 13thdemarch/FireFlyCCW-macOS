@@ -131,7 +131,7 @@ def _export_requirements(repo_root: Path, uv: Path, dest: Path) -> Path:
         [
             uv,
             "export",
-            "--frozen",
+            "--locked",
             "--no-dev",
             "--no-emit-project",
             "--no-hashes",
@@ -297,7 +297,8 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"build_macos_release.py only runs on macOS (sys.platform is {sys.platform!r}, "
             "expected 'darwin'). Build the Windows artifacts with "
-            "scripts/build_windows_release.py instead."
+            "scripts/build_windows_release.py instead.",
+            file=sys.stderr,
         )
         return 1
 

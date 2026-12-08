@@ -7,6 +7,7 @@ is gated with ``sys.platform``.
 
 from __future__ import annotations
 
+import os
 import plistlib
 import shutil
 import subprocess
@@ -42,8 +43,27 @@ def test_info_plist_bundle_identity_and_icon():
 def test_launcher_pins_python_312():
     text = LAUNCHER.read_text(encoding="utf-8")
     assert "3.12" in text
-    assert "python3" not in text.split("#")[0]
+    assert "python/bin/python3.12" in text
     assert "fireflyccw desktop" in text
+
+
+def test_launcher_execs_only_the_venv_python():
+    text = LAUNCHER.read_text(encoding="utf-8")
+    exec_lines = [line.strip() for line in text.splitlines() if line.strip().startswith("exec ")]
+    assert exec_lines == [
+        'exec >>"$LOG" 2>&1',
+        'exec "$VENV_PYTHON" -m fireflyccw.cli desktop "$@"',
+    ]
+
+
+def test_launchers_never_eval_or_run_remote_scripts():
+    for path in (LAUNCHER, START_COMMAND):
+        text = path.read_text(encoding="utf-8")
+        assert "eval " not in text
+        assert "bash -c" not in text
+        assert "sh -c" not in text
+        assert "curl" not in text or "curl -LsSf https://astral.sh/uv/install.sh" in text
+        assert "| sh" not in text
 
 
 def test_launcher_uses_the_bundled_runtime_and_logs():
@@ -79,6 +99,35 @@ def test_launcher_and_start_command_are_valid_posix_shell():
             timeout=30,
         )
         assert result.returncode == 0, f"{path} is not valid shell:\n{result.stderr}"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX launcher fallback")
+def test_launcher_falls_back_to_tmpdir_when_home_is_unwritable(tmp_path):
+    if shutil.which("bash") is None:
+        pytest.skip("bash is not installed")
+    macos_dir = tmp_path / "FireFlyCCW.app/Contents/MacOS"
+    macos_dir.mkdir(parents=True)
+    (tmp_path / "FireFlyCCW.app/Contents/Resources").mkdir()
+    entry = macos_dir / "FireFlyCCW"
+    shutil.copy2(LAUNCHER, entry)
+
+    tmpdir = tmp_path / "tmp"
+    env = {
+        "HOME": "/dev/null",
+        "TMPDIR": str(tmpdir),
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+    }
+    result = subprocess.run(
+        ["bash", str(entry)],
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert result.returncode != 0
+    log = tmpdir / "fireflyccw-logs/launcher.log"
+    assert log.is_file()
+    assert "incomplete" in log.read_text(encoding="utf-8")
 
 
 def test_start_script_never_pipes_curl_into_a_shell():
@@ -131,10 +180,10 @@ def test_build_script_refuses_to_run_off_darwin(capsys, monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     assert b.main(["--dry-run"]) == 1
     captured = capsys.readouterr()
-    combined = captured.out + captured.err
-    assert "only runs on macOS" in combined
-    assert "sys.platform" in combined
-    assert "darwin" in combined
+    assert "only runs on macOS" in captured.err
+    assert "sys.platform" in captured.err
+    assert "darwin" in captured.err
+    assert "FireFlyCCW.app" not in captured.out
 
 
 def test_render_info_plist_uses_the_project_version():
@@ -194,6 +243,33 @@ def test_build_app_assembles_the_bundle_layout(tmp_path, monkeypatch):
         b.read_project_version(ROOT)
     )
     assert list((resources / "wheel").glob("fireflyccw-*.whl"))
+
+
+def test_bundle_runtime_moves_python_to_the_launcher_path(tmp_path, monkeypatch):
+    from scripts import build_macos_release as b
+
+    runtime_dir = tmp_path / "Resources/runtime"
+    uv = tmp_path / "uv-bin"
+    uv.write_text("uv", encoding="utf-8")
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, cwd=None):
+        calls.append([str(part) for part in cmd])
+        if "install" in cmd and "python" in cmd:
+            install_dir = Path(cmd[cmd.index("--install-dir") + 1])
+            python_bin = install_dir / "cpython-3.12.9-macos-arm64-none" / "bin"
+            python_bin.mkdir(parents=True)
+            (python_bin / "python3.12").write_text("", encoding="utf-8")
+        return ""
+
+    monkeypatch.setattr(b, "_run", fake_run)
+    b._bundle_runtime(runtime_dir, "3.12", uv)
+
+    assert (runtime_dir / "python/bin/python3.12").is_file()
+    assert (runtime_dir / "uv").is_file()
+    # The staged cpython-* wrapper directory must not survive as an extra level.
+    assert not (runtime_dir / "python/python").exists()
+    assert calls and "--install-dir" in calls[0]
 
 
 def test_make_dmg_shells_out_to_hdiutil(tmp_path, monkeypatch):
