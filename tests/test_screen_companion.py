@@ -519,6 +519,94 @@ class ScreenCompanionUnitTests(unittest.TestCase):
         self.assertFalse(only_sticker["should_speak"])
         self.assertEqual(only_sticker["message"], "")
 
+    def test_bubble_reply_progressive_fallback_recovers_from_400_incompatibilities(self):
+        from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+        from fireflyccw.screen_companion import DesktopInteractionSession, reply_in_bubble_with_model
+
+        class _StrictGatewayModel:
+            """Simulates a strict third-party gateway that rejects json_object, detail, historical images, and SystemMessage."""
+
+            def __init__(self, *, reject_modes):
+                self.reject_modes = set(reject_modes)
+                self.calls = []
+                self._bound_kwargs = {}
+
+            def bind(self, **kwargs):
+                clone = _StrictGatewayModel(reject_modes=self.reject_modes)
+                clone.calls = self.calls
+                clone._bound_kwargs = dict(kwargs)
+                return clone
+
+            def invoke(self, messages):
+                self.calls.append((dict(self._bound_kwargs), list(messages)))
+                if "response_format" in self._bound_kwargs and "json_object" in self.reject_modes:
+                    raise RuntimeError("Error code: 400 - 当前模型不支持 json_object 模式")
+                has_detail = any(
+                    isinstance(getattr(m, "content", None), list)
+                    and any(
+                        isinstance(p, dict) and p.get("type") == "image_url" and "detail" in (p.get("image_url") or {})
+                        for p in m.content
+                    )
+                    for m in messages
+                )
+                if has_detail and "detail" in self.reject_modes:
+                    raise RuntimeError("HTTP 400 Bad Request: invalid parameter")
+                has_image = any(
+                    isinstance(getattr(m, "content", None), list)
+                    and any(isinstance(p, dict) and p.get("type") == "image_url" for p in m.content)
+                    for m in messages
+                )
+                if has_image and "history_image" in self.reject_modes:
+                    raise RuntimeError("Error code: 400 - multimodal history image not supported")
+                if any(isinstance(m, SystemMessage) for m in messages) and "system_role" in self.reject_modes:
+                    raise RuntimeError("Error code: 400 - unsupported role: developer")
+                return AIMessage(content='{"message":"路过也挺好的，我陪你逛逛。","mood":"smile","quick_replies":["好呀"]}')
+
+        jpeg, _ = capture_screen_snapshot(_FakeScreen(QColor(40, 60, 80), (320, 180)))
+        session = DesktopInteractionSession(
+            topic="星铁场景", observation="红地毯和暖黄的台灯",
+            turns=[
+                {"role": "assistant", "content": "红地毯和暖黄的台灯看着挺舒服。", "mood": "smile"},
+                {"role": "user", "content": "只是路过这里"},
+            ],
+            jpeg_bytes=jpeg,
+        )
+
+        # Full 4-stage fallback: json_object -> detail -> strip image -> flatten single HumanMessage.
+        model = _StrictGatewayModel(reject_modes={"json_object", "detail", "history_image", "system_role"})
+        metrics = {"fallback_used": False}
+        with patch("fireflyccw.runtime.screen_companion_model_key", return_value=("openai", "http://proxy", "strict-vl")), \
+             patch("fireflyccw.runtime.screen_companion_capabilities", return_value={"detail": True, "response_format": True}), \
+             patch("fireflyccw.runtime.mark_screen_companion_capability"):
+            result = reply_in_bubble_with_model(session, model=model, metrics=metrics, search_enabled=False)
+        self.assertEqual(result["message"], "路过也挺好的，我陪你逛逛。")
+        self.assertTrue(metrics["fallback_used"])
+        self.assertEqual(len(model.calls), 5)
+        final_kwargs, final_messages = model.calls[-1]
+        self.assertNotIn("response_format", final_kwargs)
+        self.assertEqual(len(final_messages), 1)
+        self.assertIsInstance(final_messages[0], HumanMessage)
+        self.assertIn("只是路过这里", final_messages[0].content)
+
+        # Auth/rate-limit errors (401/429) must NOT trigger unnecessary fallback retries.
+        class _AuthFailModel:
+            def __init__(self):
+                self.count = 0
+
+            def bind(self, **_kwargs):
+                return self
+
+            def invoke(self, _messages):
+                self.count += 1
+                raise RuntimeError("Error code: 401 - Unauthorized")
+
+        auth_model = _AuthFailModel()
+        with patch("fireflyccw.runtime.screen_companion_model_key", return_value=("openai", "http://proxy", "strict-vl")), \
+             patch("fireflyccw.runtime.screen_companion_capabilities", return_value={"detail": True, "response_format": True}):
+            with self.assertRaises(RuntimeError):
+                reply_in_bubble_with_model(session, model=auth_model, search_enabled=False)
+        self.assertEqual(auth_model.count, 1)
+
     def test_activity_history_filters_sensitive_windows_and_describes_switch(self):
         current = [ForegroundInfo("main.py", "Code.exe")]
         ctrl = ScreenCompanionController(foreground_provider=lambda: current[0])

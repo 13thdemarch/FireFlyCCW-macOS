@@ -69,12 +69,79 @@ _SHELL_PROCESSES = {"explorer.exe", "searchhost.exe", "shellexperiencehost.exe",
 _JSON_OBJECT_RE = re.compile(r"\{.*\}", re.S)
 
 
+_UNSUPPORTED_MARKERS = (
+    "unsupported",
+    "not support",
+    "not_supported",
+    "unknown",
+    "unexpected",
+    "not permitted",
+    "invalid",
+    "unrecognized",
+    "bad request",
+    "不支持",
+    "无效",
+    "非法",
+    "参数错误",
+)
+_PARAMETER_ALIASES = {
+    "response_format": ("response_format", "json_object", "json mode", "json_schema", "structured"),
+    "detail": ("detail", "image_url"),
+    "reasoning": ("reasoning", "reasoning_effort"),
+}
+
+
+def _http_status_code(error: Exception) -> int | None:
+    for attr in ("status_code", "status"):
+        val = getattr(error, attr, None)
+        if isinstance(val, int):
+            return val
+    response = getattr(error, "response", None)
+    if response is not None:
+        val = getattr(response, "status_code", None)
+        if isinstance(val, int):
+            return val
+    return None
+
+
+def _is_client_request_error(error: Exception) -> bool:
+    """Return True for HTTP 400/422-like schema or parameter rejections (never 401/403/429/5xx/timeouts)."""
+    status = _http_status_code(error)
+    if status is not None:
+        return status in {400, 422}
+    text = str(error).lower()
+    if any(token in text for token in ("401", "403", "429", "unauthorized", "forbidden", "rate limit", "quota", "timeout", "timed out", "connection")):
+        return False
+    return any(
+        token in text
+        for token in (
+            "error code: 400",
+            "error code: 422",
+            "http 400",
+            "http 422",
+            "status 400",
+            "status 422",
+            "bad request",
+            "unprocessable",
+            "invalid_request",
+            "invalid parameter",
+            "unsupported",
+            "not support",
+            "不支持",
+            "参数错误",
+            "json_object",
+            "response_format",
+            "developer",
+            "image_url",
+            "multimodal",
+        )
+    )
+
+
 def _parameter_unsupported(error: Exception, name: str) -> bool:
     text = str(error).lower()
-    return name in text and any(
-        marker in text
-        for marker in ("unsupported", "unknown", "unexpected", "not permitted", "invalid", "unrecognized")
-    )
+    aliases = _PARAMETER_ALIASES.get(name, (name,))
+    return any(alias in text for alias in aliases) and any(marker in text for marker in _UNSUPPORTED_MARKERS)
 
 
 @dataclass(frozen=True)
@@ -729,7 +796,11 @@ def analyze_screen_with_model(
     try:
         response = model.invoke([msg])
     except Exception as error:
-        if "detail" not in image_url or not _parameter_unsupported(error, "detail"):
+        if (
+            "detail" not in image_url
+            or _parameter_unsupported(error, "reasoning")
+            or not (_parameter_unsupported(error, "detail") or _is_client_request_error(error))
+        ):
             raise
         mark_screen_companion_capability(model_key, "detail", False)
         image_url.pop("detail", None)
@@ -848,28 +919,90 @@ def reply_in_bubble_with_model(session: DesktopInteractionSession, *, model,
         else:
             messages.append(HumanMessage(content=str(turn.get("content") or "")))
 
+    def _strip_images(call_messages):
+        stripped = []
+        changed = False
+        for message in call_messages:
+            content = getattr(message, "content", None)
+            if isinstance(content, list):
+                text_parts = [
+                    str(part.get("text") or "")
+                    for part in content
+                    if isinstance(part, dict) and part.get("type") == "text"
+                ]
+                has_image = any(isinstance(part, dict) and part.get("type") == "image_url" for part in content)
+                if has_image:
+                    changed = True
+                    stripped.append(HumanMessage(content="\n".join(p for p in text_parts if p)))
+                    continue
+            stripped.append(message)
+        return stripped, changed
+
+    def _flatten_to_single_human(call_messages):
+        sections = []
+        for message in call_messages:
+            content = getattr(message, "content", "")
+            if isinstance(content, list):
+                content = "\n".join(
+                    str(part.get("text") or "")
+                    for part in content
+                    if isinstance(part, dict) and part.get("type") == "text"
+                )
+            text_piece = str(content or "").strip()
+            if not text_piece:
+                continue
+            if isinstance(message, SystemMessage):
+                sections.append(text_piece)
+            elif isinstance(message, AIMessage):
+                sections.append(f"流萤上一轮回复：{text_piece}")
+            else:
+                sections.append(f"用户消息：{text_piece}")
+        return [HumanMessage(content="\n\n".join(sections))]
+
     def _call_model(call_messages):
         use_json_mode = bool(
             model_key and model_key[0] == "openai"
             and caps.get("response_format", True)
             and hasattr(model, "bind")
         )
+        active_messages = list(call_messages)
+        stripped_images = False
+        flattened = False
         while True:
             invoker = model.bind(response_format={"type": "json_object"}) if use_json_mode else model
             try:
-                return invoker.invoke(call_messages)
+                return invoker.invoke(active_messages)
             except Exception as error:
-                if use_json_mode and _parameter_unsupported(error, "response_format"):
+                if _parameter_unsupported(error, "reasoning"):
+                    raise
+                is_client_err = _is_client_request_error(error)
+                if use_json_mode and (_parameter_unsupported(error, "response_format") or is_client_err):
                     mark_screen_companion_capability(model_key, "response_format", False)
                     caps["response_format"] = False
                     use_json_mode = False
                     if metrics is not None:
                         metrics["fallback_used"] = True
                     continue
-                if image_url is not None and "detail" in image_url and _parameter_unsupported(error, "detail"):
+                if image_url is not None and "detail" in image_url and (
+                    _parameter_unsupported(error, "detail") or is_client_err
+                ):
                     mark_screen_companion_capability(model_key, "detail", False)
                     caps["detail"] = False
                     image_url.pop("detail", None)
+                    if metrics is not None:
+                        metrics["fallback_used"] = True
+                    continue
+                if not stripped_images and is_client_err:
+                    next_messages, changed = _strip_images(active_messages)
+                    if changed:
+                        active_messages = next_messages
+                        stripped_images = True
+                        if metrics is not None:
+                            metrics["fallback_used"] = True
+                        continue
+                if not flattened and len(active_messages) > 1 and is_client_err:
+                    active_messages = _flatten_to_single_human(active_messages)
+                    flattened = True
                     if metrics is not None:
                         metrics["fallback_used"] = True
                     continue
@@ -1084,6 +1217,12 @@ class _CompanionWorker(QThread):
             self.metricsReady.emit(metrics)
             self.finishedResult.emit(result, self.manual)
         except Exception as error:
+            logger.warning(
+                "Screen companion %s failed: %s: %s",
+                "bubble reply" if self.reply_session is not None else "screen check",
+                type(error).__name__,
+                str(error)[:400],
+            )
             metrics["total_ms"] = round((time.perf_counter() - started) * 1000, 1)
             self.metricsReady.emit(metrics)
             self.failed.emit(f"{type(error).__name__}", self.manual)
