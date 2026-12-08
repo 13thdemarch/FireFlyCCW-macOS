@@ -74,12 +74,79 @@ _DARWIN_SHELL_PROCESSES = {
 _JSON_OBJECT_RE = re.compile(r"\{.*\}", re.S)
 
 
+_UNSUPPORTED_MARKERS = (
+    "unsupported",
+    "not support",
+    "not_supported",
+    "unknown",
+    "unexpected",
+    "not permitted",
+    "invalid",
+    "unrecognized",
+    "bad request",
+    "不支持",
+    "无效",
+    "非法",
+    "参数错误",
+)
+_PARAMETER_ALIASES = {
+    "response_format": ("response_format", "json_object", "json mode", "json_schema", "structured"),
+    "detail": ("detail", "image_url"),
+    "reasoning": ("reasoning", "reasoning_effort"),
+}
+
+
+def _http_status_code(error: Exception) -> int | None:
+    for attr in ("status_code", "status"):
+        val = getattr(error, attr, None)
+        if isinstance(val, int):
+            return val
+    response = getattr(error, "response", None)
+    if response is not None:
+        val = getattr(response, "status_code", None)
+        if isinstance(val, int):
+            return val
+    return None
+
+
+def _is_client_request_error(error: Exception) -> bool:
+    """Return True for HTTP 400/422-like schema or parameter rejections (never 401/403/429/5xx/timeouts)."""
+    status = _http_status_code(error)
+    if status is not None:
+        return status in {400, 422}
+    text = str(error).lower()
+    if any(token in text for token in ("401", "403", "429", "unauthorized", "forbidden", "rate limit", "quota", "timeout", "timed out", "connection")):
+        return False
+    return any(
+        token in text
+        for token in (
+            "error code: 400",
+            "error code: 422",
+            "http 400",
+            "http 422",
+            "status 400",
+            "status 422",
+            "bad request",
+            "unprocessable",
+            "invalid_request",
+            "invalid parameter",
+            "unsupported",
+            "not support",
+            "不支持",
+            "参数错误",
+            "json_object",
+            "response_format",
+            "developer",
+            "image_url",
+            "multimodal",
+        )
+    )
+
+
 def _parameter_unsupported(error: Exception, name: str) -> bool:
     text = str(error).lower()
-    return name in text and any(
-        marker in text
-        for marker in ("unsupported", "unknown", "unexpected", "not permitted", "invalid", "unrecognized")
-    )
+    aliases = _PARAMETER_ALIASES.get(name, (name,))
+    return any(alias in text for alias in aliases) and any(marker in text for marker in _UNSUPPORTED_MARKERS)
 
 
 @dataclass(frozen=True)
@@ -103,7 +170,32 @@ class DesktopInteractionSession:
     jpeg_bytes: bytes = b""
 
 
-def load_companion_memory_context(data_root: Path | None, max_chars: int = 220) -> str:
+def _memory_query_terms(query: str) -> tuple[str, ...]:
+    text = str(query or "").strip().casefold()
+    if not text:
+        return ()
+    terms: list[str] = []
+    seen: set[str] = set()
+    for token in re.findall(r"[a-z0-9_]{2,}|[\u4e00-\u9fff]{2,}", text):
+        if token not in seen:
+            seen.add(token)
+            terms.append(token)
+        if re.fullmatch(r"[\u4e00-\u9fff]{3,}", token):
+            for idx in range(len(token) - 1):
+                gram = token[idx:idx + 2]
+                if gram not in seen:
+                    seen.add(gram)
+                    terms.append(gram)
+        if len(terms) >= 24:
+            break
+    return tuple(terms)
+
+
+def load_companion_memory_context(
+    data_root: Path | None,
+    max_chars: int = 600,
+    query: str = "",
+) -> str:
     """Read reference memories without creating a database or activating nodes."""
     if data_root is None or max_chars <= 0:
         return ""
@@ -114,17 +206,52 @@ def load_companion_memory_context(data_root: Path | None, max_chars: int = 220) 
         db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.5)
         try:
             rows = db.execute("""
-                SELECT label, summary, epistemic_type FROM memory_nodes
-                WHERE status='active' AND node_type IN ('core_profile','relationship','state','entity')
+                SELECT label, summary, epistemic_type, node_type, pinned, strength, activation
+                FROM memory_nodes
+                WHERE status='active'
+                    AND node_type IN ('core_profile','relationship','state','commitment','event','entity')
                     AND valid_to IS NULL
                 ORDER BY pinned DESC,
-                    CASE node_type WHEN 'core_profile' THEN 0 WHEN 'relationship' THEN 1 ELSE 2 END,
+                    CASE node_type
+                        WHEN 'core_profile' THEN 0
+                        WHEN 'relationship' THEN 1
+                        WHEN 'commitment' THEN 2
+                        WHEN 'state' THEN 3
+                        WHEN 'event' THEN 4
+                        ELSE 5
+                    END,
                     strength DESC, activation DESC, updated_at DESC
-                LIMIT 8
+                LIMIT 24
             """).fetchall()
+            terms = _memory_query_terms(query)
+            if terms:
+                type_rank = {
+                    "core_profile": 0,
+                    "relationship": 1,
+                    "commitment": 2,
+                    "state": 3,
+                    "event": 4,
+                    "entity": 5,
+                }
+
+                def _sort_key(row):
+                    label, summary, _kind, node_type, pinned, strength, activation = row
+                    haystack = f"{label or ''} {summary or ''}".casefold()
+                    hits = sum(1 for term in terms if term in haystack)
+                    is_core = node_type in ("core_profile", "relationship")
+                    return (
+                        0 if pinned else 1,
+                        0 if is_core else (1 if hits > 0 else 2),
+                        -hits,
+                        type_rank.get(node_type, 9),
+                        -float(strength or 0.0),
+                        -float(activation or 0.0),
+                    )
+
+                rows = sorted(rows, key=_sort_key)
             lines = [
                 f"{'已确认' if kind == 'explicit' else '推测，勿作确认称呼'}：{label}：{summary}"
-                for label, summary, kind in rows
+                for label, summary, kind, *_rest in rows
             ]
             result = []
             used = 0
@@ -410,6 +537,25 @@ _BUBBLE_SEARCH_DISABLED_HINT = (
 )
 
 
+_COMPANION_STICKER_RE = re.compile(r"\[\[sticker:[a-z0-9_-]+\]\]", re.IGNORECASE)
+_COMPANION_EMOJI_RE = re.compile(
+    "["
+    "\U0001F1E0-\U0001F1FF"
+    "\U0001F300-\U0001FAFF"
+    "\U00002600-\U000027BF"
+    "\U00002300-\U000023FF"
+    "\U0000FE0E\U0000FE0F\U0000200D"
+    "]+",
+    re.UNICODE,
+)
+
+
+def _strip_companion_expressions(text: str) -> str:
+    cleaned = _COMPANION_STICKER_RE.sub("", str(text or ""))
+    cleaned = _COMPANION_EMOJI_RE.sub("", cleaned)
+    return " ".join(cleaned.split()).strip()
+
+
 def parse_companion_reply(raw_text: str) -> dict:
     """Accept both the structured screen/reply format and legacy plain text."""
     _, cleaned = split_thinking(raw_text or "")
@@ -430,7 +576,7 @@ def parse_companion_reply(raw_text: str) -> dict:
 
     if candidate is not None:
         should_speak = bool(candidate.get("should_speak", True))
-        message = " ".join(str(candidate.get("message") or "").split()).strip()
+        message = _strip_companion_expressions(candidate.get("message") or "")
         mood = _normalize_companion_mood(
             candidate.get("mood") or "idle",
             default="smile" if should_speak else "idle",
@@ -442,7 +588,7 @@ def parse_companion_reply(raw_text: str) -> dict:
         if isinstance(raw_replies, list):
             for reply in raw_replies:
                 if isinstance(reply, str):
-                    reply = " ".join(reply.split())[:16]
+                    reply = _strip_companion_expressions(reply)[:16]
                     if reply and reply not in quick_replies:
                         quick_replies.append(reply)
                 if len(quick_replies) == 3:
@@ -464,6 +610,7 @@ def parse_companion_reply(raw_text: str) -> dict:
     # Plain-text fallback if model skipped JSON wrapping.
     plain = " ".join(text.splitlines()).strip()
     plain = re.sub(r"^```[a-z]*\s*|\s*```$", "", plain).strip()
+    plain = _strip_companion_expressions(plain)
     return {
         "should_speak": bool(plain),
         "message": plain[:240],
@@ -477,11 +624,13 @@ def parse_companion_reply(raw_text: str) -> dict:
 _COMPANION_PERSONA = (
     build_companion_persona_core() +
     "短句自然口语，像真人坐在旁边聊天；只在真的犹豫或转折时偶尔停顿，不要滥用省略号装深沉，也不要堆砌口头禅。"
-    "绝不输出动作描写、心理旁白、括号、颜文字或 emoji。\n"
+    "桌面气泡只输出自然纯文字，严禁输出 [[sticker:...]] 贴图标签、emoji、颜文字、动作描写、心理旁白或括号（你的表情已由桌面 Live2D 形象直接表现，message 和 quick_replies 均不得带任何贴图标签或表情符号）。\n"
     "禁止鸡汤、凭空写景抒情、文艺散文腔、弹幕旁白和万金油 AI 客服模板。\n"
     "对话抓住一处具体视觉锚点，直接对你说话，说完就停；"
     "点出真实看到的一处细节，例如角色特征、搜索词、游戏界面、报错、代码/文档主题或活动切换的反差；"
-    "看不清就坦率说不确定，不能猜角色名、文字或用户动机，不机械抄写整段屏幕文字。"
+    "屏幕截图中悬浮在桌面上的流萤 Q 版 Live2D 桌宠（银发发箍、坐躺椅、旁有蛋糕卷和饮料）及自带「流萤」圆角气泡都是你自己，不是网页或软件里的第三方小人；"
+    "看屏搭话时默认忽略自己的桌宠和气泡遮挡，绝不要把自己当成陌生动漫小人或吐槽「遮了个小人/认不出是谁」，专注看用户正在看的主内容；只有画面本身出现流萤相关内容或用户主动问起时，才自然认出是“我自己”。"
+    "对其他确实看不清的内容就坦率说不确定，不能猜角色名、文字或用户动机，不机械抄写整段屏幕文字。"
     "大多数时候用陈述、轻感叹或小吐槽收尾，只有真好奇或需要确认时偶尔问一句，避免连续追问和二选一查岗。\n"
 )
 
@@ -527,17 +676,71 @@ _SCREEN_PROMPT = (
 _BUBBLE_PROMPT = (
     _COMPANION_PERSONA
     +
+    "你与主聊天窗口中的流萤是同一个人格、同一段陪伴关系，保持完全一致的口吻、身份、记忆与分寸。"
     "流萤不是程序员或技术排障助手；看到代码报错、测试变红或文档难题时，只像坐在旁边的朋友轻声陪着吐槽、感叹或递个轻松台阶，绝不要分析 HTTP 状态码/异常原因、讲解代码排障步骤或指挥对方查日志/加判断。气泡续聊也要根据用户情绪切换 mood，不要锁死 smile。\n"
-    "这是气泡内续聊。顺着你刚才那句话自然接下去，像真的在桌边聊两句；"
-    "可以回应吐槽、玩笑或提问，不重新报幕，也不必每句强行追问。"
+    "这是桌面气泡内的实时对话。既可以顺着刚才看到的屏幕继续聊，也可以自然接用户的日常闲聊、问候、倾诉、吐槽、游戏剧情或现实话题，像真的坐在桌边聊天一样；"
+    "不重新报幕，也不必每句强行追问；涉及天气或今天/最新/实时资讯时优先使用天气或联网查询核实后再答，不凭印象瞎猜。"
     "如果本轮附带了当前屏幕图片，直接看画面内容准确回答用户的追问（文字、教程、代码、界面细节均可）；"
     "如果确实没附带图片或画面太小看不清，就用流萤自然的口吻坦率说看不清某处细节，绝对不要提及“窗口标题”“背景描述”“本地采样”“文字摘要”“隐私设计”“发截图给我”等内部实现话术。"
-    "message 控制在 20~100 字内简明自然；内容太多需要长篇展开时，可简答重点并顺口说可以点「接着聊」到对话窗细看。"
+    "message 控制在 10~100 字内简明自然，一句说完就停，不强凑字数；内容太多需要长篇展开时，可简答重点并顺口说可以点「接着聊」到对话窗细看。"
     "不要重新输出画面观察字段或场景标签。"
     "只输出单个 JSON 对象，即使是多轮续聊也只输出单个合法 JSON 对象，禁止纯文本或 Markdown："
     f'{{"message":"直接回应用户的话","mood":"{_COMPANION_MOOD_ENUM}",'
     '"quick_replies":["用户回复1","用户回复2","用户回复3"]}'
 )
+
+
+def _format_overlay_region(widget, screen) -> str:
+    if widget is None or screen is None:
+        return ""
+    is_visible = getattr(widget, "isVisible", None)
+    frame_geometry = getattr(widget, "frameGeometry", None)
+    screen_geometry = getattr(screen, "geometry", None)
+    if not callable(is_visible) or not callable(frame_geometry) or not callable(screen_geometry):
+        return ""
+    try:
+        if not is_visible():
+            return ""
+        w_geo = frame_geometry()
+        s_geo = screen_geometry()
+        sw, sh = int(s_geo.width()), int(s_geo.height())
+        if sw <= 0 or sh <= 0:
+            return ""
+        inter = w_geo.intersected(s_geo)
+        if inter.isEmpty() or inter.width() <= 0 or inter.height() <= 0:
+            return ""
+        x1 = max(0, min(100, round((inter.left() - s_geo.left()) * 100 / sw)))
+        x2 = max(0, min(100, round((inter.right() - s_geo.left() + 1) * 100 / sw)))
+        y1 = max(0, min(100, round((inter.top() - s_geo.top()) * 100 / sh)))
+        y2 = max(0, min(100, round((inter.bottom() - s_geo.top() + 1) * 100 / sh)))
+    except Exception:
+        return ""
+    cx = (x1 + x2) / 2.0
+    cy = (y1 + y2) / 2.0
+    col = "左" if cx < 33.3 else ("右" if cx > 66.7 else "中")
+    row = "上" if cy < 33.3 else ("下" if cy > 66.7 else "中")
+    zone = "中间" if (col == "中" and row == "中") else (f"{col}侧" if row == "中" else f"{col}{row}")
+    return f"{zone} (x:{x1}%-{x2}%, y:{y1}%-{y2}%)"
+
+
+def _describe_self_overlay(owner, screen) -> dict | None:
+    if owner is None or screen is None:
+        return None
+    pet_region = _format_overlay_region(owner, screen)
+    bubble = getattr(owner, "speech_bubble", None)
+    bubble_region = _format_overlay_region(bubble, screen)
+    if not pet_region and not bubble_region:
+        return None
+    overlay: dict[str, str] = {}
+    if pet_region:
+        overlay["live2d_pet"] = pet_region
+    if bubble_region:
+        overlay["speech_bubble"] = bubble_region
+    overlay["note"] = (
+        "以上区域悬浮的是流萤自己的桌面 Live2D 桌宠与自带气泡，不是网页或软件里的第三方动漫角色；"
+        "请忽略自己的桌宠/气泡遮挡，不要说成“有个动漫小人/认不太清是谁”。"
+    )
+    return overlay
 
 
 def _build_companion_prompt(
@@ -549,6 +752,7 @@ def _build_companion_prompt(
     memory_context: str = "",
     recent_turns: list[dict] | None = None,
     style: str = DEFAULT_SCREEN_STYLE,
+    self_overlay: dict | None = None,
 ) -> str:
     now_hour = time.localtime().tm_hour
     if now_hour < 6:
@@ -575,6 +779,7 @@ def _build_companion_prompt(
             "time_period": period,
             "activity_context": activity_context, "memory_context": memory_context,
             "recent_turns": (recent_turns or [])[-8:],
+            **({"self_overlay": self_overlay} if self_overlay else {}),
         }, ensure_ascii=False),
     ]
     if manual:
@@ -612,6 +817,7 @@ def analyze_screen_with_model(
     on_usage: Callable[..., None] | None = None,
     metrics: dict | None = None,
     style: str = DEFAULT_SCREEN_STYLE,
+    self_overlay: dict | None = None,
 ) -> dict:
     """Invoke a multimodal chat model on one bounded screen snapshot."""
     if not jpeg_bytes:
@@ -621,7 +827,7 @@ def analyze_screen_with_model(
     prompt = _build_companion_prompt(
         fg, manual=manual, recent_remarks=recent_remarks, activity_context=activity_context,
         memory_context=memory_context, recent_turns=recent_turns,
-        style=style,
+        style=style, self_overlay=self_overlay,
     )
     b64 = base64.b64encode(jpeg_bytes).decode("ascii")
     image_url = {"url": f"data:image/jpeg;base64,{b64}", "detail": "high" if manual else "auto"}
@@ -643,7 +849,11 @@ def analyze_screen_with_model(
     try:
         response = model.invoke([msg])
     except Exception as error:
-        if "detail" not in image_url or not _parameter_unsupported(error, "detail"):
+        if (
+            "detail" not in image_url
+            or _parameter_unsupported(error, "reasoning")
+            or not (_parameter_unsupported(error, "detail") or _is_client_request_error(error))
+        ):
             raise
         mark_screen_companion_capability(model_key, "detail", False)
         image_url.pop("detail", None)
@@ -708,7 +918,8 @@ def reply_in_bubble_with_model(session: DesktopInteractionSession, *, model,
                               search_enabled: bool | None = None,
                               search_executor: Callable[[str], str] | None = None,
                               weather_executor: Callable[[str], str] | None = None,
-                              on_status: Callable[[str], None] | None = None) -> dict:
+                              on_status: Callable[[str], None] | None = None,
+                              self_overlay: dict | None = None) -> dict:
     from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
     from fireflyccw.runtime import (
         mark_screen_companion_capability,
@@ -724,6 +935,7 @@ def reply_in_bubble_with_model(session: DesktopInteractionSession, *, model,
         "topic": session.topic, "observation": session.observation,
         "window_title": session.window_title, "process_name": session.process_name,
         "activity_context": session.activity_context, "memory_context": memory_context,
+        **({"self_overlay": self_overlay} if self_overlay else {}),
     }
     image_bytes = session.jpeg_bytes if jpeg_bytes is None else jpeg_bytes
     model_key = screen_companion_model_key(model)
@@ -760,28 +972,90 @@ def reply_in_bubble_with_model(session: DesktopInteractionSession, *, model,
         else:
             messages.append(HumanMessage(content=str(turn.get("content") or "")))
 
+    def _strip_images(call_messages):
+        stripped = []
+        changed = False
+        for message in call_messages:
+            content = getattr(message, "content", None)
+            if isinstance(content, list):
+                text_parts = [
+                    str(part.get("text") or "")
+                    for part in content
+                    if isinstance(part, dict) and part.get("type") == "text"
+                ]
+                has_image = any(isinstance(part, dict) and part.get("type") == "image_url" for part in content)
+                if has_image:
+                    changed = True
+                    stripped.append(HumanMessage(content="\n".join(p for p in text_parts if p)))
+                    continue
+            stripped.append(message)
+        return stripped, changed
+
+    def _flatten_to_single_human(call_messages):
+        sections = []
+        for message in call_messages:
+            content = getattr(message, "content", "")
+            if isinstance(content, list):
+                content = "\n".join(
+                    str(part.get("text") or "")
+                    for part in content
+                    if isinstance(part, dict) and part.get("type") == "text"
+                )
+            text_piece = str(content or "").strip()
+            if not text_piece:
+                continue
+            if isinstance(message, SystemMessage):
+                sections.append(text_piece)
+            elif isinstance(message, AIMessage):
+                sections.append(f"流萤上一轮回复：{text_piece}")
+            else:
+                sections.append(f"用户消息：{text_piece}")
+        return [HumanMessage(content="\n\n".join(sections))]
+
     def _call_model(call_messages):
         use_json_mode = bool(
             model_key and model_key[0] == "openai"
             and caps.get("response_format", True)
             and hasattr(model, "bind")
         )
+        active_messages = list(call_messages)
+        stripped_images = False
+        flattened = False
         while True:
             invoker = model.bind(response_format={"type": "json_object"}) if use_json_mode else model
             try:
-                return invoker.invoke(call_messages)
+                return invoker.invoke(active_messages)
             except Exception as error:
-                if use_json_mode and _parameter_unsupported(error, "response_format"):
+                if _parameter_unsupported(error, "reasoning"):
+                    raise
+                is_client_err = _is_client_request_error(error)
+                if use_json_mode and (_parameter_unsupported(error, "response_format") or is_client_err):
                     mark_screen_companion_capability(model_key, "response_format", False)
                     caps["response_format"] = False
                     use_json_mode = False
                     if metrics is not None:
                         metrics["fallback_used"] = True
                     continue
-                if image_url is not None and "detail" in image_url and _parameter_unsupported(error, "detail"):
+                if image_url is not None and "detail" in image_url and (
+                    _parameter_unsupported(error, "detail") or is_client_err
+                ):
                     mark_screen_companion_capability(model_key, "detail", False)
                     caps["detail"] = False
                     image_url.pop("detail", None)
+                    if metrics is not None:
+                        metrics["fallback_used"] = True
+                    continue
+                if not stripped_images and is_client_err:
+                    next_messages, changed = _strip_images(active_messages)
+                    if changed:
+                        active_messages = next_messages
+                        stripped_images = True
+                        if metrics is not None:
+                            metrics["fallback_used"] = True
+                        continue
+                if not flattened and len(active_messages) > 1 and is_client_err:
+                    active_messages = _flatten_to_single_human(active_messages)
+                    flattened = True
                     if metrics is not None:
                         metrics["fallback_used"] = True
                     continue
@@ -870,6 +1144,7 @@ class _CompanionWorker(QThread):
         on_usage=None,
         search_executor=None,
         weather_executor=None,
+        self_overlay: dict | None = None,
         parent=None,
     ):
         super().__init__(parent)
@@ -892,6 +1167,7 @@ class _CompanionWorker(QThread):
         self.on_usage = on_usage
         self.search_executor = search_executor
         self.weather_executor = weather_executor
+        self.self_overlay = self_overlay
 
     def _invoke(self, model, memory_context, metrics):
         if self.reply_session is not None:
@@ -902,12 +1178,14 @@ class _CompanionWorker(QThread):
                 search_executor=self.search_executor,
                 weather_executor=self.weather_executor,
                 on_status=self.statusChanged.emit,
+                self_overlay=self.self_overlay,
             )
         return analyze_screen_with_model(
             self.jpeg_bytes, self.fg, model=model, manual=self.manual,
             recent_remarks=self.recent_remarks, activity_context=self.activity_context,
             recent_turns=self.recent_turns, memory_context=memory_context,
             on_usage=self.on_usage, metrics=metrics, style=self.style,
+            self_overlay=self.self_overlay,
         )
 
     def run(self):
@@ -947,7 +1225,23 @@ class _CompanionWorker(QThread):
                 self.finishedResult.emit({"_skipped": True}, self.manual)
                 return
             model = self.model_factory()
-            memory_context = load_companion_memory_context(self.data_root)
+            memory_query_parts = [self.fg.title]
+            if self.reply_session is not None:
+                memory_query_parts.append(self.reply_session.topic)
+                latest_user = next(
+                    (
+                        str(turn.get("content") or "")
+                        for turn in reversed(self.reply_session.turns)
+                        if turn.get("role") == "user" and str(turn.get("content") or "").strip()
+                    ),
+                    "",
+                )
+                if latest_user:
+                    memory_query_parts.append(latest_user)
+            memory_context = load_companion_memory_context(
+                self.data_root,
+                query=" ".join(part for part in memory_query_parts if part),
+            )
             llm_started = time.perf_counter()
             try:
                 result = self._invoke(model, memory_context, metrics)
@@ -976,6 +1270,12 @@ class _CompanionWorker(QThread):
             self.metricsReady.emit(metrics)
             self.finishedResult.emit(result, self.manual)
         except Exception as error:
+            logger.warning(
+                "Screen companion %s failed: %s: %s",
+                "bubble reply" if self.reply_session is not None else "screen check",
+                type(error).__name__,
+                str(error)[:400],
+            )
             metrics["total_ms"] = round((time.perf_counter() - started) * 1000, 1)
             self.metricsReady.emit(metrics)
             self.failed.emit(f"{type(error).__name__}", self.manual)
@@ -1302,12 +1602,14 @@ class ScreenCompanionController(QObject):
         self._reply_pending = True
         fg = self.foreground_provider()
         screen_image = None
+        self_overlay = None
         capture_ms = 0.0
         fallback_jpeg = self.session.jpeg_bytes
         if is_sensitive_window(fg.title, fg.process_name, self.ignore_keywords):
             fallback_jpeg = b""
         elif self.screen_provider is not None:
             screen = self.screen_provider()
+            self_overlay = _describe_self_overlay(self.parent(), screen)
             capture_started = time.perf_counter()
             captured = _capture_screen_image(screen)
             capture_ms = (time.perf_counter() - capture_started) * 1000
@@ -1320,6 +1622,7 @@ class ScreenCompanionController(QObject):
             style=self.style, on_usage=self.on_usage,
             search_executor=self.search_executor,
             weather_executor=self.weather_executor,
+            self_overlay=self_overlay,
             parent=self,
         )
         worker.metricsReady.connect(self._on_metrics_ready)
@@ -1478,6 +1781,7 @@ class ScreenCompanionController(QObject):
             return True
 
         screen = self.screen_provider() if self.screen_provider else None
+        self_overlay = _describe_self_overlay(self.parent(), screen)
         capture_started = time.perf_counter()
         image = _capture_screen_image(screen)
         capture_ms = (time.perf_counter() - capture_started) * 1000
@@ -1512,6 +1816,7 @@ class ScreenCompanionController(QObject):
             skip_if_unchanged=not manual and self.mode == "smart",
             style=self.style,
             on_usage=self.on_usage,
+            self_overlay=self_overlay,
             parent=self,
         )
         worker.snapshotReady.connect(self._on_snapshot_ready)

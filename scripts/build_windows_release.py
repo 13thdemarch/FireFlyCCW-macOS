@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import shutil
 import subprocess
 import sys
 import tomllib
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -235,27 +237,41 @@ def make_open_logs_script(*, mode: str) -> str:
     )
 
 
-def make_user_guide(*, version: str, mode: str) -> str:
+def make_user_guide(*, version: str, mode: str, preinstalled: bool = False) -> str:
     if mode == "portable":
         data_desc = "当前解压目录内的 .fireflycw\\（绿色便携，换电脑直接拷贝整个文件夹即可）"
         log_desc = "当前目录内的 .fireflycw\\logs\\launcher.log（双击 open-logs.cmd 可直接打开）"
     else:
         data_desc = "%APPDATA%\\FireFlyCCW\\.fireflycw\\（卸载或覆盖升级不会删除你的聊天记录和配置）"
         log_desc = "%APPDATA%\\FireFlyCCW\\.fireflycw\\logs\\launcher.log（可在开始菜单点击 Open FireFlyCCW Logs）"
+    if mode == "portable" and preinstalled:
+        title = f"FireFlyCCW v{version} (Windows 全量免安装便携版) 使用说明"
+        step2 = (
+            "2. 开箱即用（全量离线包，无需下载依赖）\n"
+            "   - 本便携包已内置独立 Python 3.12 与全部运行依赖，解压后即可直接离线启动。\n"
+            "   - 双击 start-fireflyccw.cmd 直接启动 Live2D 与三模式对话窗口，无需等待依赖下载。\n"
+            "   - 打开界面无需先配置 API Key；进入软件后可在左下角「设置」中接入 DeepSeek、通义千问、\n"
+            "     智谱 GLM、Kimi、硅基流动、本地 Ollama 或 OpenAI/Anthropic 兼容接口。\n\n"
+        )
+    else:
+        title = f"FireFlyCCW v{version} ({'Windows 便携版' if mode == 'portable' else 'Windows 安装版'}) 使用说明"
+        step2 = (
+            "2. 首次启动自动安装依赖（无需梯子，正常联网即可）\n"
+            "   - 本包已内置 uv 与独立 Python 3.12 运行时，无需访问 GitHub 或手动装 Python。\n"
+            "   - 首次启动会自动从国内镜像源（清华大学 → 阿里云 → 腾讯云 → PyPI 官方源自动切换）\n"
+            "     下载运行依赖到程序自带的 .venv 目录，一般 15~60 秒完成，请耐心等待不要关闭黑框。\n"
+            "   - 安装完成后自动启动 Live2D 与三模式对话窗口；后续启动直接复用本地环境秒开。\n"
+            "   - 打开界面无需先配置 API Key；进入软件后可在左下角「设置」中接入 DeepSeek、通义千问、\n"
+            "     智谱 GLM、Kimi、硅基流动、本地 Ollama 或 OpenAI/Anthropic 兼容接口。\n\n"
+        )
     return (
-        f"FireFlyCCW v{version} ({'Windows 便携版' if mode == 'portable' else 'Windows 安装版'}) 使用说明\n"
+        title + "\n"
         "============================================================\n\n"
-        "1. 启动方法（免梯子直连）\n"
+        "1. 启动方法\n"
         "   - 便携版请先将压缩包完整解压到普通文件夹（不要在压缩包预览中直接双击）。\n"
         "   - 双击 start-fireflyccw.cmd（安装版可直接点桌面或开始菜单中的 FireFlyCCW 图标）。\n\n"
-        "2. 首次启动自动安装依赖（无需梯子，正常联网即可）\n"
-        "   - 本包已内置 uv 与独立 Python 3.12 运行时，无需访问 GitHub 或手动装 Python。\n"
-        "   - 首次启动会自动从国内镜像源（清华大学 → 阿里云 → 腾讯云 → PyPI 官方源自动切换）\n"
-        "     下载运行依赖到程序自带的 .venv 目录，一般 15~60 秒完成，请耐心等待不要关闭黑框。\n"
-        "   - 安装完成后自动启动 Live2D 与三模式对话窗口；后续启动直接复用本地环境秒开。\n"
-        "   - 打开界面无需先配置 API Key；进入软件后可在左下角「设置」中接入 DeepSeek、通义千问、\n"
-        "     智谱 GLM、Kimi、硅基流动、本地 Ollama 或 OpenAI/Anthropic 兼容接口。\n\n"
-        "3. 自定义镜像或代理（可选）\n"
+        + step2
+        + "3. 自定义镜像或代理（可选，用于热更新或环境修复）\n"
         "   - 如需指定自定义镜像或公司代理，可在终端设置环境变量后再启动：\n"
         "       set UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple\n"
         "       set HTTPS_PROXY=http://127.0.0.1:你的代理端口\n"
@@ -263,7 +279,7 @@ def make_user_guide(*, version: str, mode: str) -> str:
         "4. 修复环境与日志反馈\n"
         "   - 数据目录：" + data_desc + "\n"
         "   - 日志目录：" + log_desc + "\n"
-        "   - 若环境损坏或依赖异常，双击 repair-env.cmd 即可自动重建 .venv（不会删除聊天记录和配置）。\n"
+        "   - 若环境损坏或依赖异常，双击 repair-env.cmd 即可自动重建运行环境（不会删除聊天记录和配置）。\n"
         "   - 如遇启动失败，窗口会自动暂停并打印错误，请截图或将 launcher.log / desktop-error.log 提交至：\n"
         "     https://github.com/whereareme/FireFlyCCW/issues\n\n"
         "5. 许可与第三方资源声明\n"
@@ -308,6 +324,65 @@ def make_third_party_notices(python_dir_name: str | None) -> str:
     )
 
 
+def preinstall_bundled_python(
+    *,
+    repo_root: Path,
+    uv_exe: Path,
+    python_dir: Path,
+    wheel_path: Path,
+    requirements_path: Path,
+    stamp_text: str,
+) -> None:
+    """Install all locked runtime dependencies and fireflyccw wheel directly into the relocatable bundled Python."""
+    python_exe = python_dir / "python.exe"
+    if not python_exe.is_file():
+        raise FileNotFoundError(f"Bundled python.exe not found: {python_exe}")
+
+    # Remove uv's PEP 668 EXTERNALLY-MANAGED marker from our private portable copy
+    # so both build-time preinstall and future in-app hot updates can install into app/python.
+    for marker in (python_dir / "EXTERNALLY-MANAGED", python_dir / "Lib" / "EXTERNALLY-MANAGED"):
+        if marker.is_file():
+            marker.unlink()
+
+    env = dict(os.environ)
+    env["UV_PYTHON_DOWNLOADS"] = "never"
+    run_checked(
+        [
+            str(uv_exe),
+            "pip",
+            "install",
+            "--python",
+            str(python_exe),
+            "--break-system-packages",
+            "--requirement",
+            str(requirements_path),
+        ],
+        cwd=repo_root,
+        env=env,
+    )
+    run_checked(
+        [
+            str(uv_exe),
+            "pip",
+            "install",
+            "--python",
+            str(python_exe),
+            "--break-system-packages",
+            "--no-deps",
+            "--force-reinstall",
+            str(wheel_path),
+        ],
+        cwd=repo_root,
+        env=env,
+    )
+    run_checked(
+        [str(python_exe), "-c", "import fireflyccw, PySide6, deepagents"],
+        cwd=repo_root,
+        env=env,
+    )
+    write_crlf(python_dir / ".fireflyccw-env-stamp", stamp_text + "\n", encoding="ascii")
+
+
 def populate_bundle(
     *,
     repo_root: Path,
@@ -319,6 +394,7 @@ def populate_bundle(
     mode: str,
     bundled_uv: Path | None,
     bundled_python_dir: Path | None,
+    preinstall_deps: bool = False,
 ) -> None:
     if target_dir.exists():
         shutil.rmtree(target_dir)
@@ -345,14 +421,31 @@ def populate_bundle(
         bin_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(bundled_uv, bin_dir / "uv.exe")
 
+    preinstalled = False
     if bundled_python_dir is not None:
         shutil.copytree(bundled_python_dir, app_dir / "python")
+        if preinstall_deps:
+            if bundled_uv is None:
+                raise RuntimeError("preinstall_deps requires bundled_uv.")
+            preinstall_bundled_python(
+                repo_root=repo_root,
+                uv_exe=bundled_uv,
+                python_dir=app_dir / "python",
+                wheel_path=wheel_path,
+                requirements_path=requirements_path,
+                stamp_text=stamp_text,
+            )
+            preinstalled = True
 
     write_crlf(target_dir / "start-fireflyccw.cmd", make_entry_launcher(mode=mode), encoding="ascii")
     write_crlf(target_dir / "start-live2d.cmd", make_live2d_alias(), encoding="ascii")
     write_crlf(target_dir / "repair-env.cmd", make_repair_launcher(mode=mode), encoding="ascii")
     write_crlf(target_dir / "open-logs.cmd", make_open_logs_script(mode=mode), encoding="ascii")
-    write_crlf(target_dir / "README-Windows.txt", make_user_guide(version=version, mode=mode), encoding="utf-8-sig")
+    write_crlf(
+        target_dir / "README-Windows.txt",
+        make_user_guide(version=version, mode=mode, preinstalled=preinstalled),
+        encoding="utf-8-sig",
+    )
     write_crlf(
         target_dir / "THIRD-PARTY-NOTICES.txt",
         make_third_party_notices(bundled_python_dir.name if bundled_python_dir else None),
@@ -435,16 +528,68 @@ def write_checksums(output_dir: Path, files: list[Path]) -> Path:
     return checksum_path
 
 
+def _artifact_manifest_item(path: Path, base_url: str) -> dict:
+    return {
+        "filename": path.name,
+        "url": f"{base_url.rstrip('/')}/{path.name}",
+        "sha256": sha256_file(path),
+        "size": path.stat().st_size,
+    }
+
+
+def write_release_manifest(
+    output_dir: Path,
+    *,
+    version: str,
+    python_version: str,
+    wheel: Path,
+    requirements: Path,
+    portable: Path,
+    installer: Path | None,
+    release_base_url: str,
+    notes: str,
+    tag: str | None = None,
+) -> Path:
+    tag = tag or f"v{version}"
+    manifest = {
+        "version": version,
+        "tag": tag,
+        "published_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "notes": notes.strip() or f"FireFlyCCW v{version} Windows release.",
+        "release_url": f"https://github.com/whereareme/FireFlyCCW/releases/tag/{tag}",
+        "wheel": _artifact_manifest_item(wheel, release_base_url),
+        "requirements": _artifact_manifest_item(requirements, release_base_url),
+        "portable": _artifact_manifest_item(portable, release_base_url),
+        "min_python": python_version,
+    }
+    if installer is not None:
+        manifest["installer"] = _artifact_manifest_item(installer, release_base_url)
+    path = output_dir / "latest.json"
+    path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build FireFlyCCW Windows portable ZIP and installer.")
     parser.add_argument("--source-root", type=Path, default=REPO_ROOT)
     parser.add_argument("--output-dir", type=Path, default=REPO_ROOT / "dist" / "release")
     parser.add_argument("--staging-dir", type=Path, default=REPO_ROOT / "dist" / "staging")
     parser.add_argument("--require-installer", action="store_true", help="Fail if Inno Setup (ISCC.exe) is unavailable.")
+    parser.add_argument("--notes-file", type=Path, help="Optional release notes file for latest.json.")
+    parser.add_argument("--tag", help="Release tag name (defaults to v<version>).")
+    parser.add_argument(
+        "--release-base-url",
+        help="Base URL used for downloadable assets in latest.json.",
+    )
     parser.add_argument(
         "--no-bundle-runtime",
         action="store_true",
         help="Skip bundling uv.exe and standalone Python 3.12 (produces a smaller online-only package).",
+    )
+    parser.add_argument(
+        "--slim-portable",
+        action="store_true",
+        help="Skip preinstalling Python dependencies into the portable ZIP (online first-launch mode).",
     )
     args = parser.parse_args()
 
@@ -456,6 +601,12 @@ def main() -> int:
 
     version = read_project_version(repo_root)
     python_version = read_python_version(repo_root)
+    tag = args.tag or f"v{version}"
+    release_base_url = args.release_base_url or (
+        f"https://github.com/whereareme/FireFlyCCW/releases/download/{tag}"
+    )
+    if args.notes_file is not None and not args.notes_file.is_file():
+        raise FileNotFoundError(args.notes_file)
     uv_exe = find_uv_executable()
 
     wheel_path, requirements_path = build_wheel_and_requirements(repo_root, staging_dir, uv_exe=uv_exe)
@@ -473,11 +624,11 @@ def main() -> int:
 
     stamp_parts = [
         sha256_file(wheel_path),
-        sha256_file(requirements_path),
-        bundled_python_dir.name if bundled_python_dir else python_version,
+        sha256_file(requirements_path)
+        if requirements_path is not None and requirements_path.is_file()
+        else "",
     ]
-    stamp_hash = hashlib.sha256(":".join(stamp_parts).encode("ascii")).hexdigest()[:12]
-    stamp_text = f"{version}-{stamp_hash}"
+    stamp_text = f"{version}-{hashlib.sha256(':'.join(stamp_parts).encode('ascii')).hexdigest()[:12]}"
 
     portable_dir = staging_dir / "portable"
     populate_bundle(
@@ -490,6 +641,7 @@ def main() -> int:
         mode="portable",
         bundled_uv=bundled_uv,
         bundled_python_dir=bundled_python_dir,
+        preinstall_deps=not args.no_bundle_runtime and not args.slim_portable,
     )
     portable_zip = create_portable_zip(
         portable_dir,
@@ -520,7 +672,31 @@ def main() -> int:
     artifacts = [portable_zip]
     if installer_exe is not None:
         artifacts.append(installer_exe)
+    release_wheel = output_dir / wheel_path.name
+    release_requirements = output_dir / requirements_path.name
+    for stale_wheel in output_dir.glob("fireflyccw-*.whl"):
+        stale_wheel.unlink()
+    shutil.copy2(wheel_path, release_wheel)
+    shutil.copy2(requirements_path, release_requirements)
+    artifacts = [release_wheel, release_requirements, *artifacts]
     checksum_path = write_checksums(output_dir, artifacts)
+    notes = (
+        args.notes_file.read_text(encoding="utf-8")
+        if args.notes_file is not None
+        else f"FireFlyCCW v{version} Windows release with incremental hot-update assets."
+    )
+    manifest_path = write_release_manifest(
+        output_dir,
+        version=version,
+        python_version=python_version,
+        wheel=release_wheel,
+        requirements=release_requirements,
+        portable=portable_zip,
+        installer=installer_exe,
+        release_base_url=release_base_url,
+        notes=notes,
+        tag=tag,
+    )
 
     if bundled_python_dir is not None:
         print(f"Bundled runtime:        uv.exe + {bundled_python_dir.name}")
@@ -528,6 +704,7 @@ def main() -> int:
     if installer_exe is not None:
         print(f"Built installer:        {installer_exe} ({installer_exe.stat().st_size:,} bytes)")
     print(f"Checksums:              {checksum_path}")
+    print(f"Update manifest:        {manifest_path}")
     return 0
 
 

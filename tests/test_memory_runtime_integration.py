@@ -419,6 +419,54 @@ class MemoryRuntimeTests(unittest.TestCase):
             self.assertEqual([n["label"] for n in nodes], ["西安"])
             self.assertEqual(nodes[0]["epistemic_type"], "inferred")
 
+    def test_chat_extractor_skips_sticker_only_sanitizes_role_and_drops_firefly_self_profile(self):
+        from fireflyccw.memory.extractors import CHAT_PROMPT
+
+        self.assertIn("流萤", CHAT_PROMPT)
+        self.assertIn("严禁使用“助手”", CHAT_PROMPT)
+
+        class MustNotCall:
+            def invoke(self, _prompt):
+                raise AssertionError("Sticker-only/emoji-only turns should not invoke extraction LLM")
+
+        for idx, text in enumerate(("[[sticker:cry]]", "😎", "🙂 [[sticker:cat]]"), start=1):
+            res = extract_chat_turn(
+                self.root, "conv-stickers", idx, text, "别委屈啦", model=MustNotCall(),
+            )
+            self.assertEqual(res["nodes"], 0)
+            self.assertFalse(res["skipped"])
+        with ChatMemoryNetwork(self.root) as network:
+            self.assertEqual(network.get_cursor("conv-stickers"), "3")
+
+        noisy = FakeExtractionModel(json.dumps({
+            "nodes": [
+                {
+                    "node_type": "core_profile",
+                    "label": "流萤",
+                    "summary": "用户以“流萤”自称或指代自己在对话中的角色（明确陈述）",
+                    "epistemic_type": "explicit",
+                },
+                {
+                    "node_type": "relationship",
+                    "label": "与助手的约定",
+                    "summary": "用户与助手约好周末一起看星空，助理表示很期待。",
+                    "epistemic_type": "explicit",
+                },
+            ],
+            "edges": [],
+            "supersedes": [],
+        }, ensure_ascii=False))
+        res2 = extract_chat_turn(
+            self.root, "conv-clean", 1, "周末一起看星星吧流萤", "好呀", model=noisy,
+        )
+        self.assertEqual(res2["nodes"], 1)
+        with ChatMemoryNetwork(self.root) as network:
+            nodes = network.export_graph(include_dormant=True)["nodes"]
+            self.assertEqual([n["label"] for n in nodes], ["与流萤的约定"])
+            self.assertNotIn("助手", nodes[0]["summary"])
+            self.assertNotIn("助理", nodes[0]["summary"])
+            self.assertIn("流萤", nodes[0]["summary"])
+
     def test_invalid_extraction_falls_back_and_failed_retry_keeps_cursors(self):
         invalid = FakeExtractionModel("not json")
         fallback = FakeExtractionModel(json.dumps({

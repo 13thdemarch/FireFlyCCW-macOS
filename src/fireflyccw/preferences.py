@@ -1,11 +1,22 @@
 """Application preferences, separate from model-provider credentials."""
 
 import json
+import os
 import re
 
-from PySide6.QtCore import QObject, QSettings, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, QSettings, Qt, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 
+from fireflyccw.autostart import (
+    get_autostart_enabled,
+    is_autostart_supported,
+    set_autostart_enabled,
+)
+from fireflyccw.character.firefly.voice_core import (
+    CHAT_EXPRESSION_FREQUENCIES,
+    DEFAULT_CHAT_EXPRESSION_FREQUENCY,
+    normalize_chat_expression_frequency,
+)
 from fireflyccw.storage_cache import (
     ALLOWED_CACHE_LIMITS_MB,
     _is_link,
@@ -22,6 +33,7 @@ from fireflyccw.storage_cache import (
     resolve_paper_cache_target,
     storage_stats,
 )
+from fireflyccw import updater
 
 
 DEFAULT_FONT_SIZE = 15
@@ -148,22 +160,68 @@ def _parse_code_bool(value):
     return None
 
 
+class _UpdateWorker(QThread):
+    progressed = Signal(str)
+    completed = Signal(str)
+
+    def __init__(self, *, operation, data_root, feed_url=None, manifest=None, parent=None):
+        super().__init__(parent)
+        self.operation = operation
+        self.data_root = data_root
+        self.feed_url = feed_url
+        self.manifest = manifest
+
+    def _progress(self, stage, percent, message):
+        self.progressed.emit(json.dumps({
+            "stage": stage,
+            "progress_percent": percent,
+            "message": message,
+        }, ensure_ascii=False))
+
+    def run(self):
+        try:
+            if self.operation == "check":
+                result = updater.check_for_updates(feed_url=self.feed_url)
+            else:
+                result = updater.apply_hot_update(
+                    self.manifest,
+                    data_root=self.data_root,
+                    progress=self._progress,
+                )
+            result["operation"] = self.operation
+            self.completed.emit(json.dumps(result, ensure_ascii=False))
+        except Exception as error:
+            self.completed.emit(json.dumps({
+                "ok": False,
+                "operation": self.operation,
+                "message": str(error)[:500] or "更新操作失败。",
+            }, ensure_ascii=False))
+
+
 class PreferencesBridge(QObject):
     changed = Signal(str)
     themeChanged = Signal(str)
     paletteChanged = Signal(str)
     screenCompanionChanged = Signal(str)
+    updateProgress = Signal(str)
+    updateCompleted = Signal(str)
 
     def __init__(self, parent, *, root, desktop=None):
         super().__init__(parent)
         self.root = root
         self.desktop = desktop
         self.settings = QSettings(str(root / "preferences.ini"), QSettings.Format.IniFormat)
+        self._update_worker = None
+        self._update_manifest = None
+        self._update_installing = False
 
     def current(self):
         start_mode = self.settings.value("start_mode", "chat")
         if not isinstance(start_mode, str) or start_mode not in {"chat", "writing", "code"}:
             start_mode = "chat"
+        chat_expression_frequency = normalize_chat_expression_frequency(
+            self.settings.value("chat_expression_frequency", DEFAULT_CHAT_EXPRESSION_FREQUENCY)
+        )
         code_default_mode = self.settings.value("code_default_mode", CODE_SETTING_DEFAULTS["code_default_mode"])
         if code_default_mode not in CODE_DEFAULT_MODES:
             code_default_mode = CODE_SETTING_DEFAULTS["code_default_mode"]
@@ -228,8 +286,20 @@ class PreferencesBridge(QObject):
             interval_max = interval_min
         screen_skip_fullscreen = _parse_bool(self.settings.value("screen_companion_skip_fullscreen", True), default=True)
         screen_ignore = str(self.settings.value("screen_companion_ignore", "") or "").strip()[:500]
+        try:
+            autostart_supported = is_autostart_supported()
+            launch_at_startup = get_autostart_enabled()
+        except OSError:
+            autostart_supported = is_autostart_supported()
+            launch_at_startup = False
+        update_feed_url = str(
+            self.settings.value("update_feed_url", "")
+            or os.environ.get("FIREFLY_UPDATE_URL")
+            or ""
+        ).strip()
         return {
             "start_mode": start_mode,
+            "chat_expression_frequency": chat_expression_frequency,
             "code_default_mode": code_default_mode,
             "code_permission_mode": code_permission_mode,
             **code_settings,
@@ -239,6 +309,7 @@ class PreferencesBridge(QObject):
             "desktop_available": self.desktop is not None,
             "avatar_width": self.desktop.width() if self.desktop else 430,
             "avatar_on_top": self.desktop.always_on_top if self.desktop else True,
+            "avatar_mirror_mode": getattr(self.desktop, "mirror_mode", "auto") if self.desktop else "auto",
             "screen_companion_enabled": screen_enabled,
             "screen_companion_mode": screen_mode,
             "screen_companion_memory_mode": screen_memory_mode,
@@ -257,6 +328,12 @@ class PreferencesBridge(QObject):
             "custom_accent": custom_accent or "",
             "custom_code": custom_code or "",
             "custom_bg": custom_bg or "",
+            "autostart_supported": autostart_supported,
+            "launch_at_startup": launch_at_startup,
+            "app_version": updater.current_app_version(),
+            "update_feed_url": update_feed_url,
+            "skipped_update_version": str(self.settings.value("skipped_update_version", "") or "").strip(),
+            "auto_update_check": not bool(os.environ.get("PYTEST_CURRENT_TEST")),
             "storage": storage_stats(self.root),
         }
 
@@ -299,6 +376,7 @@ class PreferencesBridge(QObject):
         else:
             allowed = {
                 "start_mode": {"chat", "writing", "code"},
+                "chat_expression_frequency": set(CHAT_EXPRESSION_FREQUENCIES),
                 "send_key": {"enter", "ctrl_enter"},
                 "theme": {"dark", "light"},
             }
@@ -443,6 +521,178 @@ class PreferencesBridge(QObject):
         self.changed.emit(self.snapshot())
         return self.result(True, "已保存并生效。")
 
+    @Slot(bool, result=str)
+    def setLaunchAtStartup(self, enabled):
+        ok, message = set_autostart_enabled(bool(enabled))
+        if ok:
+            self.changed.emit(self.snapshot())
+        return self.result(ok, message)
+
+    def _update_busy(self):
+        return self._update_worker is not None and self._update_worker.isRunning()
+
+    def is_update_in_progress(self):
+        return self._update_busy()
+
+    def _start_update(self, operation, *, manifest=None):
+        if self._update_busy():
+            return self.result(False, "更新操作正在进行中，请稍候。")
+        self._update_installing = operation == "apply"
+        self._update_worker = _UpdateWorker(
+            operation=operation,
+            data_root=self.root,
+            feed_url=self.current().get("update_feed_url") or None,
+            manifest=manifest,
+            parent=self,
+        )
+        self._update_worker.progressed.connect(
+            self._emit_update_progress,
+            Qt.ConnectionType.QueuedConnection,
+        )
+        self._update_worker.completed.connect(
+            self._finish_update,
+            Qt.ConnectionType.QueuedConnection,
+        )
+        self._update_worker.finished.connect(
+            self._clear_update_worker,
+            Qt.ConnectionType.QueuedConnection,
+        )
+        self._update_worker.start()
+        return self.result(True, "正在检查更新。" if operation == "check" else "正在准备热更新。")
+
+    @Slot(result=str)
+    def checkForUpdates(self):
+        return self._start_update("check")
+
+    @Slot(str, result=str)
+    def applyHotUpdate(self, manifest_json=""):
+        manifest = self._update_manifest
+        if not isinstance(manifest, dict):
+            return self.result(False, "请先点击检查更新后再执行热更新。")
+        return self._start_update("apply", manifest=manifest)
+
+    @Slot(str, result=str)
+    def setUpdateFeedUrl(self, value):
+        value = str(value or "").strip()
+        if value:
+            try:
+                value = updater.validate_update_url(value)
+            except updater.UpdateError as error:
+                return self.result(False, str(error))
+        old = self.settings.value("update_feed_url")
+        if value:
+            self.settings.setValue("update_feed_url", value)
+        else:
+            self.settings.remove("update_feed_url")
+        self.settings.sync()
+        if self.settings.status() != QSettings.Status.NoError:
+            if old is None:
+                self.settings.remove("update_feed_url")
+            else:
+                self.settings.setValue("update_feed_url", old)
+            return self.result(False, "更新源设置保存失败。")
+        self.changed.emit(self.snapshot())
+        return self.result(True, "更新源已保存。" if value else "已恢复默认更新源。")
+
+    @Slot(str, result=str)
+    def skipUpdateVersion(self, version):
+        cleaned = str(version or "").strip().lstrip("vV")
+        if cleaned:
+            self.settings.setValue("skipped_update_version", cleaned)
+        else:
+            self.settings.remove("skipped_update_version")
+        self.settings.sync()
+        if self.settings.status() != QSettings.Status.NoError:
+            return self.result(False, "保存忽略版本失败。")
+        self.changed.emit(self.snapshot())
+        return self.result(True, f"已忽略 v{cleaned} 更新提示。" if cleaned else "已恢复更新提示。")
+
+    @Slot(str, result=str)
+    def openUpdateRelease(self, url):
+        try:
+            url = updater.validate_update_url(url)
+        except updater.UpdateError as error:
+            return self.result(False, str(error))
+        opened = QDesktopServices.openUrl(QUrl(url))
+        return self.result(opened, "已打开发布页。" if opened else "无法打开发布页。")
+
+    @Slot(result=str)
+    def restartApplication(self):
+        parent = self.parent()
+        busy = bool(
+            parent is not None
+            and (
+                getattr(getattr(parent, "bridge", None), "busy_id", None)
+                or getattr(getattr(parent, "settings", None), "worker", None)
+                or getattr(getattr(parent, "settings", None), "quota_worker", None)
+            )
+        )
+        if self.is_update_in_progress() or busy:
+            return self.result(False, "当前有更新或请求正在进行，请等待完成后再重启。")
+        if self.desktop is not None:
+            QTimer.singleShot(0, self.desktop.restart)
+        else:
+            if parent is None:
+                return self.result(False, "当前窗口无法重启。")
+            parent.restart_requested = True
+
+            def close_parent():
+                if not parent.close():
+                    parent.restart_requested = False
+
+            QTimer.singleShot(0, close_parent)
+        return self.result(True, "正在重启 FireFlyCCW。")
+
+    @Slot(str)
+    def _emit_update_progress(self, raw):
+        self.updateProgress.emit(raw)
+
+    @Slot(str)
+    def _finish_update(self, raw):
+        try:
+            result = json.loads(raw)
+        except (TypeError, ValueError):
+            result = {"ok": False, "message": "更新操作返回数据无效。"}
+        try:
+            if result.get("operation") == "check" and result.get("ok"):
+                self._update_manifest = result.get("manifest")
+        finally:
+            self._update_installing = False
+        self.updateCompleted.emit(json.dumps(result, ensure_ascii=False))
+        self.changed.emit(self.snapshot())
+
+    @Slot()
+    def _clear_update_worker(self):
+        worker = self.sender()
+        if worker is None:
+            return
+        if self._update_worker is worker:
+            self._update_worker = None
+        worker.deleteLater()
+
+    def shutdown_updater(self):
+        worker = self._update_worker
+        if worker is None:
+            self._update_installing = False
+            return
+        for signal, slot in (
+            (worker.progressed, self._emit_update_progress),
+            (worker.completed, self._finish_update),
+            (worker.finished, self._clear_update_worker),
+        ):
+            try:
+                signal.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
+        worker.requestInterruption()
+        worker.quit()
+        if worker.isRunning():
+            worker.wait(5000)
+        if self._update_worker is worker:
+            self._update_worker = None
+        worker.deleteLater()
+        self._update_installing = False
+
     @Slot(result=str)
     def clearPaperCache(self):
         result = clear_paper_cache(self.root)
@@ -559,6 +809,16 @@ class PreferencesBridge(QObject):
         if self.desktop is None:
             return self.result(False, "桌面角色尚未启动。")
         self.desktop.set_always_on_top(enabled)
+        return self.desktop_result()
+
+    @Slot(str, result=str)
+    def setAvatarMirrorMode(self, mode):
+        if self.desktop is None:
+            return self.result(False, "桌面角色尚未启动。")
+        normalized = str(mode or "").strip()
+        if normalized not in {"auto", "normal", "mirrored"}:
+            return self.result(False, "角色朝向模式无效。")
+        self.desktop.set_mirror_mode(normalized)
         return self.desktop_result()
 
     @Slot(result=str)

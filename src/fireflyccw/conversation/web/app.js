@@ -124,6 +124,12 @@ const searchQuotaState = {
   tavily: {status: "idle"},
 };
 let preferencesBridge, preferencesState = {start_mode: "chat", send_key: "enter"};
+let updateManifest = null;
+let updateReleaseUrl = "";
+let updateCheckResult = null;
+let updateCheckMode = "manual";
+let updateAutoChecked = false;
+let updateInstalling = false;
 let appliedPreferencesSnapshot = "";
 let settingsModels = [], catalogPurpose = null, editingApi = "", cacheTime = null;
 let selectionChange = null;
@@ -648,9 +654,19 @@ function renderLive(value, enter = true) {
   liveView.received = performance.now();
   startLiveTimer();
   updateThinking(liveView.card, value, true);
-  if (window.fireflyMarkdown?.renderStreaming) window.fireflyMarkdown.renderStreaming(liveView.text, value.content || "");
-  else if (window.fireflyMarkdown) window.fireflyMarkdown.render(liveView.text, value.content || "");
-  else liveView.text.textContent = value.content || "";
+  if (window.FireflyStickers?.renderContent) {
+    const res = window.FireflyStickers.renderContent(liveView.text, value.content || "", {
+      isAssistant: true,
+      streaming: true,
+    });
+    liveView.block.classList.toggle("message-sticker-only", Boolean(res?.stickerOnly));
+  } else if (window.fireflyMarkdown?.renderStreaming) {
+    window.fireflyMarkdown.renderStreaming(liveView.text, value.content || "");
+  } else if (window.fireflyMarkdown) {
+    window.fireflyMarkdown.render(liveView.text, value.content || "");
+  } else {
+    liveView.text.textContent = value.content || "";
+  }
   liveView.text.hidden = !value.content;
   if (follow) messages.scrollTop = messages.scrollHeight;
 }
@@ -958,8 +974,9 @@ function historyRow(item) {
   const title = document.createElement("button");
   title.type = "button";
   title.className = "history-title";
-  title.textContent = item.title;
-  title.title = item.title;
+  const displayTitle = window.FireflyStickers?.formatPreview ? window.FireflyStickers.formatPreview(item.title) : item.title;
+  title.textContent = displayTitle;
+  title.title = displayTitle;
   if (item.id === state.active) title.setAttribute("aria-current", "page");
   title.onclick = () => {
     if (item.id !== state.active) bridge.selectConversation(item.id);
@@ -1277,7 +1294,15 @@ function messageBlock(item, mode, enter) {
   if (item.content) {
     const text = document.createElement("div");
     text.className = "message-text";
-    if (item.role === "assistant" && window.fireflyMarkdown) {
+    if (window.FireflyStickers?.renderContent) {
+      const res = window.FireflyStickers.renderContent(text, item.content, {
+        isAssistant: item.role === "assistant",
+        streaming: false,
+      });
+      if (res?.stickerOnly && !item.attachments?.length) {
+        block.classList.add("message-sticker-only");
+      }
+    } else if (item.role === "assistant" && window.fireflyMarkdown) {
       window.fireflyMarkdown.render(text, item.content);
     } else {
       text.textContent = item.content;
@@ -1451,6 +1476,7 @@ function render(raw) {
   window.FireflyCode?.syncState?.(state);
   document.body.dataset.appMode = state.mode;
   window.FireflyCode.syncMode(state.mode);
+  emojiPicker?.setMode?.(state.mode);
   updateCompanionPresence(state);
   window.workspaceUI?.context(state);
   window.reviewUI?.context(state);
@@ -1658,10 +1684,19 @@ $("input").addEventListener("paste", handlePaste);
 document.addEventListener("paste", handlePaste);
 $("input").addEventListener("input", resizeInput);
 $("input").addEventListener("input", () => window.FireflyCode?.onInput?.());
+const emojiPicker = window.FireflyEmojiPicker?.init?.({
+  onSendSticker(token) {
+    if (!bridge || !state || state.busy || state.mode !== "chat") return false;
+    submitted = {mode: state.mode, key: draftKey(state), text: token};
+    bridge.send(token);
+    return true;
+  },
+});
 bindReadingModes();
 $("attach").onclick = () => bridge?.selectFiles();
 $("composer").addEventListener("submit", event => {
   event.preventDefault();
+  emojiPicker?.close?.();
   if (!bridge || !state || state.busy || (!$("input").value.trim() && !state.attachments.length)) return;
   submitted = {mode: state.mode, key: draftKey(state), text: $("input").value};
   bridge.send($("input").value);
@@ -1801,8 +1836,23 @@ function applyPreferences(raw) {
     $("theme-toggle").title = label;
     $("theme-toggle").setAttribute("aria-label", label);
   }
+  if ($("launch-at-startup")) {
+    const supported = preferencesState.autostart_supported === true;
+    $("launch-at-startup").checked = supported && preferencesState.launch_at_startup === true;
+    $("launch-at-startup").disabled = !supported;
+    $("launch-at-startup-help").textContent = supported
+      ? "登录 Windows 时自动启动 FireFlyCCW 桌面端。"
+      : "当前系统暂不支持开机自启。"
+  }
+  if ($("update-current-version")) $("update-current-version").textContent = `v${preferencesState.app_version || "0.1.0"}`;
+  if ($("update-feed-url") && document.activeElement !== $("update-feed-url")) {
+    $("update-feed-url").value = preferencesState.update_feed_url || "";
+  }
   $("start-mode").value = preferencesState.start_mode;
   $("send-key").value = preferencesState.send_key;
+  if ($("chat-expression-frequency")) {
+    $("chat-expression-frequency").value = preferencesState.chat_expression_frequency || "balanced";
+  }
   if ($("pref-code-permission-mode")) {
     $("pref-code-permission-mode").value = preferencesState.code_permission_mode === "turbo" ? "turbo" : "request_review";
   }
@@ -1819,6 +1869,10 @@ function applyPreferences(raw) {
   $("avatar-size").value = preferencesState.avatar_width;
   $("avatar-size-value").textContent = `${preferencesState.avatar_width} px`;
   $("avatar-on-top").checked = preferencesState.avatar_on_top;
+  if ($("avatar-mirror-mode")) {
+    $("avatar-mirror-mode").value = ["auto", "normal", "mirrored"].includes(preferencesState.avatar_mirror_mode)
+      ? preferencesState.avatar_mirror_mode : "auto";
+  }
   $("avatar-controls").disabled = !preferencesState.desktop_available;
   $("avatar-unavailable").hidden = preferencesState.desktop_available;
   if ($("avatar-screen-enabled")) {
@@ -1880,6 +1934,305 @@ function applyPreferences(raw) {
   if ($("clear-orphan-figures")) $("clear-orphan-figures").disabled = !(storage.orphan_figure_count > 0);
   if ($("clear-all-figures")) $("clear-all-figures").disabled = !(storage.figure_count > 0);
 }
+function updateStatusText(message, tone = "") {
+  const status = $("update-status"); if (status) status.textContent = message || "";
+  const badge = $("update-status-badge"); if (!badge) return;
+  const labels = {busy: "处理中", success: "待重启", available: "发现新版", ok: "已是最新", error: "失败", neutral: "未检查"};
+  badge.textContent = labels[tone] || (message ? labels.busy : labels.neutral);
+  badge.dataset.tone = tone || "neutral";
+}
+function resetUpdateUi() {
+  updateManifest = null; updateReleaseUrl = ""; updateCheckResult = null;
+  $("update-available").hidden = true; $("hot-update").hidden = true;
+  $("restart-after-update").hidden = true; renderUpdateProgress(null);
+  if ($("view-update-notes")) $("view-update-notes").hidden = true;
+  $("open-release-page").hidden = true;
+}
+function appendReleaseInline(parent, text) {
+  const tokenRe = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+  let lastIndex = 0;
+  let match;
+  while ((match = tokenRe.exec(text)) !== null) {
+    if (match.index > lastIndex) parent.append(document.createTextNode(text.slice(lastIndex, match.index)));
+    const token = match[0];
+    if (token.startsWith("**") && token.endsWith("**")) {
+      const strong = document.createElement("strong");
+      strong.textContent = token.slice(2, -2);
+      parent.append(strong);
+    } else if (token.startsWith("`") && token.endsWith("`")) {
+      const code = document.createElement("code");
+      code.textContent = token.slice(1, -1);
+      parent.append(code);
+    }
+    lastIndex = match.index + token.length;
+  }
+  if (lastIndex < text.length) parent.append(document.createTextNode(text.slice(lastIndex)));
+}
+function renderReleaseNotesDom(container, rawText) {
+  if (!container) return;
+  container.replaceChildren();
+  const normalized = String(rawText || "").replace(/\r\n?/g, "\n").trim();
+  if (!normalized) {
+    const empty = document.createElement("p");
+    empty.textContent = "暂无详细更新说明。";
+    container.append(empty);
+    return;
+  }
+  let listEl = null;
+  let listTag = "";
+  const flushList = () => {
+    if (listEl) { container.append(listEl); listEl = null; listTag = ""; }
+  };
+  for (const rawLine of normalized.split("\n")) {
+    const line = rawLine.trim();
+    if (!line) { flushList(); continue; }
+    const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      flushList();
+      const el = document.createElement(headingMatch[1].length <= 2 ? "h3" : "h4");
+      appendReleaseInline(el, headingMatch[2].trim());
+      container.append(el);
+      continue;
+    }
+    const ulMatch = line.match(/^[-*•]\s+(.+)$/);
+    if (ulMatch) {
+      if (listTag !== "ul") { flushList(); listEl = document.createElement("ul"); listTag = "ul"; }
+      const li = document.createElement("li");
+      appendReleaseInline(li, ulMatch[1].trim());
+      listEl.append(li);
+      continue;
+    }
+    const olMatch = line.match(/^\d+[.)]\s+(.+)$/);
+    if (olMatch) {
+      if (listTag !== "ol") { flushList(); listEl = document.createElement("ol"); listTag = "ol"; }
+      const li = document.createElement("li");
+      appendReleaseInline(li, olMatch[1].trim());
+      listEl.append(li);
+      continue;
+    }
+    flushList();
+    const p = document.createElement("p");
+    appendReleaseInline(p, line);
+    container.append(p);
+  }
+  flushList();
+}
+function formatReleaseDate(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : "";
+}
+function setUpdateDialogStatus(message, tone = "") {
+  const el = $("update-dialog-status");
+  if (!el) return;
+  el.textContent = message || "";
+  el.dataset.tone = tone || "";
+  el.hidden = !message;
+}
+function openUpdateNotesDialog(result) {
+  const dialog = $("update-notes-dialog");
+  if (!dialog || !result || !result.available) return;
+  const latest = result.latest_version ? `v${result.latest_version}` : "";
+  const current = result.current_version ? `v${result.current_version}` : `v${preferencesState.app_version || "0.1.0"}`;
+  const published = formatReleaseDate(result.published_at || result.manifest?.published_at || "");
+  $("update-dialog-title").textContent = latest ? `发现新版本 ${latest}` : "发现新版本";
+  $("update-dialog-badge").textContent = latest || "新版本";
+  const metaParts = [`当前版本 ${current}`];
+  if (published) metaParts.push(`发布于 ${published}`);
+  $("update-dialog-meta").textContent = metaParts.join(" · ");
+  renderReleaseNotesDom($("update-dialog-notes"), result.notes);
+  const hint = $("update-dialog-hint");
+  if (hint) {
+    const reason = !result.can_hot_update ? (result.hot_update_reason || "") : "";
+    hint.textContent = reason;
+    hint.hidden = !reason;
+  }
+  const canApply = Boolean(result.can_hot_update);
+  const applyBtn = $("update-dialog-apply");
+  const releaseBtn = $("update-dialog-release");
+  const restartBtn = $("update-dialog-restart");
+  if (applyBtn) { applyBtn.hidden = !canApply; applyBtn.disabled = updateInstalling; }
+  if (restartBtn) restartBtn.hidden = true;
+  if (releaseBtn) {
+    releaseBtn.hidden = !updateReleaseUrl;
+    releaseBtn.className = canApply ? "secondary-button" : "primary-button";
+  }
+  if ($("update-dialog-skip")) $("update-dialog-skip").disabled = updateInstalling;
+  if ($("update-dialog-later")) $("update-dialog-later").disabled = updateInstalling;
+  if ($("update-dialog-close")) $("update-dialog-close").disabled = updateInstalling;
+  if (!updateInstalling) {
+    renderUpdateProgress(null);
+    setUpdateDialogStatus("");
+  }
+  if (!dialog.open) dialog.showModal();
+}
+function renderUpdateProgress(payload) {
+  const value = payload ? Math.max(0, Math.min(100, Number(payload.progress_percent) || 0)) : 0;
+  const stageText = payload ? (payload.message || payload.stage || "处理中") : "";
+  for (const [wrapId, progressId, stageId, percentId] of [
+    ["update-progress-wrap", "update-progress", "update-stage", "update-progress-percent"],
+    ["update-dialog-progress-wrap", "update-dialog-progress", "update-dialog-stage", "update-dialog-progress-percent"],
+  ]) {
+    const wrap = $(wrapId);
+    const progress = $(progressId);
+    if (!wrap || !progress) continue;
+    wrap.hidden = !payload;
+    if (!payload) continue;
+    progress.value = value;
+    if ($(stageId)) $(stageId).textContent = stageText;
+    if ($(percentId)) $(percentId).textContent = `${value}%`;
+  }
+}
+function renderUpdateResult(result) {
+  const mode = updateCheckMode;
+  if (result.operation === "check") updateCheckMode = "manual";
+  if (result.operation === "check" && result.ok) {
+    updateManifest = result.manifest || null; updateReleaseUrl = result.release_url || "";
+    updateCheckResult = result;
+    $("update-available").hidden = !result.available;
+    $("update-latest-version").textContent = result.latest_version ? `v${result.latest_version}` : "";
+    $("update-notes").textContent = result.notes || "暂无发布说明。";
+    $("update-notes").hidden = !result.available;
+    $("hot-update").hidden = !result.available || !result.can_hot_update;
+    if ($("view-update-notes")) $("view-update-notes").hidden = !result.available;
+    $("open-release-page").hidden = !result.available || !updateReleaseUrl;
+    updateStatusText(result.available ? "发现新版本" : "当前已是最新版本", result.available ? "available" : "ok");
+    if (result.available) {
+      const skipped = String(preferencesState.skipped_update_version || "").trim().replace(/^v/i, "");
+      const latest = String(result.latest_version || "").trim().replace(/^v/i, "");
+      if (mode !== "auto" || !skipped || skipped !== latest) {
+        openUpdateNotesDialog(result);
+      }
+    }
+    return;
+  }
+  if (result.operation === "apply" && result.ok) {
+    updateInstalling = false;
+    $("hot-update").hidden = true; $("restart-after-update").hidden = false;
+    if ($("update-dialog-apply")) $("update-dialog-apply").hidden = true;
+    if ($("update-dialog-restart")) $("update-dialog-restart").hidden = false;
+    if ($("update-dialog-skip")) $("update-dialog-skip").hidden = true;
+    if ($("update-dialog-later")) $("update-dialog-later").disabled = false;
+    if ($("update-dialog-close")) $("update-dialog-close").disabled = false;
+    const msg = result.message || "更新完成，请重启生效。";
+    updateStatusText(msg, "success");
+    setUpdateDialogStatus(msg, "success");
+    renderUpdateProgress({stage: "completed", progress_percent: 100, message: msg});
+    return;
+  }
+  if (!result.ok) {
+    updateInstalling = false;
+    if (result.operation === "check" && mode === "auto") {
+      return;
+    }
+    const errMsg = result.message || "更新操作失败。";
+    if (result.operation === "apply") {
+      if ($("update-dialog-apply")) $("update-dialog-apply").disabled = false;
+      if ($("update-dialog-skip")) $("update-dialog-skip").disabled = false;
+      if ($("update-dialog-later")) $("update-dialog-later").disabled = false;
+      if ($("update-dialog-close")) $("update-dialog-close").disabled = false;
+      setUpdateDialogStatus(errMsg, "error");
+      updateStatusText(errMsg, "error");
+      return;
+    }
+    resetUpdateUi();
+    updateStatusText(errMsg, "error");
+  }
+}
+function startUpdateCheck({silent = false} = {}) {
+  if (!preferencesBridge) return;
+  if (silent && ($("check-updates")?.disabled || updateInstalling)) return;
+  updateCheckMode = silent ? "auto" : "manual";
+  if (!silent) {
+    resetUpdateUi();
+    $("check-updates").disabled = true;
+    $("hot-update").disabled = true;
+    updateStatusText("正在检查更新…", "busy");
+  } else {
+    $("check-updates").disabled = true;
+  }
+  preferencesBridge.checkForUpdates(raw => {
+    const result = parseBridgePayload(raw, {ok: false, operation: "check", message: "检查更新失败。"});
+    if (!result.ok) {
+      $("check-updates").disabled = false;
+      $("hot-update").disabled = false;
+      updateCheckMode = "manual";
+      if (!silent) {
+        resetUpdateUi();
+        updateStatusText(result.message, "error");
+      }
+    }
+  });
+}
+function startHotUpdate() {
+  if (!updateManifest || updateInstalling) return;
+  updateInstalling = true;
+  $("check-updates").disabled = true;
+  $("hot-update").disabled = true;
+  if ($("update-dialog-apply")) $("update-dialog-apply").disabled = true;
+  if ($("update-dialog-skip")) $("update-dialog-skip").disabled = true;
+  if ($("update-dialog-later")) $("update-dialog-later").disabled = true;
+  if ($("update-dialog-close")) $("update-dialog-close").disabled = true;
+  updateStatusText("正在准备更新…", "busy");
+  setUpdateDialogStatus("正在准备更新…", "");
+  preferencesBridge.applyHotUpdate("", raw => {
+    const result = parseBridgePayload(raw, {ok: false, operation: "apply", message: "启动更新失败。"});
+    if (!result.ok) {
+      updateInstalling = false;
+      $("check-updates").disabled = false;
+      $("hot-update").disabled = false;
+      if ($("update-dialog-apply")) $("update-dialog-apply").disabled = false;
+      if ($("update-dialog-skip")) $("update-dialog-skip").disabled = false;
+      if ($("update-dialog-later")) $("update-dialog-later").disabled = false;
+      if ($("update-dialog-close")) $("update-dialog-close").disabled = false;
+      setUpdateDialogStatus(result.message, "error");
+      updateStatusText(result.message, "error");
+    }
+  });
+}
+if ($("launch-at-startup")) {
+  $("launch-at-startup").onchange = () => preferencesBridge.setLaunchAtStartup($("launch-at-startup").checked, preferenceResult);
+}
+if ($("check-updates")) $("check-updates").onclick = () => startUpdateCheck({silent: false});
+if ($("hot-update")) $("hot-update").onclick = startHotUpdate;
+if ($("view-update-notes")) $("view-update-notes").onclick = () => {
+  if (updateCheckResult?.available) openUpdateNotesDialog(updateCheckResult);
+};
+if ($("restart-after-update")) $("restart-after-update").onclick = () => preferencesBridge.restartApplication(preferenceResult);
+if ($("open-release-page")) $("open-release-page").onclick = () => {
+  if (updateReleaseUrl) preferencesBridge.openUpdateRelease(updateReleaseUrl, preferenceResult);
+};
+if ($("update-notes-dialog")) {
+  const updateDialog = $("update-notes-dialog");
+  updateDialog.addEventListener("cancel", event => {
+    if (updateInstalling) event.preventDefault();
+  });
+  const closeUpdateDialog = () => {
+    if (!updateInstalling && updateDialog.open) updateDialog.close();
+  };
+  if ($("update-dialog-close")) $("update-dialog-close").onclick = closeUpdateDialog;
+  if ($("update-dialog-later")) $("update-dialog-later").onclick = closeUpdateDialog;
+  if ($("update-dialog-apply")) $("update-dialog-apply").onclick = startHotUpdate;
+  if ($("update-dialog-restart")) $("update-dialog-restart").onclick = () => preferencesBridge.restartApplication(preferenceResult);
+  if ($("update-dialog-release")) $("update-dialog-release").onclick = () => {
+    if (updateReleaseUrl) preferencesBridge.openUpdateRelease(updateReleaseUrl, preferenceResult);
+  };
+  if ($("update-dialog-skip")) $("update-dialog-skip").onclick = () => {
+    const version = updateCheckResult?.latest_version || "";
+    if (version && preferencesBridge?.skipUpdateVersion) {
+      preferencesBridge.skipUpdateVersion(version, preferenceResult);
+    }
+    closeUpdateDialog();
+  };
+}
+if ($("save-update-feed")) $("save-update-feed").onclick = () =>
+  preferencesBridge.setUpdateFeedUrl($("update-feed-url").value, preferenceResult);
+if ($("reset-update-feed")) $("reset-update-feed").onclick = () => {
+  $("update-feed-url").value = "";
+  preferencesBridge.setUpdateFeedUrl("", preferenceResult);
+};
+
 function renderPaperCacheList(raw) {
   const result = parseBridgePayload(raw, {ok: false, message: "无法读取文献缓存列表。"});
   const list = $("storage-paper-list");
@@ -2103,7 +2456,13 @@ function selectSettingsSection(section) {
     refreshSearchQuota(searchPayload(), false);
   }
   if (section === "avatar") {
-    preferencesBridge.snapshot(applyPreferences);
+    preferencesBridge.snapshot(raw => {
+    applyPreferences(raw);
+    if (!updateAutoChecked && preferencesState.auto_update_check !== false) {
+      updateAutoChecked = true;
+      setTimeout(() => startUpdateCheck({silent: true}), 1500);
+    }
+  });
     renderAvatarCompanionModel();
   }
   if (section === "storage") {
@@ -2174,6 +2533,10 @@ if ($("theme-toggle")) $("theme-toggle").onclick = () => {
 };
 $("start-mode").onchange = () => preferencesBridge.setValue("start_mode", $("start-mode").value, preferenceResult);
 $("send-key").onchange = () => preferencesBridge.setValue("send_key", $("send-key").value, preferenceResult);
+if ($("chat-expression-frequency")) {
+  $("chat-expression-frequency").onchange = () =>
+    preferencesBridge.setValue("chat_expression_frequency", $("chat-expression-frequency").value, preferenceResult);
+}
 const codeSettingControls = {
   "pref-code-default-mode": "code_default_mode",
   "pref-code-permission-mode": "code_permission_mode",
@@ -2190,6 +2553,7 @@ for (const [id, key] of Object.entries(codeSettingControls)) {
   control.onchange = () => saveCodeSetting(key, control.type === "checkbox" ? control.checked : control.value);
 }
 $("avatar-on-top").onchange = () => preferencesBridge.setAvatarOnTop($("avatar-on-top").checked, preferenceResult);
+if ($("avatar-mirror-mode")) $("avatar-mirror-mode").onchange = () => preferencesBridge.setAvatarMirrorMode($("avatar-mirror-mode").value, preferenceResult);
 $("avatar-size").oninput = () => { $("avatar-size-value").textContent = `${$("avatar-size").value} px`; };
 $("avatar-size").onchange = () => preferencesBridge.resizeAvatar(Number($("avatar-size").value), preferenceResult);
 $("reset-avatar").onclick = () => preferencesBridge.resetAvatarPosition(preferenceResult);
@@ -2561,7 +2925,7 @@ $("cancel-literature").onclick = () => {
 };
 function providerFields() {
   const openai = $("api-provider").value === "openai";
-  $("api-url-help").textContent = openai ? "填写 API 基础地址；仅填域名时自动补全 /v1。" : "填写 Anthropic API 根地址，例如 https://api.anthropic.com。";
+  $("api-url-help").textContent = openai ? "填写 API 基础地址（云端接口建议用 https://；仅填域名时自动补全 /v1）。" : "填写 Anthropic API 根地址，例如 https://api.anthropic.com。";
   $("api-advanced").hidden = !openai;
   const saved = settingsState.profiles.find(p => p.id === editingApi);
   const hasKey = saved?.provider === $("api-provider").value && saved.has_key;
@@ -3047,7 +3411,23 @@ new QWebChannel(qt.webChannelTransport, channel => {
   window.reviewUI.bind(channel.objects.review);
   window.workspaceUI?.bind(bridge, channel.objects.review);
   preferencesBridge.changed.connect(applyPreferences);
-  preferencesBridge.snapshot(applyPreferences);
+  preferencesBridge.updateProgress.connect(raw => {
+    const payload = parseBridgePayload(raw, {});
+    renderUpdateProgress(payload);
+  });
+  preferencesBridge.updateCompleted.connect(raw => {
+    const result = parseBridgePayload(raw, {ok: false, message: "更新操作返回数据无效。"});
+    $("check-updates").disabled = false;
+    $("hot-update").disabled = false;
+    renderUpdateResult(result);
+  });
+  preferencesBridge.snapshot(raw => {
+    applyPreferences(raw);
+    if (!updateAutoChecked && preferencesState.auto_update_check !== false) {
+      updateAutoChecked = true;
+      setTimeout(() => startUpdateCheck({silent: true}), 1500);
+    }
+  });
   settingsBridge.busyChanged.connect(settingsLoading);
   settingsBridge.searchQuotaUpdated.connect(raw => {
     if (!$("settings-dialog").open) return;
@@ -3099,6 +3479,12 @@ new QWebChannel(qt.webChannelTransport, channel => {
       if (catalogPurpose?.context === "composer" && result.ok) catalogPurpose.update(result);
       if (catalogPurpose?.context === "provider-home" && result.ok) catalogPurpose.update(result);
       updatePicker({loading: false, ...(result.ok ? {models: result.models, error: ""} : {error: result.message})});
+    }
+    if (result.operation === "test" && result.ok && typeof result.suggested_base_url === "string" && result.suggested_base_url) {
+      if ($("api-url")) {
+        $("api-url").value = result.suggested_base_url;
+        rememberApiDraft();
+      }
     }
     if (!result.operation || !["literature_test", "search_test", "models"].includes(result.operation)) {
       updatePicker({loading: false, error: result.message || "设置请求返回数据无效。"});

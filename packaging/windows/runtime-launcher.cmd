@@ -36,6 +36,7 @@ set "STAMP_FILE=%APP_DIR%\package-stamp.txt"
 set "PYVER_FILE=%APP_DIR%\.python-version"
 set "BUNDLED_UV=%APP_DIR%\bin\uv.exe"
 set "BUNDLED_PYTHON=%APP_DIR%\python\python.exe"
+set "BUNDLED_PYTHON_STAMP=%APP_DIR%\python\.fireflyccw-env-stamp"
 set "WHEEL_FILE="
 for %%F in ("%APP_DIR%\fireflyccw-*.whl") do set "WHEEL_FILE=%%~fF"
 
@@ -49,8 +50,20 @@ if exist "%PYVER_FILE%" set /p PY_VERSION=<"%PYVER_FILE%"
 set "VENV_DIR=%BUNDLE_ROOT%\.venv"
 set "VENV_PYTHON=%VENV_DIR%\Scripts\python.exe"
 set "VENV_STAMP=%VENV_DIR%\.fireflyccw-env-stamp"
+set "RUN_PYTHON=%VENV_PYTHON%"
 
 if defined FIREFLY_FORCE_REPAIR goto :setup_env
+if not exist "%BUNDLED_PYTHON%" goto :check_venv
+if not exist "%BUNDLED_PYTHON_STAMP%" goto :check_venv
+fc /b "%BUNDLED_PYTHON_STAMP%" "%STAMP_FILE%" >nul 2>&1
+if errorlevel 1 goto :check_venv
+"%BUNDLED_PYTHON%" -c "import fireflyccw" >nul 2>&1
+if errorlevel 1 goto :check_venv
+set "RUN_PYTHON=%BUNDLED_PYTHON%"
+call :log "[FireFlyCCW] Using preinstalled bundled Python environment."
+goto :env_ready
+
+:check_venv
 if not exist "%VENV_PYTHON%" goto :setup_env
 if not exist "%VENV_STAMP%" goto :setup_env
 fc /b "%VENV_STAMP%" "%STAMP_FILE%" >nul 2>&1
@@ -155,6 +168,8 @@ goto :finish
 
 :wheel_ok
 copy /y "%STAMP_FILE%" "%VENV_STAMP%" >nul 2>&1
+if defined FIREFLY_FORCE_REPAIR if exist "%BUNDLED_PYTHON_STAMP%" del /f /q "%BUNDLED_PYTHON_STAMP%" >nul 2>&1
+set "RUN_PYTHON=%VENV_PYTHON%"
 call :log "[FireFlyCCW] Environment setup completed successfully."
 
 :env_ready
@@ -163,7 +178,7 @@ if defined FIREFLY_SETUP_ONLY goto :setup_only_done
 echo [FireFlyCCW] [3/3] Starting FireFlyCCW desktop...
 call :say_var "[FireFlyCCW] Launcher log: " LOG_FILE
 call :log "[FireFlyCCW] Launching fireflyccw.cli desktop"
-"%VENV_PYTHON%" -m fireflyccw.cli desktop %* >> "%LOG_FILE%" 2>&1
+"%RUN_PYTHON%" -m fireflyccw.cli desktop %* >> "%LOG_FILE%" 2>&1
 set "EXIT_CODE=%ERRORLEVEL%"
 call :log "[FireFlyCCW] Process exited with code %EXIT_CODE%."
 goto :finish

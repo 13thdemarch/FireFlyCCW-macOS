@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="reading.css">
   <link rel="stylesheet" href="novel.css">
   <link rel="stylesheet" href="code.css">
+  <link rel="stylesheet" href="emoji-picker.css">
   <script defer src="qrc:///qtwebchannel/qwebchannel.js"></script>
   <script defer src="ui-controls.js"></script>
   <script defer src="model-picker.js"></script>
@@ -27,6 +28,7 @@
   <script defer src="reading.js"></script>
   <script defer src="novel.js"></script>
   <script defer src="turn-nav.js"></script>
+  <script defer src="emoji-picker.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body data-app-mode="chat">
@@ -272,6 +274,23 @@
                 <button type="button" id="attach" class="attach-button" title="添加附件" aria-label="添加附件">
                   <svg viewBox="0 0 24 24"><path d="m20.5 11.5-8.8 8.8a5 5 0 0 1-7.1-7.1l9.2-9.2a3.5 3.5 0 0 1 5 5l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>
                 </button>
+                <div id="emoji-picker-wrap" class="emoji-picker-wrap">
+                  <button type="button" id="emoji-trigger" class="attach-button emoji-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="emoji-popover" title="插入表情" aria-label="插入表情">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4 4 0 0 0 7 0"/><circle cx="9" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1" fill="currentColor" stroke="none"/></svg>
+                  </button>
+                  <div id="emoji-popover" class="emoji-popover" role="dialog" aria-label="选择表情" hidden>
+                    <header class="emoji-popover-head">
+                      <input id="emoji-search" class="emoji-search" type="search" placeholder="搜索表情或心情（如 开心、星星、蛋糕、猫）…" aria-label="搜索表情" autocomplete="off" spellcheck="false">
+                      <button type="button" id="emoji-popover-close" class="emoji-popover-close" aria-label="关闭表情面板" title="关闭">×</button>
+                    </header>
+                    <div id="emoji-tabs" class="emoji-tabs" role="tablist" aria-label="表情分类"></div>
+                    <div id="emoji-grid" class="emoji-grid" role="tabpanel" aria-label="表情列表"></div>
+                    <footer class="emoji-popover-foot">
+                      <span id="emoji-preview" class="emoji-preview">挑一个表情发给流萤</span>
+                      <span class="emoji-hint">按住 Shift 连选</span>
+                    </footer>
+                  </div>
+                </div>
                 <div class="code-context-menu-wrap">
                   <button type="button" id="code-context-trigger" class="code-context-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="code-context-popover" title="添加文件、上下文与切换模式" aria-label="添加文件、上下文与切换模式" hidden>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -883,6 +902,39 @@
         <div><label for="send-key">发送方式</label><p>Shift + Enter 始终换行。</p></div>
         <select id="send-key"><option value="enter">Enter 发送</option><option value="ctrl_enter">Ctrl + Enter 发送</option></select>
       </div>
+      <div class="preference-row">
+        <div><label for="launch-at-startup">开机自动启动</label><p id="launch-at-startup-help">登录 Windows 时自动启动 FireFlyCCW 桌面端。</p></div>
+        <input id="launch-at-startup" type="checkbox" role="switch">
+      </div>
+      <section id="update-settings-card" class="update-card" aria-labelledby="update-settings-title">
+        <div class="update-card-heading">
+          <div><h3 id="update-settings-title">软件更新</h3><p>当前版本 <strong id="update-current-version">v0.1.0</strong></p></div>
+          <span id="update-status-badge" class="update-badge" role="status">未检查</span>
+        </div>
+        <p id="update-status" class="update-status" role="status" aria-live="polite">点击“检查更新”获取最新版本。</p>
+        <div class="update-actions">
+          <button type="button" id="check-updates" class="secondary-button">检查更新</button>
+          <button type="button" id="hot-update" class="primary-button" hidden>立即更新</button>
+          <button type="button" id="restart-after-update" class="primary-button" hidden>立即重启生效</button>
+          <button type="button" id="view-update-notes" class="secondary-button" hidden>查看更新日志</button>
+          <button type="button" id="open-release-page" class="text-button" hidden>前往发布页</button>
+        </div>
+        <div id="update-available" hidden>
+          <p>最新版本 <strong id="update-latest-version"></strong></p>
+          <div id="update-notes" class="update-notes" hidden></div>
+        </div>
+        <div id="update-progress-wrap" class="update-progress-wrap" hidden>
+          <div class="update-progress-meta"><span id="update-stage">准备中</span><span id="update-progress-percent">0%</span></div>
+          <progress id="update-progress" max="100" value="0"></progress>
+        </div>
+        <details class="update-feed-details">
+          <summary>自定义更新源（可选，国内镜像 latest.json 地址）</summary>
+          <div class="update-feed-form">
+            <input id="update-feed-url" type="url" inputmode="url" placeholder="https://example.com/latest.json" spellcheck="false">
+            <div><button type="button" id="save-update-feed" class="secondary-button">保存</button><button type="button" id="reset-update-feed" class="text-button">恢复默认</button></div>
+          </div>
+        </details>
+      </section>
     </section>
     <section id="usage-settings" class="settings-panel" hidden>
       <p class="panel-intro">按日回看模型用量，了解每一次聊天、写作与桌面互动的消耗。</p>
@@ -992,6 +1044,15 @@
       </footer>
     </section>
     <section id="chat-settings" class="settings-panel" hidden>
+      <div class="preference-row chat-expression-row">
+        <div><label for="chat-expression-frequency">流萤发表情频率</label><p>控制流萤在聊天回复中使用 Emoji、颜文字与流萤贴图的频率，下一条消息即生效。</p></div>
+        <select id="chat-expression-frequency">
+          <option value="off">关闭（纯文字）</option>
+          <option value="low">偶尔轻点</option>
+          <option value="balanced">适度自然（默认）</option>
+          <option value="high">活泼常用</option>
+        </select>
+      </div>
       <div class="chat-memory-toolbar">
         <div><h3>记忆神经网络库</h3><p class="panel-intro">查看、整理和手动治理聊天模式的长期记忆。</p></div>
         <div id="chat-memory-stats" class="chat-memory-stats"></div>
@@ -1245,6 +1306,14 @@
         <div class="preference-row">
           <div><label for="avatar-on-top">始终置顶</label><p>让角色显示在其他窗口上方。</p></div>
           <input id="avatar-on-top" type="checkbox" role="switch">
+        </div>
+        <div class="preference-row">
+          <div><label for="avatar-mirror-mode">角色朝向</label><p>默认按屏幕左右区域自动镜像，也可手动固定朝向。</p></div>
+          <select id="avatar-mirror-mode">
+            <option value="auto">自动镜像（按屏幕区域）</option>
+            <option value="normal">默认朝向（不镜像）</option>
+            <option value="mirrored">手动镜像（始终翻转）</option>
+          </select>
         </div>
         <div class="preference-row">
           <div><label for="avatar-size">角色大小</label><p>也可以在角色上滚动鼠标滚轮。</p></div>
@@ -1582,6 +1651,44 @@
       <footer class="confirm-footer">
         <button type="button" id="confirm-cancel" class="secondary-button">取消</button>
         <button type="button" id="confirm-ok" class="danger-button">确定</button>
+      </footer>
+    </div>
+  </dialog>
+  <dialog id="update-notes-dialog" aria-labelledby="update-dialog-title">
+    <div class="update-dialog-shell">
+      <header class="update-dialog-header">
+        <span class="update-dialog-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        </span>
+        <div class="update-dialog-heading">
+          <div class="update-dialog-title-row">
+            <h2 id="update-dialog-title">发现新版本</h2>
+            <span id="update-dialog-badge" class="update-badge">新版本</span>
+          </div>
+          <p id="update-dialog-meta" class="update-dialog-meta"></p>
+        </div>
+        <button type="button" id="update-dialog-close" class="icon-button" aria-label="关闭更新提示">
+          <svg viewBox="0 0 24 24"><path d="m7 7 10 10M7 17 17 7"/></svg>
+        </button>
+      </header>
+      <div class="update-dialog-body">
+        <div class="update-dialog-section-label">更新日志</div>
+        <div id="update-dialog-notes" class="update-dialog-notes" tabindex="0"></div>
+        <p id="update-dialog-hint" class="update-dialog-hint" hidden></p>
+        <div id="update-dialog-progress-wrap" class="update-progress-wrap" hidden>
+          <div class="update-progress-meta"><span id="update-dialog-stage">准备中</span><span id="update-dialog-progress-percent">0%</span></div>
+          <progress id="update-dialog-progress" max="100" value="0"></progress>
+        </div>
+        <p id="update-dialog-status" class="update-dialog-status" role="status" aria-live="polite" hidden></p>
+      </div>
+      <footer class="update-dialog-footer">
+        <button type="button" id="update-dialog-skip" class="text-button">忽略此版本</button>
+        <div class="update-dialog-actions">
+          <button type="button" id="update-dialog-later" class="secondary-button">稍后提醒</button>
+          <button type="button" id="update-dialog-release" class="secondary-button" hidden>前往发布页</button>
+          <button type="button" id="update-dialog-apply" class="primary-button" hidden>立即更新</button>
+          <button type="button" id="update-dialog-restart" class="primary-button" hidden>立即重启生效</button>
+        </div>
       </footer>
     </div>
   </dialog>

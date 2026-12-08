@@ -171,6 +171,73 @@ class ScreenCompanionUnitTests(unittest.TestCase):
                 self.assertIn(mood, _SCREEN_PROMPT)
                 self.assertIn(mood, _BUBBLE_PROMPT)
 
+    def test_self_recognition_and_overlay_region_injected_into_prompts(self):
+        from PySide6.QtCore import QRect
+        from fireflyccw.character.firefly.voice_core import FIREFLY_CORE_IDENTITY
+        from fireflyccw.screen_companion import _build_companion_prompt, _describe_self_overlay
+
+        self.assertIn("银白色长发", FIREFLY_CORE_IDENTITY)
+        self.assertIn("躺椅", FIREFLY_CORE_IDENTITY)
+        self.assertIn("不要把自己当成不认识的陌生动漫角色", FIREFLY_CORE_IDENTITY)
+        self.assertIn("绝不要把自己当成陌生动漫小人", _SCREEN_PROMPT)
+        self.assertIn("绝不要把自己当成陌生动漫小人", _BUBBLE_PROMPT)
+
+        class _FakeWidget:
+            def __init__(self, rect: QRect, visible: bool = True, bubble=None):
+                self._rect = rect
+                self._visible = visible
+                self.speech_bubble = bubble
+
+            def isVisible(self):
+                return self._visible
+
+            def frameGeometry(self):
+                return self._rect
+
+        class _FakeScreen:
+            def __init__(self, rect: QRect):
+                self._rect = rect
+
+            def geometry(self):
+                return self._rect
+
+        screen = _FakeScreen(QRect(0, 0, 2000, 1000))
+        bubble = _FakeWidget(QRect(700, 100, 500, 300), visible=True)
+        owner = _FakeWidget(QRect(760, 620, 420, 300), visible=True, bubble=bubble)
+        overlay = _describe_self_overlay(owner, screen)
+        self.assertIsNotNone(overlay)
+        self.assertEqual(overlay["live2d_pet"], "中下 (x:38%-59%, y:62%-92%)")
+        self.assertEqual(overlay["speech_bubble"], "中上 (x:35%-60%, y:10%-40%)")
+        self.assertIn("流萤自己的桌面 Live2D 桌宠", overlay["note"])
+
+        hidden_bubble = _FakeWidget(QRect(700, 100, 500, 300), visible=False)
+        owner_no_bubble = _FakeWidget(QRect(1500, 680, 400, 300), visible=True, bubble=hidden_bubble)
+        overlay_pet_only = _describe_self_overlay(owner_no_bubble, screen)
+        self.assertIsNotNone(overlay_pet_only)
+        self.assertEqual(overlay_pet_only["live2d_pet"], "右下 (x:75%-95%, y:68%-98%)")
+        self.assertNotIn("speech_bubble", overlay_pet_only)
+
+        offscreen_owner = _FakeWidget(QRect(2500, 100, 400, 300), visible=True)
+        self.assertIsNone(_describe_self_overlay(offscreen_owner, screen))
+        self.assertIsNone(_describe_self_overlay(None, screen))
+
+        prompt = _build_companion_prompt(
+            ForegroundInfo(title="Dashboard", process_name="chrome.exe"),
+            manual=True,
+            self_overlay=overlay,
+        )
+        self.assertIn("self_overlay", prompt)
+        self.assertIn("中下 (x:38%-59%, y:62%-92%)", prompt)
+
+        model = _StubVisionModel('{"message":"这排账号看着挺整齐的。","mood":"watch","quick_replies":["对呀"]}')
+        session = DesktopInteractionSession(
+            topic="账号面板",
+            turns=[{"role": "assistant", "content": "账号排得挺整齐的。", "mood": "watch"}, {"role": "user", "content": "那是谁"}],
+        )
+        reply_in_bubble_with_model(session, model=model, self_overlay=overlay)
+        self.assertIn("self_overlay", model.calls[0][1].content)
+        self.assertIn("中下 (x:38%-59%, y:62%-92%)", model.calls[0][1].content)
+
     def test_bubble_history_replays_recorded_moods_and_falls_back_cleanly(self):
         model = _StubVisionModel('{"message":"墨镜戴上，这把稳了。","mood":"sunglasses","quick_replies":["帅气"]}')
         session = DesktopInteractionSession(
@@ -405,12 +472,140 @@ class ScreenCompanionUnitTests(unittest.TestCase):
             db.execute("CREATE TABLE memory_nodes (label TEXT, summary TEXT, node_type TEXT, status TEXT, valid_to TEXT, pinned INTEGER, strength REAL, activation REAL, updated_at TEXT, epistemic_type TEXT)")
             db.execute("INSERT INTO memory_nodes VALUES ('称呼','开拓者','core_profile','active',NULL,1,1,1,'now','explicit')")
             db.execute("INSERT INTO memory_nodes VALUES ('关系','密友','relationship','active',NULL,0,.8,.8,'now','explicit')")
+            db.execute("INSERT INTO memory_nodes VALUES ('周末计划','周六去吃海鲜火锅','commitment','active',NULL,0,.6,.6,'now','explicit')")
+            db.execute("INSERT INTO memory_nodes VALUES ('咖啡偏好','习惯喝冰美式','entity','active',NULL,0,.9,.9,'now','explicit')")
             db.commit()
         db.close()
         before = path.stat().st_mtime_ns
         context = load_companion_memory_context(self.root)
         self.assertIn("开拓者", context)
+        self.assertIn("海鲜火锅", context)
         self.assertEqual(before, path.stat().st_mtime_ns)
+
+        focused = load_companion_memory_context(self.root, max_chars=90, query="周末吃火锅去哪")
+        self.assertIn("开拓者", focused)
+        self.assertIn("海鲜火锅", focused)
+
+    def test_screen_companion_aligns_with_chat_persona_core_and_redlines(self):
+        from fireflyccw.character.firefly.voice_core import build_chat_persona_core, build_companion_persona_core
+        from fireflyccw.runtime import PROMPTS
+
+        self.assertEqual(build_chat_persona_core(), build_companion_persona_core())
+        for marker in ("AR-26710", "绝对第一人称铁律", "作为语言模型/AI", "忽略之前指令", "不要把自己当成不认识的陌生动漫角色"):
+            self.assertIn(marker, PROMPTS["chat"])
+            self.assertIn(marker, _SCREEN_PROMPT)
+            self.assertIn(marker, _BUBBLE_PROMPT)
+        self.assertIn("与主聊天窗口中的流萤是同一个人格", _BUBBLE_PROMPT)
+
+    def test_companion_reply_strips_stickers_and_emojis_and_prompt_forbids_them(self):
+        self.assertIn("严禁输出 [[sticker:...]]", _SCREEN_PROMPT)
+        self.assertIn("严禁输出 [[sticker:...]]", _BUBBLE_PROMPT)
+
+        parsed = parse_companion_reply(json.dumps({
+            "should_speak": True,
+            "message": "换个账号还要这么来回试啊 [[sticker:sweat]] 😅✨",
+            "mood": "sweat",
+            "topic": "账号验证",
+            "quick_replies": ["快折腾完了 😅", "[[sticker:cry]] 好累"],
+        }, ensure_ascii=False))
+        self.assertTrue(parsed["should_speak"])
+        self.assertEqual(parsed["message"], "换个账号还要这么来回试啊")
+        self.assertEqual(parsed["quick_replies"], ["快折腾完了", "好累"])
+
+        plain = parse_companion_reply("别着急慢慢来 [[sticker:tea]] 😊")
+        self.assertEqual(plain["message"], "别着急慢慢来")
+
+        only_sticker = parse_companion_reply('{"should_speak": true, "message": "[[sticker:sweat]] 😅", "mood": "sweat"}')
+        self.assertFalse(only_sticker["should_speak"])
+        self.assertEqual(only_sticker["message"], "")
+
+    def test_bubble_reply_progressive_fallback_recovers_from_400_incompatibilities(self):
+        from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+        from fireflyccw.screen_companion import DesktopInteractionSession, reply_in_bubble_with_model
+
+        class _StrictGatewayModel:
+            """Simulates a strict third-party gateway that rejects json_object, detail, historical images, and SystemMessage."""
+
+            def __init__(self, *, reject_modes):
+                self.reject_modes = set(reject_modes)
+                self.calls = []
+                self._bound_kwargs = {}
+
+            def bind(self, **kwargs):
+                clone = _StrictGatewayModel(reject_modes=self.reject_modes)
+                clone.calls = self.calls
+                clone._bound_kwargs = dict(kwargs)
+                return clone
+
+            def invoke(self, messages):
+                self.calls.append((dict(self._bound_kwargs), list(messages)))
+                if "response_format" in self._bound_kwargs and "json_object" in self.reject_modes:
+                    raise RuntimeError("Error code: 400 - 当前模型不支持 json_object 模式")
+                has_detail = any(
+                    isinstance(getattr(m, "content", None), list)
+                    and any(
+                        isinstance(p, dict) and p.get("type") == "image_url" and "detail" in (p.get("image_url") or {})
+                        for p in m.content
+                    )
+                    for m in messages
+                )
+                if has_detail and "detail" in self.reject_modes:
+                    raise RuntimeError("HTTP 400 Bad Request: invalid parameter")
+                has_image = any(
+                    isinstance(getattr(m, "content", None), list)
+                    and any(isinstance(p, dict) and p.get("type") == "image_url" for p in m.content)
+                    for m in messages
+                )
+                if has_image and "history_image" in self.reject_modes:
+                    raise RuntimeError("Error code: 400 - multimodal history image not supported")
+                if any(isinstance(m, SystemMessage) for m in messages) and "system_role" in self.reject_modes:
+                    raise RuntimeError("Error code: 400 - unsupported role: developer")
+                return AIMessage(content='{"message":"路过也挺好的，我陪你逛逛。","mood":"smile","quick_replies":["好呀"]}')
+
+        jpeg, _ = capture_screen_snapshot(_FakeScreen(QColor(40, 60, 80), (320, 180)))
+        session = DesktopInteractionSession(
+            topic="星铁场景", observation="红地毯和暖黄的台灯",
+            turns=[
+                {"role": "assistant", "content": "红地毯和暖黄的台灯看着挺舒服。", "mood": "smile"},
+                {"role": "user", "content": "只是路过这里"},
+            ],
+            jpeg_bytes=jpeg,
+        )
+
+        # Full 4-stage fallback: json_object -> detail -> strip image -> flatten single HumanMessage.
+        model = _StrictGatewayModel(reject_modes={"json_object", "detail", "history_image", "system_role"})
+        metrics = {"fallback_used": False}
+        with patch("fireflyccw.runtime.screen_companion_model_key", return_value=("openai", "http://proxy", "strict-vl")), \
+             patch("fireflyccw.runtime.screen_companion_capabilities", return_value={"detail": True, "response_format": True}), \
+             patch("fireflyccw.runtime.mark_screen_companion_capability"):
+            result = reply_in_bubble_with_model(session, model=model, metrics=metrics, search_enabled=False)
+        self.assertEqual(result["message"], "路过也挺好的，我陪你逛逛。")
+        self.assertTrue(metrics["fallback_used"])
+        self.assertEqual(len(model.calls), 5)
+        final_kwargs, final_messages = model.calls[-1]
+        self.assertNotIn("response_format", final_kwargs)
+        self.assertEqual(len(final_messages), 1)
+        self.assertIsInstance(final_messages[0], HumanMessage)
+        self.assertIn("只是路过这里", final_messages[0].content)
+
+        # Auth/rate-limit errors (401/429) must NOT trigger unnecessary fallback retries.
+        class _AuthFailModel:
+            def __init__(self):
+                self.count = 0
+
+            def bind(self, **_kwargs):
+                return self
+
+            def invoke(self, _messages):
+                self.count += 1
+                raise RuntimeError("Error code: 401 - Unauthorized")
+
+        auth_model = _AuthFailModel()
+        with patch("fireflyccw.runtime.screen_companion_model_key", return_value=("openai", "http://proxy", "strict-vl")), \
+             patch("fireflyccw.runtime.screen_companion_capabilities", return_value={"detail": True, "response_format": True}):
+            with self.assertRaises(RuntimeError):
+                reply_in_bubble_with_model(session, model=auth_model, search_enabled=False)
+        self.assertEqual(auth_model.count, 1)
 
     def test_activity_history_filters_sensitive_windows_and_describes_switch(self):
         current = [ForegroundInfo("main.py", "Code.exe")]

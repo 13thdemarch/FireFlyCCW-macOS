@@ -77,6 +77,7 @@ def main() -> int:
     desktop = commands.add_parser("desktop", help="启动透明 Live2D 桌面窗口，无需 API Key")
     desktop.add_argument("--check", action="store_true", help="验证真实 WebGL 渲染后退出")
     desktop.add_argument("--screenshot", type=Path, help="--check 成功时保存 PNG 截图")
+    desktop.add_argument("--data-dir", type=Path, help="指定 FireFlyCCW 数据目录")
     for mode in ("chat", "writing", "code"):
         command = commands.add_parser(mode)
         command.add_argument("--session", default="default", help="会话名，重复使用可继续该会话")
@@ -85,6 +86,8 @@ def main() -> int:
             command.add_argument("--workspace", type=Path, help="本地项目文件夹")
         command.add_argument("--message", help="发送一次消息后退出；不传则进入交互模式")
     args = parser.parse_args()
+    if args.command == "desktop" and args.data_dir is not None:
+        os.environ["FIREFLY_DATA_DIR"] = str(args.data_dir.expanduser().resolve())
     env_file = os.environ.get("FIREFLY_ENV_FILE")
     if env_file:
         dotenv_path = Path(env_file).expanduser()
