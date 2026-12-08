@@ -6,7 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from PySide6.QtCore import QUrl
+
 from fireflyccw import platform_support
+from fireflyccw.review import bridge as review_bridge
 from fireflyccw.review import documents
 from fireflyccw.review.bridge import ReviewBridge
 
@@ -47,7 +50,6 @@ def test_documents_probes_appdata_on_windows(monkeypatch, tmp_path):
     candidate.write_bytes(b"")
     monkeypatch.setattr(platform_support, "IS_WINDOWS", True)
     monkeypatch.setattr(documents.shutil, "which", lambda name: None)
-    monkeypatch.setenv("APPDATA", str(home / "AppData" / "Roaming"))
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
     calls = []
     monkeypatch.setattr(documents.subprocess, "run", _fake_run(calls))
@@ -74,3 +76,39 @@ def test_bridge_reveal_uses_platform_helper(monkeypatch, tmp_path):
 
     assert payload == {"ok": True}
     assert revealed == [target]
+
+
+def test_bridge_reveal_falls_back_to_enclosing_folder(monkeypatch, tmp_path):
+    target = tmp_path / "导出.docx"
+    target.write_text("x", encoding="utf-8")
+    bridge = ReviewBridge(None, None)
+    opened = []
+    try:
+        monkeypatch.setattr(bridge, "_export_path", lambda host_path: target)
+        monkeypatch.setattr(platform_support, "reveal_in_file_manager", lambda path: None)
+        monkeypatch.setattr(
+            review_bridge.QDesktopServices,
+            "openUrl",
+            lambda url: opened.append(url) or True,
+        )
+        payload = json.loads(bridge.revealExportFile(str(target)))
+    finally:
+        bridge.timer.stop()
+
+    assert payload == {"ok": True}
+    assert opened == [QUrl.fromLocalFile(str(target.parent))]
+
+
+def test_bridge_reveal_reports_error_when_fallback_fails(monkeypatch, tmp_path):
+    target = tmp_path / "导出.docx"
+    target.write_text("x", encoding="utf-8")
+    bridge = ReviewBridge(None, None)
+    try:
+        monkeypatch.setattr(bridge, "_export_path", lambda host_path: target)
+        monkeypatch.setattr(platform_support, "reveal_in_file_manager", lambda path: False)
+        monkeypatch.setattr(review_bridge.QDesktopServices, "openUrl", lambda url: False)
+        payload = json.loads(bridge.revealExportFile(str(target)))
+    finally:
+        bridge.timer.stop()
+
+    assert payload == {"ok": False, "error": "系统未能打开导出目录。"}
