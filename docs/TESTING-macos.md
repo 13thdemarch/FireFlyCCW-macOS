@@ -14,7 +14,7 @@ uv run --locked fireflyccw check
 
 `--extra macos` 安装 PyObjC。CI 不安装该 extra，因此 Cocoa 相关用例会自动跳过；这是预期行为。
 
-交接基线（HEAD `fe55fea`）为 39 failed、842 passed、15 skipped，失败均在既有的 macOS Qt 存储/WebEngine 用例。本次收尾实测为 30 failed、853 passed、15 skipped（`-m "not gui"`；gui lane 另计 2 passed），失败集合同样属于这批既有用例。数量会随 Qt 缓存和运行顺序浮动，比较时以失败用例集合为准，不看绝对数字。
+交接基线（HEAD `fe55fea`）为 39 failed、842 passed、15 skipped，失败均在既有的 macOS Qt 存储/WebEngine 用例。本次收尾实测为 30 failed、854 passed、15 skipped（`-m "not gui"`；gui lane 另计 2 passed），失败集合同样属于这批既有用例。数量会随 Qt 缓存和运行顺序浮动，比较时以失败用例集合为准，不看绝对数字。
 
 ## 2. 自动化测试分层
 

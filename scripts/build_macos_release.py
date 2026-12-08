@@ -147,6 +147,26 @@ def _export_requirements(repo_root: Path, uv: Path, dest: Path) -> Path:
     return dest
 
 
+def _promote_python_tree(source: Path, dest: Path) -> Path:
+    """Copy a resolved CPython tree into the bundle, dereferencing symlinks.
+
+    ``uv python install --install-dir`` can leave the ``cpython-*`` entry as a
+    symlink to the real tree (often inside the temporary staging directory).
+    Moving that entry would ship a dangling link, so copy the resolved tree.
+    """
+    source = Path(source).resolve()
+    dest = Path(dest)
+    if not source.is_dir():
+        raise RuntimeError(f"Standalone Python tree not found: {source}")
+    if dest.exists():
+        shutil.rmtree(dest)
+    shutil.copytree(source, dest, symlinks=False)
+    executable = dest / "bin" / "python3.12"
+    if not executable.is_file():
+        raise RuntimeError(f"Standalone Python executable not found at {executable}")
+    return dest
+
+
 def _bundle_runtime(runtime_dir: Path, python_version: str, uv: Path) -> Path:
     """Copy uv and a standalone CPython next to the launcher's expected paths."""
     if runtime_dir.exists():
@@ -182,7 +202,7 @@ def _bundle_runtime(runtime_dir: Path, python_version: str, uv: Path) -> Path:
                 f"Standalone Python {python_version} was not found under {staging_root} "
                 "after uv python install."
             )
-        shutil.move(str(installed[0]), str(python_dir))
+        _promote_python_tree(installed[0], python_dir)
     return runtime_dir
 
 

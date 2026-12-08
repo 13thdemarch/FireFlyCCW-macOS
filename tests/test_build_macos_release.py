@@ -271,6 +271,35 @@ def test_build_app_assembles_the_bundle_layout(tmp_path, monkeypatch):
     assert list((resources / "wheel").glob("fireflyccw-*.whl"))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="symlink staging is POSIX-only")
+def test_promote_python_tree_dereferences_a_symlinked_staging_tree(tmp_path):
+    from scripts import build_macos_release as b
+
+    staging_root = tmp_path / "staging"
+    real_tree = staging_root / "store/cpython-3.12.9-macos-arm64-none"
+    (real_tree / "bin").mkdir(parents=True)
+    python = real_tree / "bin/python3.12"
+    python.write_text("#!/bin/sh\n", encoding="utf-8")
+    python.chmod(0o755)
+    (real_tree / "lib").mkdir()
+    (real_tree / "lib/marker.txt").write_text("ok", encoding="utf-8")
+
+    installed = staging_root / "cpython-3.12.9-macos-arm64-none"
+    installed.symlink_to(real_tree, target_is_directory=True)
+
+    dest = tmp_path / "bundle/runtime/python"
+    b._promote_python_tree(installed, dest)
+    assert not dest.is_symlink()
+    promoted = dest / "bin/python3.12"
+    assert promoted.is_file()
+    assert not promoted.is_symlink()
+    assert promoted.stat().st_mode & 0o111
+
+    shutil.rmtree(staging_root)
+    assert promoted.is_file()
+    assert (dest / "lib/marker.txt").read_text(encoding="utf-8") == "ok"
+
+
 def test_bundle_runtime_moves_python_to_the_launcher_path(tmp_path, monkeypatch):
     from scripts import build_macos_release as b
 
@@ -283,15 +312,23 @@ def test_bundle_runtime_moves_python_to_the_launcher_path(tmp_path, monkeypatch)
         calls.append([str(part) for part in cmd])
         if "install" in cmd and "python" in cmd:
             install_dir = Path(cmd[cmd.index("--install-dir") + 1])
-            python_bin = install_dir / "cpython-3.12.9-macos-arm64-none" / "bin"
+            real_tree = install_dir / "_store" / "cpython-3.12.9-macos-arm64-none"
+            python_bin = real_tree / "bin"
             python_bin.mkdir(parents=True)
             (python_bin / "python3.12").write_text("", encoding="utf-8")
+            entry = install_dir / "cpython-3.12.9-macos-arm64-none"
+            if sys.platform == "win32":
+                shutil.copytree(real_tree, entry)
+            else:
+                entry.symlink_to(real_tree, target_is_directory=True)
         return ""
 
     monkeypatch.setattr(b, "_run", fake_run)
     b._bundle_runtime(runtime_dir, "3.12", uv)
 
     assert (runtime_dir / "python/bin/python3.12").is_file()
+    assert not (runtime_dir / "python").is_symlink()
+    assert not (runtime_dir / "python/bin/python3.12").is_symlink()
     assert (runtime_dir / "uv").is_file()
     # The staged cpython-* wrapper directory must not survive as an extra level.
     assert not (runtime_dir / "python/python").exists()
