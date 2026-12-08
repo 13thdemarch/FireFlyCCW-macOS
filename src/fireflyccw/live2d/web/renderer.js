@@ -24,10 +24,30 @@ const moods = {
 state.availableMoods = Object.keys(moods);
 state.lastTapHit = null;
 let model, config, app, resetTimer, idleTimer, resizeObserver, disposed = false, mouthTarget = 0;
+let defaultEyeBlink = null, activeExpression = null, moodSeq = 0, renderPaused = false;
 const PERSISTENT_MOODS = new Set(["idle", "thinking", "cat", "sunglasses"]);
 const FULL_MOTION_MOODS = new Set(["ignite", "smile", "watch", "cute"]);
+const CLOSED_EYE_MOODS = new Set(["sad", "angry", "disdain", "cry", "sweat"]);
+const LIP_SYNC_EPSILON = 0.001;
 const MAX_ACTION_DURATION_MS = 12000;
 const FALLBACK_DURATIONS = { ignite: 3500, smile: 11000, watch: 12000, cute: 11000 };
+
+function resetCoreParametersToDefault() {
+  const coreModel = model?.internalModel?.coreModel;
+  if (
+    !coreModel
+    || typeof coreModel.getParameterCount !== "function"
+    || typeof coreModel.getParameterDefaultValue !== "function"
+    || typeof coreModel.setParameterValueByIndex !== "function"
+  ) {
+    return;
+  }
+  const count = coreModel.getParameterCount();
+  for (let i = 0; i < count; i += 1) {
+    coreModel.setParameterValueByIndex(i, coreModel.getParameterDefaultValue(i));
+  }
+  coreModel.saveParameters?.();
+}
 
 function startIdleTimer() {
   if (disposed || document.hidden || idleTimer != null || typeof setInterval !== "function") return;
@@ -64,37 +84,74 @@ function fit() {
 window.fireAgentLive2D = {
   dispose() {
     disposed = true;
+    moodSeq += 1;
     if (typeof clearTimeout === "function") clearTimeout(resetTimer);
     if (typeof clearInterval === "function") clearInterval(idleTimer);
     resizeObserver?.disconnect?.();
     app?.ticker?.stop?.();
     app?.stop?.();
+    if (model?.internalModel && defaultEyeBlink !== null) {
+      model.internalModel.eyeBlink = defaultEyeBlink;
+    }
     model?.destroy?.();
     app?.destroy?.();
     resetTimer = idleTimer = resizeObserver = model = app = config = null;
+    defaultEyeBlink = activeExpression = null;
+    renderPaused = false;
+    mouthTarget = 0;
+    state.mouth = 0;
     state.ready = false;
+  },
+  setPaused(paused) {
+    const next = Boolean(paused);
+    if (renderPaused === next) return renderPaused;
+    renderPaused = next;
+    if (renderPaused) {
+      app?.ticker?.stop?.();
+      app?.stop?.();
+      stopIdleTimer();
+    } else if (!disposed && state.ready && !document.hidden) {
+      app?.ticker?.start?.();
+      app?.start?.();
+      startIdleTimer();
+    }
+    return renderPaused;
   },
   setMood(name) {
     if (!model || !moods[name]) return false;
     clearTimeout(resetTimer);
+    const seq = ++moodSeq;
     state.lastMood = name;
-    state.expressionApplied = false;
     const [expression, group, motion] = moods[name];
-    if (name === "idle" || FULL_MOTION_MOODS.has(name)) {
-      model.internalModel?.motionManager?.stopAllMotions?.();
+    const alreadyActive = activeExpression === expression;
+    state.expressionApplied = alreadyActive;
+    model.internalModel?.motionManager?.stopAllMotions?.();
+    if (model.internalModel && defaultEyeBlink !== null) {
+      model.internalModel.eyeBlink = CLOSED_EYE_MOODS.has(name) ? null : defaultEyeBlink;
     }
     if (name === "idle") {
       this.resetFocus();
       model.internalModel?.coreModel?.setParameterValueById?.("ParamEyeBallX", 0);
       model.internalModel?.coreModel?.setParameterValueById?.("ParamEyeBallY", 0);
     }
-    Promise.resolve(model.expression(expression)).then(result => {
-      state.expressionApplied = result !== false;
-    }).catch(fail);
+    const exprResult = model.expression(expression);
+    if (exprResult && typeof exprResult.then === "function") {
+      exprResult.then(result => {
+        if (disposed || seq !== moodSeq) return;
+        if (result !== false) activeExpression = expression;
+        state.expressionApplied = result !== false || alreadyActive;
+      }).catch(fail);
+    } else {
+      if (exprResult !== false) activeExpression = expression;
+      state.expressionApplied = exprResult !== false || alreadyActive;
+    }
     const index = (config.motionGroups[group] || []).indexOf(motion);
     const motionKey = `${group}:${motion}`;
-    if (index >= 0 && (config.motionDurations?.[motionKey] || config.motionSounds?.[motionKey])) {
+    const hasMotion = index >= 0 && Boolean(config.motionDurations?.[motionKey] || config.motionSounds?.[motionKey]);
+    if (hasMotion) {
       Promise.resolve(model.motion(group, index, 3)).catch(fail);
+    } else {
+      resetCoreParametersToDefault();
     }
     if (!PERSISTENT_MOODS.has(name)) {
       const duration = FULL_MOTION_MOODS.has(name)
@@ -179,13 +236,22 @@ async function start() {
   app.ticker.maxFPS = 30;
   model = await PIXI.live2d.Live2DModel.from(config.modelUrl, { autoInteract: false });
   model.interactive = false;
+  defaultEyeBlink = model?.internalModel?.eyeBlink ?? null;
   app.stage.addChild(model);
   fit();
   resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : null;
   resizeObserver?.observe?.(stage);
-  // Apply lip sync before Cubism updates its render data.
+  // Apply lip sync before Cubism updates its render data, without overriding expression mouth poses when silent.
   model.internalModel.on("beforeModelUpdate", () => {
+    if (mouthTarget <= LIP_SYNC_EPSILON && state.mouth <= LIP_SYNC_EPSILON) {
+      state.mouth = 0;
+      return;
+    }
     state.mouth += (mouthTarget - state.mouth) * 0.35;
+    if (mouthTarget <= LIP_SYNC_EPSILON && state.mouth <= LIP_SYNC_EPSILON) {
+      state.mouth = 0;
+      return;
+    }
     model.internalModel.coreModel.setParameterValueById("ParamMouthOpenY", state.mouth);
   });
   app.ticker.add(() => { state.frames += 1; });
@@ -202,7 +268,7 @@ document.addEventListener?.("visibilitychange", () => {
     app?.ticker?.stop?.();
     app?.stop?.();
     stopIdleTimer();
-  } else if (!disposed && state.ready) {
+  } else if (!disposed && state.ready && !renderPaused) {
     app?.ticker?.start?.();
     app?.start?.();
     startIdleTimer();

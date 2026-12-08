@@ -124,6 +124,7 @@ const searchQuotaState = {
   tavily: {status: "idle"},
 };
 let preferencesBridge, preferencesState = {start_mode: "chat", send_key: "enter"};
+let appliedPreferencesSnapshot = "";
 let settingsModels = [], catalogPurpose = null, editingApi = "", cacheTime = null;
 let selectionChange = null;
 let settingsModelMode = "chat";
@@ -1778,16 +1779,28 @@ function applyThemePalette(prefs) {
 function applyPreferences(raw) {
   preferencesState = parseBridgePayload(raw);
   if (!preferencesState || typeof preferencesState !== "object") return;
+  const snapshot = JSON.stringify({
+    theme: preferencesState.theme,
+    color_preset: preferencesState.color_preset,
+    custom_accent: preferencesState.custom_accent,
+    custom_code: preferencesState.custom_code,
+    custom_bg: preferencesState.custom_bg,
+    font_size: preferencesState.font_size,
+  });
+  const themeChanged = snapshot !== appliedPreferencesSnapshot;
+  appliedPreferencesSnapshot = snapshot;
   const theme = preferencesState.theme === "light" ? "light" : "dark";
-  document.documentElement.dataset.theme = theme;
-  applyThemePalette(preferencesState);
+  if (themeChanged) {
+    document.documentElement.dataset.theme = theme;
+    applyThemePalette(preferencesState);
+    applyFontSize(preferencesState.font_size ?? 15);
+  }
   if ($("theme-select")) $("theme-select").value = theme;
   if ($("theme-toggle")) {
     const label = theme === "dark" ? "切换浅色主题" : "切换深色主题";
     $("theme-toggle").title = label;
     $("theme-toggle").setAttribute("aria-label", label);
   }
-  applyFontSize(preferencesState.font_size ?? 15);
   $("start-mode").value = preferencesState.start_mode;
   $("send-key").value = preferencesState.send_key;
   if ($("pref-code-permission-mode")) {

@@ -40,6 +40,77 @@ _LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
 _TUN_FAKE_IP_NET = ipaddress.ip_network("198.18.0.0/15")
 logger = logging.getLogger(__name__)
 
+FIREFLY_CHARACTER_ANCHOR = (
+    "Firefly (流萤) from Honkai: Star Rail. Use the supplied portrait as the model sheet for her head. "
+    "Retain the spacing of her eyes, height of the open eyelids, taper of the jaw and length of the broad central fringe. "
+    "Copy the eyes from the portrait, including the width of the vertical oval at the center: "
+    "a softly filled turquoise oval with a rose rim and no dark central dot. The iris shades smoothly from deep blue "
+    "through rose into warm ivory at its lower edge; retain the small off-center reflections. "
+    "Keep the ivory-silver hair in clearly separated locks, the mint mark on her dark headband and the two pale leaf ornaments on the opposite side. "
+    "Keep the broad flat highlights in the ivory hair and the clean two-tone shading on the face. "
+    "Put the scene colors in the surroundings and edge light, keeping the skin and hair midtones close to the portrait. "
+    "Use the requested pose, clothes, expression and surroundings."
+)
+_FIREFLY_ENGLISH_CHAR_RE = re.compile(
+    r"\bfirefly\b.*\b(?:honkai|star\s*rail|hsr|girl|anime|character|portrait|selfie|waifu|cosplay)\b"
+    r"|\b(?:honkai|star\s*rail|hsr|anime|character|portrait|selfie)\b.*\bfirefly\b",
+    re.IGNORECASE,
+)
+
+
+def _is_firefly_character_prompt(prompt: str, caption: str = "", *, subject: str = "") -> bool:
+    subj = str(subject or "").strip().lower()
+    if subj in {"firefly", "流萤", "hsr_firefly"}:
+        return True
+    combined = f"{prompt or ''}\n{caption or ''}"
+    if "流萤" in combined:
+        return True
+    return bool(_FIREFLY_ENGLISH_CHAR_RE.search(combined))
+
+
+def enhance_character_prompt(prompt: str, caption: str = "", *, subject: str = "") -> str:
+    """Attach canonical Firefly facial/hair/eye identity anchors when drawing Firefly, leaving outfit & other prompts free."""
+    text = str(prompt or "").strip()
+    if not text or not _is_firefly_character_prompt(text, caption, subject=subject):
+        return text
+    if text.startswith(FIREFLY_CHARACTER_ANCHOR):
+        return text
+    return f"{FIREFLY_CHARACTER_ANCHOR}\nScene, outfit & composition: {text}"
+
+
+def _find_firefly_references(figures_dir: Path) -> list[Path]:
+    ref_dir = Path(figures_dir).parent / "character_ref"
+    if not ref_dir.is_dir() or ref_dir.is_symlink():
+        return []
+    found: list[Path] = []
+    preferred_names = ("firefly_identity_detail", "firefly_identity", "firefly_face", "firefly_full", "firefly")
+    exts = ("png", "jpg", "jpeg", "webp")
+    seen: set[Path] = set()
+    for stem in preferred_names:
+        for ext in exts:
+            candidate = ref_dir / f"{stem}.{ext}"
+            try:
+                if (
+                    candidate not in seen
+                    and candidate.is_file()
+                    and not candidate.is_symlink()
+                    and 0 < candidate.stat().st_size <= 10 * 1024 * 1024
+                ):
+                    found.append(candidate)
+                    seen.add(candidate)
+            except OSError:
+                continue
+        # The first canonical identity image is enough. Sending duplicate or
+        # conflicting references makes the model average the character's face.
+        if found:
+            break
+    return found[:1]
+
+
+def _find_firefly_reference(figures_dir: Path) -> Path | None:
+    refs = _find_firefly_references(figures_dir)
+    return refs[0] if refs else None
+
 
 def _check_public_ip(address: str, *, allow_tun_fake_ip: bool = False):
     ip = ipaddress.ip_address(address)
@@ -379,17 +450,64 @@ def _post_json(url: str, key: str, payload: dict, *, timeout: float, opener) -> 
         return getattr(resp, "status", 200), body
 
 
+def _post_multipart(
+    url: str,
+    key: str,
+    fields: dict[str, str],
+    file_fields: list[tuple[str, str, str, bytes]],
+    *,
+    timeout: float,
+    opener,
+) -> tuple[int, dict]:
+    boundary = f"----FireFlyCCWBoundary{os.urandom(8).hex()}"
+    chunks: list[bytes] = []
+    for name, value in fields.items():
+        chunks.append(f"--{boundary}\r\n".encode("ascii"))
+        chunks.append(f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode("utf-8"))
+        chunks.append(str(value).encode("utf-8") + b"\r\n")
+    for field_name, filename, content_type, data in file_fields:
+        chunks.append(f"--{boundary}\r\n".encode("ascii"))
+        chunks.append(
+            f'Content-Disposition: form-data; name="{field_name}"; filename="{filename}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n".encode("utf-8")
+        )
+        chunks.append(data + b"\r\n")
+    chunks.append(f"--{boundary}--\r\n".encode("ascii"))
+    req = urllib.request.Request(
+        url,
+        data=b"".join(chunks),
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": "FireFlyCCW/1.0",
+        },
+        method="POST",
+    )
+    with opener(req, timeout=timeout) as resp:
+        raw = resp.read(MAX_IMAGE_BYTES + 2 * 1024 * 1024).decode("utf-8", errors="replace")
+        try:
+            body = json.loads(raw)
+        except ValueError as error:
+            raise ImageGenerationError("生图接口返回了无法解析的非 JSON 响应。") from error
+        if not isinstance(body, dict):
+            raise ImageGenerationError("生图接口返回结构无效。")
+        return getattr(resp, "status", 200), body
+
+
 def generate_image_bytes(
     prompt: str,
     *,
     settings: dict,
     size: str = "1024x1024",
-    timeout: float = 90.0,
+    timeout: float = 150.0,
     retries: int = 1,
     opener=urllib.request.urlopen,
     sleeper=time.sleep,
+    reference_image: bytes | None = None,
+    reference_name: str = "reference.png",
+    reference_images: list[tuple[str, bytes]] | None = None,
 ) -> tuple[bytes, str]:
-    """Generate PNG image bytes using OpenAI-compatible /images/generations (with fallback)."""
+    """Generate PNG image bytes using OpenAI-compatible /images/generations (with optional /images/edits or multimodal /chat/completions)."""
     text = str(prompt or "").strip()
     if not text:
         raise ImageGenerationError("请提供清晰的画面描述（prompt）。")
@@ -405,6 +523,96 @@ def generate_image_bytes(
         raise ImageGenerationError("生图模型配置不完整，请在「设置 → 模型服务 → 生图模型」中检查 API 与模型。")
 
     clean_size = normalize_size(size)
+    refs: list[tuple[str, bytes]] = []
+    if reference_images:
+        refs.extend((str(name or "reference.png"), bytes(data)) for name, data in reference_images if data)
+    elif reference_image:
+        refs.append((str(reference_name or "reference.png"), bytes(reference_image)))
+
+    if refs:
+        edits_url = f"{base}/images/edits"
+
+        def _mime(name: str) -> str:
+            return {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(
+                Path(name).suffix.lower(), "image/png"
+            )
+
+        size_hint = {
+            "1024x1536": "vertical 2:3 portrait aspect ratio",
+            "1024x1792": "vertical 9:16 portrait aspect ratio",
+            "1536x1024": "horizontal 3:2 landscape aspect ratio",
+            "1792x1024": "horizontal 16:9 widescreen aspect ratio",
+        }.get(clean_size, "1:1 square aspect ratio")
+
+        edit_prompt = (
+            f"Adapt the reference portrait to this scene ({size_hint}). Retain its character design and rendering. "
+            "The reference clothing, background and camera angle need not be copied.\n" + text
+        )
+        if refs[0][0] == "firefly_identity_detail.png":
+            edit_prompt = (
+                "The lower strip is a magnified detail of the same eyes shown above. "
+                "Use it for iris structure and highlights; output one scene without an inset or reference sheet.\n"
+                + edit_prompt
+            )
+        attempts: list[tuple[dict[str, str], list[tuple[str, str, str, bytes]]]] = []
+        if len(refs) > 1:
+            multi_files = [
+                ("image[]", Path(name).name or f"ref_{idx}.png", _mime(name), data)
+                for idx, (name, data) in enumerate(refs)
+            ]
+            attempts.append(({"model": model, "prompt": edit_prompt, "size": clean_size, "input_fidelity": "high"}, multi_files))
+            attempts.append(({"model": model, "prompt": edit_prompt, "size": clean_size}, multi_files))
+        single_file = [("image", Path(refs[0][0]).name or "reference.png", _mime(refs[0][0]), refs[0][1])]
+        attempts.append(({"model": model, "prompt": edit_prompt, "size": clean_size, "input_fidelity": "high"}, single_file))
+        attempts.append(({"model": model, "prompt": edit_prompt, "size": clean_size}, single_file))
+
+        for fields, file_fields in attempts:
+            try:
+                _, body = _post_multipart(
+                    edits_url,
+                    key,
+                    fields,
+                    file_fields,
+                    timeout=timeout,
+                    opener=opener,
+                )
+                raw_bytes, revised = _extract_images_api_result(body, timeout=timeout, opener=opener)
+                return ensure_png_bytes(raw_bytes), revised
+            except urllib.error.HTTPError as error:
+                if error.code in _UNSUPPORTED_ENDPOINT_STATUSES:
+                    break
+                if error.code in (400, 422):
+                    continue
+                err_body = ""
+                try:
+                    err_body = error.read(2048).decode("utf-8", errors="replace")
+                except Exception:
+                    pass
+                raise ImageGenerationError(_sanitize_error_status(error.code, err_body)) from error
+            except ImageGenerationError:
+                raise
+            except Exception as error:
+                raise ImageGenerationError("参考图编辑请求未完成，未改用纯文字生图。") from error
+
+        # Some relays only accept image inputs through the chat endpoint.
+        content = [{"type": "text", "text": edit_prompt}]
+        for name, data in refs:
+            url = f"data:{_mime(name)};base64," + base64.b64encode(data).decode("ascii")
+            content.append({"type": "image_url", "image_url": {"url": url}})
+        try:
+            _, body = _post_json(
+                f"{base}/chat/completions", key, {"model": model, "messages": [{"role": "user", "content": content}]},
+                timeout=timeout, opener=opener,
+            )
+            raw_bytes, revised = _extract_chat_image_result(body, timeout=timeout, opener=opener)
+            return ensure_png_bytes(raw_bytes), revised
+        except urllib.error.HTTPError as error:
+            raise ImageGenerationError(f"参考图生图未成功（HTTP {error.code}），未改用纯文字生图。") from error
+        except ImageGenerationError:
+            raise
+        except Exception as error:
+            raise ImageGenerationError("参考图请求未完成，未改用纯文字生图。") from error
+
     payload = {"model": model, "prompt": text, "size": clean_size}
     images_url = f"{base}/images/generations"
 
@@ -510,15 +718,17 @@ def image_generation_tool(
         size: str = "1024x1024",
         caption: str = "",
         save_to_project: bool = False,
+        subject: str = "",
     ) -> str:
         """根据画面描述生成真实图像并返回可内联显示的 Markdown。
 
         当用户要求画画、绘图、生成图片、插画、壁纸或概念示意图时必须调用此工具，不要用 ASCII 字符画敷衍。
         参数：
-        - prompt: 清晰具体的画面描述（包含主体、风格、光影、构图与细节，可用英文或中文）。
+        - prompt: 清晰具体的画面描述（包含主体、风格、光影、构图与细节，可用英文或中文）。画流萤本人时专注写场景、动作、表情、构图与光影，不要擅自编造花朵发夹、纯绿瞳等违背设定的特征。
         - size: 画幅尺寸，支持 1024x1024（默认方形）、1536x1024（横版）、1024x1536（竖版）。
         - caption: 简短中文图注（用于 Markdown 标题展示）。
         - save_to_project: 仅写作模式下设为 true 可同步一份 PNG 到当前项目 figures/ 目录。
+        - subject: 绘制流萤本人或自拍时传 "firefly"，会自动注入流萤官方外貌设定锚点并在存在本地参考图时自动携带参考图。
 
         返回 JSON 中的 markdown 字段包含 `![图注](firefly-figure://...)`，
         生成成功后必须在最终回复正文中原样嵌入该 markdown 语法以便用户直接看到图片。
@@ -536,13 +746,24 @@ def image_generation_tool(
                 "ok": False,
                 "error": "尚未配置生图模型。请前往「设置 → 模型服务 → 编辑提供商 → 模型与高级设置 → 生图模型」选择一个生图模型（例如 gpt-image-2）。",
             }, ensure_ascii=False)
+        effective_prompt = enhance_character_prompt(prompt, caption, subject=subject)
+        ref_images: list[tuple[str, bytes]] = []
+        if _is_firefly_character_prompt(prompt, caption, subject=subject):
+            for ref_path in _find_firefly_references(figures_dir):
+                try:
+                    ref_images.append((ref_path.name, ref_path.read_bytes()))
+                except OSError:
+                    continue
+            if not ref_images:
+                return json.dumps({"ok": False, "error": "找不到可读取的流萤参考图，请将立绘保存为 character_ref/firefly_face.png。"}, ensure_ascii=False)
         try:
             png_bytes, revised = generate_image_bytes(
-                prompt,
+                effective_prompt,
                 settings=settings,
                 size=size,
                 opener=opener,
                 sleeper=sleeper,
+                reference_images=ref_images or None,
             )
             figure_id, _ = save_figure_png(png_bytes, figures_dir)
         except ImageGenerationError as error:

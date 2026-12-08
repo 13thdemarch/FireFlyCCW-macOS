@@ -19,9 +19,11 @@ from PySide6.QtWidgets import QApplication
 from fireflyccw.api_profiles import ApiProfiles
 from fireflyccw.conversation.window import ConversationWindow
 from fireflyccw.image_gen import (
+    FIREFLY_CHARACTER_ANCHOR,
     PNG_MAGIC,
     ImageGenerationError,
     _download_image_url,
+    enhance_character_prompt,
     ensure_png_bytes,
     generate_image_bytes,
     image_generation_tool,
@@ -264,6 +266,75 @@ class ImageGenUnitTests(unittest.TestCase):
         step = tool_step({"id": "c1", "name": "generate_image", "args": {"caption": "小猫插画", "prompt": "cat"}})
         self.assertEqual(step["label"], "绘制图像")
         self.assertEqual(step["detail"], "小猫插画")
+
+    def test_firefly_prompt_anchor_and_multi_reference_fallback(self):
+        # Firefly prompt locks face/eyes/hair/headband/clip while keeping outfit flexible.
+        enhanced = enhance_character_prompt("雨夜窗边穿针织毛衣喝茶的流萤", "窗边待着的流萤")
+        self.assertIn(FIREFLY_CHARACTER_ANCHOR, enhanced)
+        self.assertIn("a softly filled turquoise oval with a rose rim", enhanced)
+        self.assertIn("雨夜窗边穿针织毛衣喝茶的流萤", enhanced)
+        self.assertEqual(enhance_character_prompt(enhanced, "流萤", subject="firefly"), enhanced)
+
+        # Non-Firefly prompts stay untouched.
+        self.assertEqual(enhance_character_prompt("A glowing mint firefly kitten"), "A glowing mint firefly kitten")
+        self.assertEqual(enhance_character_prompt("transformer architecture diagram"), "transformer architecture diagram")
+
+        # The canonical identity reference is preferred and only one file is uploaded.
+        png = _sample_image_bytes("PNG")
+        ref_dir = self.root / "character_ref"
+        ref_dir.mkdir(parents=True, exist_ok=True)
+        (ref_dir / "firefly_identity.png").write_bytes(png)
+        (ref_dir / "firefly_face.png").write_bytes(png)
+        (ref_dir / "firefly_face.jpg").write_bytes(png)
+        (ref_dir / "firefly_full.jpg").write_bytes(png)
+
+        requests_seen = []
+
+        def opener_edits_ok(req, timeout=0):
+            requests_seen.append((req.full_url, req.get_header("Content-type") or "", req.data or b""))
+            return _FakeHTTPResponse(json.dumps({
+                "data": [{"b64_json": base64.b64encode(png).decode("ascii")}]
+            }).encode("utf-8"))
+
+        gen_tool = image_generation_tool(
+            lambda: self.settings,
+            figures_dir=self.root / "figures",
+            opener=opener_edits_ok,
+            sleeper=lambda _: None,
+        )
+        res = json.loads(gen_tool.invoke({"prompt": "雨夜窗边待着", "caption": "窗边待着的流萤", "subject": "firefly"}))
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(len(requests_seen), 1)
+        self.assertTrue(requests_seen[0][0].endswith("/images/edits"))
+        self.assertIn("multipart/form-data", requests_seen[0][1])
+        self.assertIn(b'name="image"; filename="firefly_identity.png"', requests_seen[0][2])
+        self.assertNotIn(b'filename="firefly_face.png"', requests_seen[0][2])
+        self.assertNotIn(b'filename="firefly_face.jpg"', requests_seen[0][2])
+        self.assertNotIn(b'filename="firefly_full.jpg"', requests_seen[0][2])
+
+        # If edits is unsupported, the fallback must still contain the reference pixels.
+        gen_urls = []
+        b64_png = base64.b64encode(png).decode("ascii")
+
+        def opener_edits_404(req, timeout=0):
+            gen_urls.append(req.full_url)
+            if req.full_url.endswith("/images/edits"):
+                raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b"{}"))
+            content = json.loads(req.data)["messages"][0]["content"]
+            self.assertEqual(content[1]["image_url"]["url"], "data:image/png;base64," + b64_png)
+            return _FakeHTTPResponse(json.dumps({
+                "choices": [{"message": {"content": [{"type": "image", "data": b64_png}]}}]
+            }).encode("utf-8"))
+
+        gen_tool2 = image_generation_tool(
+            lambda: self.settings,
+            figures_dir=self.root / "figures",
+            opener=opener_edits_404,
+            sleeper=lambda _: None,
+        )
+        res2 = json.loads(gen_tool2.invoke({"prompt": "雨夜窗边", "caption": "流萤", "subject": "firefly"}))
+        self.assertTrue(res2["ok"], res2)
+        self.assertEqual([u.rsplit("/", 2)[-2:] for u in gen_urls], [["images", "edits"], ["chat", "completions"]])
 
 
 class ImageSettingsWebEngineTests(unittest.TestCase):

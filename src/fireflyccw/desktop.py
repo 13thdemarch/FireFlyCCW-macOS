@@ -10,7 +10,13 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
+
+if sys.platform == "win32":
+    import ctypes.wintypes
+else:
+    ctypes = None
 
 from PySide6.QtCore import (
     QEasingCurve,
@@ -674,8 +680,12 @@ class _BubbleCanvas(QWidget):
         self.update()
 
     def set_tail(self, direction: str, anchor: float):
-        self.tail_direction = direction if direction in {"bottom", "left", "right"} else "bottom"
-        self.tail_anchor = anchor
+        normalized = direction if direction in {"bottom", "left", "right"} else "bottom"
+        anchor_value = float(anchor)
+        if normalized == self.tail_direction and abs(anchor_value - self.tail_anchor) < 0.5:
+            return
+        self.tail_direction = normalized
+        self.tail_anchor = anchor_value
         self.update()
 
     @staticmethod
@@ -1227,7 +1237,6 @@ class FireflySpeechBubble(QWidget):
         if not self.owner:
             return
         self._bind_theme_signals()
-        self.adjustSize()
         owner_geo = self.owner.frameGeometry()
         screen = QApplication.screenAt(owner_geo.center()) or QApplication.primaryScreen()
         geo = screen.availableGeometry()
@@ -1248,11 +1257,21 @@ class FireflySpeechBubble(QWidget):
                 x = owner_geo.right() - outer_left - 8
             y = head_y - int(h * 0.32)
         prev_direction = self.card.tail_direction
-        self._set_card_margins(direction)
-        if direction != prev_direction and self._interactive and self._quick_replies:
-            self._render_quick_replies(self.card.maximumWidth())
-        self._fit_height()
-        w, h = self.width(), self.height()
+        if direction != prev_direction:
+            self._set_card_margins(direction)
+            if self._interactive and self._quick_replies:
+                self._render_quick_replies(self.card.maximumWidth())
+            self._fit_height()
+            w, h = self.width(), self.height()
+            if direction == "bottom":
+                x = owner_geo.center().x() - w // 2
+            elif direction == "right":
+                x = owner_geo.left() - w + outer_right + 8
+            else:
+                x = owner_geo.right() - outer_left - 8
+            y = head_y - int(h * 0.32) if direction != "bottom" else (
+                owner_geo.top() - h + outer_bottom + min(24, int(owner_geo.height() * 0.09))
+            )
         if direction == "bottom":
             x = owner_geo.center().x() - w // 2
         x = max(geo.left() - outer_left + 4, min(x, geo.right() - w + outer_right - 4))
@@ -1261,7 +1280,9 @@ class FireflySpeechBubble(QWidget):
             self.card.set_tail(direction, head_x - (x + outer_left))
         else:
             self.card.set_tail(direction, head_y - (y + outer_top))
-        self.move(x, y)
+        target = QPoint(x, y)
+        if self.pos() != target:
+            self.move(target)
 
     def enterEvent(self, event):
         self._hovered = True
@@ -1336,6 +1357,13 @@ class Live2DPage(QWebEnginePage):
 class Live2DWindow(QWidget):
     conversation_requested = Signal()
 
+    _WM_ENTERSIZEMOVE = 0x0231
+    _WM_EXITSIZEMOVE = 0x0232
+    _FOCUS_THROTTLE_MS = 33
+    _DRAG_MOVE_COALESCE_MS = 8
+    _BUBBLE_REPOSITION_MS = 16
+    _SYSTEM_MOVE_GUARD_MS = 120
+
     def __init__(self, url: str, *, check: bool = False, screenshot: Path | None = None, data_root: Path = DATA_ROOT):
         super().__init__()
         self.check = check
@@ -1349,6 +1377,35 @@ class Live2DWindow(QWidget):
         self.tap_timer = QTimer(self)
         self.tap_timer.setSingleShot(True)
         self.tap_timer.timeout.connect(self._fire_pending_tap)
+        self._position_save_timer = QTimer(self)
+        self._position_save_timer.setSingleShot(True)
+        self._position_save_timer.setInterval(150)
+        self._position_save_timer.timeout.connect(self._persist_position)
+        self._focus_timer = QTimer(self)
+        self._focus_timer.setSingleShot(True)
+        self._focus_timer.setInterval(self._FOCUS_THROTTLE_MS)
+        self._focus_timer.timeout.connect(self._flush_pending_focus)
+        self._pending_focus: tuple[float, float] | None = None
+        self._last_focus_at = 0.0
+        self._drag_move_timer = QTimer(self)
+        self._drag_move_timer.setSingleShot(True)
+        self._drag_move_timer.setInterval(self._DRAG_MOVE_COALESCE_MS)
+        self._drag_move_timer.timeout.connect(self._flush_pending_drag_move)
+        self._pending_drag_pos: QPoint | None = None
+        self._last_drag_move_at = 0.0
+        self._bubble_reposition_timer = QTimer(self)
+        self._bubble_reposition_timer.setSingleShot(True)
+        self._bubble_reposition_timer.setInterval(self._BUBBLE_REPOSITION_MS)
+        self._bubble_reposition_timer.timeout.connect(self._flush_bubble_reposition)
+        self._last_bubble_reposition_at = 0.0
+        self._system_move_active = False
+        self._system_move_pending = False
+        self._system_move_guard_timer = QTimer(self)
+        self._system_move_guard_timer.setSingleShot(True)
+        self._system_move_guard_timer.setInterval(self._SYSTEM_MOVE_GUARD_MS)
+        self._system_move_guard_timer.timeout.connect(self._clear_system_move_pending)
+        self._drag_optimizing = False
+        self._mood_sync_generation = 0
         self.state = {}
         self.current_mood = "idle"
         self._mood_reset_timer = QTimer(self)
@@ -1471,6 +1528,7 @@ class Live2DWindow(QWidget):
     def _reset_temporary_mood(self):
         if self.current_mood in PERSISTENT_MOODS:
             return
+        self._mood_sync_generation = getattr(self, "_mood_sync_generation", 0) + 1
         self.current_mood = "idle"
         if self.desktop_menu is not None:
             try:
@@ -1484,6 +1542,7 @@ class Live2DWindow(QWidget):
 
     def _accept_tap(self, mood):
         if isinstance(mood, str) and mood:
+            self._mood_sync_generation = getattr(self, "_mood_sync_generation", 0) + 1
             self.current_mood = mood
             self._schedule_mood_reset(mood)
             if self.desktop_menu is not None:
@@ -1493,6 +1552,7 @@ class Live2DWindow(QWidget):
                     pass
 
     def set_mood(self, mood: str):
+        self._mood_sync_generation = getattr(self, "_mood_sync_generation", 0) + 1
         self.current_mood = mood
         self._schedule_mood_reset(mood)
         self.command("setMood", mood)
@@ -1558,40 +1618,243 @@ class Live2DWindow(QWidget):
     def resizeEvent(self, event):
         if hasattr(self, "view"):
             self.view.setGeometry(self.rect())
-        if self.speech_bubble is not None and self.speech_bubble.isVisible():
-            self.speech_bubble.reposition()
+        self._schedule_bubble_reposition(immediate=True)
         super().resizeEvent(event)
 
     def moveEvent(self, event):
-        if self.speech_bubble is not None and self.speech_bubble.isVisible():
-            self.speech_bubble.reposition()
+        self._schedule_bubble_reposition(immediate=False)
+        if not self.check and self.isVisible():
+            self._position_save_timer.start()
         super().moveEvent(event)
+
+    def nativeEvent(self, eventType, message):
+        if sys.platform == "win32" and ctypes is not None and bytes(eventType) == b"windows_generic_MSG":
+            try:
+                msg = ctypes.wintypes.MSG.from_address(int(message))
+            except (TypeError, ValueError, OSError):
+                msg = None
+            if msg is not None:
+                if msg.message == self._WM_ENTERSIZEMOVE:
+                    self._system_move_active = True
+                    self._clear_system_move_pending()
+                    self._begin_drag_optimization()
+                elif msg.message == self._WM_EXITSIZEMOVE:
+                    self._system_move_active = False
+                    self._end_drag_optimization()
+        return super().nativeEvent(eventType, message)
+
+    def _is_drag_in_progress(self) -> bool:
+        return bool(
+            getattr(self, "dragged", False)
+            or getattr(self, "_system_move_active", False)
+            or getattr(self, "_system_move_pending", False)
+            or getattr(self, "_drag_optimizing", False)
+        )
+
+    def _cancel_pending_focus(self):
+        self._pending_focus = None
+        timer = getattr(self, "_focus_timer", None)
+        if timer is not None:
+            timer.stop()
+
+    def _schedule_focus(self, x: float, y: float):
+        if not getattr(self, "ready", False) or self._is_drag_in_progress():
+            return
+        now = time.monotonic()
+        elapsed_ms = (now - getattr(self, "_last_focus_at", 0.0)) * 1000.0
+        timer = getattr(self, "_focus_timer", None)
+        if timer is None or (not timer.isActive() and elapsed_ms >= self._FOCUS_THROTTLE_MS):
+            self._pending_focus = None
+            self._last_focus_at = now
+            self.command("focus", x, y)
+            return
+        self._pending_focus = (x, y)
+        if not timer.isActive():
+            remaining = max(1, int(round(self._FOCUS_THROTTLE_MS - elapsed_ms)))
+            timer.start(remaining)
+
+    def _flush_pending_focus(self):
+        coords = getattr(self, "_pending_focus", None)
+        self._pending_focus = None
+        if coords is None or not getattr(self, "ready", False) or self._is_drag_in_progress():
+            return
+        self._last_focus_at = time.monotonic()
+        self.command("focus", coords[0], coords[1])
+
+    def _clear_system_move_pending(self):
+        self._system_move_pending = False
+        timer = getattr(self, "_system_move_guard_timer", None)
+        if timer is not None:
+            timer.stop()
+
+    def _begin_drag_optimization(self):
+        self._cancel_pending_focus()
+        if getattr(self, "_drag_optimizing", False):
+            return
+        self._drag_optimizing = True
+        view = getattr(self, "view", None)
+        if view is not None:
+            view.setUpdatesEnabled(False)
+        if getattr(self, "ready", False):
+            self.command("setPaused", True)
+
+    def _end_drag_optimization(self):
+        self._clear_system_move_pending()
+        was_optimizing = getattr(self, "_drag_optimizing", False)
+        self._drag_optimizing = False
+        if not was_optimizing:
+            return
+        view = getattr(self, "view", None)
+        if view is not None:
+            view.setUpdatesEnabled(True)
+            view.update()
+        if getattr(self, "ready", False):
+            self.command("setPaused", False)
+        self._schedule_bubble_reposition(immediate=True)
+        if not getattr(self, "check", False) and self.isVisible():
+            timer = getattr(self, "_position_save_timer", None)
+            if timer is not None:
+                timer.start()
+
+    def _schedule_drag_move(self, target: QPoint):
+        now = time.monotonic()
+        elapsed_ms = (now - getattr(self, "_last_drag_move_at", 0.0)) * 1000.0
+        timer = getattr(self, "_drag_move_timer", None)
+        if timer is None or (not timer.isActive() and elapsed_ms >= self._DRAG_MOVE_COALESCE_MS):
+            self._pending_drag_pos = None
+            self._last_drag_move_at = now
+            self.move(target)
+            return
+        self._pending_drag_pos = target
+        if not timer.isActive():
+            remaining = max(1, int(round(self._DRAG_MOVE_COALESCE_MS - elapsed_ms)))
+            timer.start(remaining)
+
+    def _flush_pending_drag_move(self):
+        timer = getattr(self, "_drag_move_timer", None)
+        if timer is not None:
+            timer.stop()
+        target = getattr(self, "_pending_drag_pos", None)
+        self._pending_drag_pos = None
+        if target is None:
+            return
+        self._last_drag_move_at = time.monotonic()
+        self.move(target)
+
+    def _schedule_bubble_reposition(self, *, immediate: bool = False):
+        bubble = getattr(self, "speech_bubble", None)
+        timer = getattr(self, "_bubble_reposition_timer", None)
+        if bubble is None or not bubble.isVisible():
+            if timer is not None:
+                timer.stop()
+            return
+        now = time.monotonic()
+        elapsed_ms = (now - getattr(self, "_last_bubble_reposition_at", 0.0)) * 1000.0
+        if immediate or timer is None or (not timer.isActive() and elapsed_ms >= self._BUBBLE_REPOSITION_MS):
+            if timer is not None:
+                timer.stop()
+            self._last_bubble_reposition_at = now
+            bubble.reposition()
+            return
+        if not timer.isActive():
+            remaining = max(1, int(round(self._BUBBLE_REPOSITION_MS - elapsed_ms)))
+            timer.start(remaining)
+
+    def _flush_bubble_reposition(self):
+        bubble = getattr(self, "speech_bubble", None)
+        if bubble is None or not bubble.isVisible():
+            return
+        self._last_bubble_reposition_at = time.monotonic()
+        bubble.reposition()
+
+    def _clear_drag_state(self):
+        self.tap_timer.stop()
+        drag_timer = getattr(self, "_drag_move_timer", None)
+        if drag_timer is not None:
+            drag_timer.stop()
+        self._pending_drag_pos = None
+        cancel_focus = getattr(self, "_cancel_pending_focus", None)
+        if cancel_focus is not None:
+            cancel_focus()
+        self.press_position = None
+        self.window_position = None
+        self.dragged = False
+        self.pending_tap = None
+
+    def _start_system_move(self) -> bool:
+        handle = self.windowHandle()
+        if handle is None or not hasattr(handle, "startSystemMove"):
+            return False
+        try:
+            started = bool(handle.startSystemMove())
+        except RuntimeError:
+            started = False
+        if started:
+            self._clear_drag_state()
+            self._system_move_pending = True
+            guard_timer = getattr(self, "_system_move_guard_timer", None)
+            if guard_timer is not None:
+                guard_timer.start()
+            self._position_save_timer.start()
+        return started
+
+    def _persist_position(self):
+        if self.check:
+            return
+        self.settings.setValue("position", self.pos())
+        self.settings.sync()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
+            self._cancel_pending_focus()
+            if not getattr(self, "_system_move_active", False):
+                self._end_drag_optimization()
             self.tap_timer.stop()
             self.pending_tap = None
             self.dragged = False
             self.press_position = event.globalPosition().toPoint()
             self.window_position = self.pos()
         elif event.button() == Qt.MouseButton.RightButton:
+            self._cancel_pending_focus()
             self.tap_timer.stop()
             self.pending_tap = None
             self.show_menu(event.globalPosition().toPoint())
 
     def mouseMoveEvent(self, event):
-        if self.press_position is not None and event.buttons() & Qt.MouseButton.LeftButton:
+        buttons = event.buttons()
+        if self.press_position is not None and buttons & Qt.MouseButton.LeftButton:
             current = event.globalPosition().toPoint()
             delta = current - self.press_position
             if not self.dragged and delta.x() * delta.x() + delta.y() * delta.y() >= 36:
                 self.dragged = True
+                if self._start_system_move():
+                    return
+                begin_opt = getattr(self, "_begin_drag_optimization", None)
+                if begin_opt is not None:
+                    begin_opt()
             if self.dragged:
-                self.move(self.window_position + delta)
-        else:
-            self.command("focus", event.position().x(), event.position().y())
+                target = self.window_position + delta
+                schedule_move = getattr(self, "_schedule_drag_move", None)
+                if schedule_move is not None:
+                    schedule_move(target)
+                else:
+                    self.move(target)
+        elif not (buttons & Qt.MouseButton.LeftButton):
+            is_dragging = getattr(self, "_is_drag_in_progress", None)
+            if is_dragging is not None and is_dragging():
+                return
+            schedule_focus = getattr(self, "_schedule_focus", None)
+            if schedule_focus is not None:
+                schedule_focus(event.position().x(), event.position().y())
+            else:
+                self.command("focus", event.position().x(), event.position().y())
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
+            if self.dragged:
+                flush_move = getattr(self, "_flush_pending_drag_move", None)
+                if flush_move is not None:
+                    flush_move()
             if self.press_position is not None and not self.dragged:
                 self.pending_tap = (event.position().x(), event.position().y())
                 interval = max(220, min(280, QApplication.doubleClickInterval()))
@@ -1599,21 +1862,31 @@ class Live2DWindow(QWidget):
             self.press_position = None
             self.window_position = None
             self.dragged = False
+            if not getattr(self, "_system_move_active", False):
+                end_opt = getattr(self, "_end_drag_optimization", None)
+                if end_opt is not None:
+                    end_opt()
         super().mouseReleaseEvent(event)
 
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-            self.tap_timer.stop()
-            self.pending_tap = None
-            self.press_position = None
-            self.window_position = None
-            self.dragged = False
+            self._clear_drag_state()
+            if not getattr(self, "_system_move_active", False):
+                self._end_drag_optimization()
             self.conversation_requested.emit()
             event.accept()
 
     def leaveEvent(self, event):
-        self.command("resetFocus")
+        self._cancel_pending_focus()
+        if not self._is_drag_in_progress():
+            self.command("resetFocus")
         super().leaveEvent(event)
+
+    def hideEvent(self, event):
+        self._system_move_active = False
+        self._clear_drag_state()
+        self._end_drag_optimization()
+        super().hideEvent(event)
 
     def wheelEvent(self, event):
         self.scale(1.08 if event.angleDelta().y() > 0 else 1 / 1.08)
@@ -1897,9 +2170,15 @@ class Live2DWindow(QWidget):
 
     def request_mood_sync(self):
         if self.ready and self.desktop_menu is not None:
-            self.view.page().runJavaScript("window.fireAgentLive2DState?.lastMood || ''", self._sync_menu_mood)
+            generation = getattr(self, "_mood_sync_generation", 0)
+            self.view.page().runJavaScript(
+                "window.fireAgentLive2DState?.lastMood || ''",
+                lambda mood, expected=generation: self._sync_menu_mood(mood, generation=expected),
+            )
 
-    def _sync_menu_mood(self, mood):
+    def _sync_menu_mood(self, mood, *, generation: int | None = None):
+        if generation is not None and generation != getattr(self, "_mood_sync_generation", 0):
+            return
         if not isinstance(mood, str) or not mood:
             return
         self.current_mood = mood
@@ -1953,8 +2232,12 @@ class Live2DWindow(QWidget):
                 self.speech_bubble = None
             self.poll.stop()
             self.deadline.stop()
-            self.tap_timer.stop()
-            self.settings.setValue("position", self.pos())
+            self._system_move_active = False
+            self._clear_drag_state()
+            self._end_drag_optimization()
+            self._bubble_reposition_timer.stop()
+            self._position_save_timer.stop()
+            self._persist_position()
             self.settings.setValue("width", self.width())
             self.settings.sync()
         QApplication.instance().quit()
@@ -1967,13 +2250,20 @@ _WEBENGINE_MEMORY_FLAGS = (
     "--disable-background-networking",
     "--disable-component-update",
 )
+_DIRECT_COMPOSITION_FLAGS = frozenset({
+    "--disable-direct-composition",
+    "--enable-direct-composition",
+})
 
 
 def _configure_webengine_memory() -> str:
     """Apply conservative Chromium memory flags before QApplication initializes WebEngine."""
     existing = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "").strip()
     tokens = existing.split() if existing else []
-    for flag in _WEBENGINE_MEMORY_FLAGS:
+    flags = _WEBENGINE_MEMORY_FLAGS
+    if os.name == "nt" and not any(token.split("=", 1)[0] in _DIRECT_COMPOSITION_FLAGS for token in tokens):
+        flags += ("--disable-direct-composition",)
+    for flag in flags:
         prefix = flag.split("=", 1)[0]
         if not any(token == flag or token.startswith(prefix + "=") for token in tokens):
             tokens.append(flag)
@@ -2070,6 +2360,11 @@ def run_desktop(*, check: bool = False, screenshot: Path | None = None) -> int:
                 window.poll.stop()
                 window.deadline.stop()
                 window.tap_timer.stop()
+                window._focus_timer.stop()
+                window._drag_move_timer.stop()
+                window._bubble_reposition_timer.stop()
+                window._system_move_guard_timer.stop()
+                window._position_save_timer.stop()
                 window.view.stop()
                 window.view.setUrl(QUrl("about:blank"))
             except RuntimeError:

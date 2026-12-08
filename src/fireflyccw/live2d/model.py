@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -25,28 +26,167 @@ VALID_MOODS = (
     "cute",
 )
 
+_CHAT_MOOD_CUES: tuple[tuple[str, tuple[str, ...], re.Pattern[str] | None], ...] = (
+    (
+        "ignite",
+        (
+            "点燃星海", "燃尽", "星海", "全力以赴", "绝不放弃", "迎战",
+            "萨姆", "失熵", "并肩作战", "决战", "燃起来", "冲锋",
+        ),
+        re.compile(r"\b(?:ignite|all out|never give up)\b"),
+    ),
+    (
+        "cat",
+        ("猫耳", "喵", "猫咪", "小猫", "猫猫", "蹭蹭"),
+        re.compile(r"\b(?:cat ears?|meow|kitty|kitten|nyan|neko|rua)\b"),
+    ),
+    (
+        "sunglasses",
+        (
+            "墨镜", "墨镜戴上", "戴墨镜", "帅呆", "酷毙", "低调耍帅",
+            "耍帅", "好酷", "太酷", "真酷", "帅气", "装酷", "拉风",
+        ),
+        re.compile(r"\b(?:sunglasses|shades|badass|so cool|super cool)\b"),
+    ),
+    (
+        "cry",
+        (
+            "流泪", "落泪", "哭出来", "痛哭", "眼泪", "哽咽",
+            "大哭", "哭了", "呜呜", "泪目", "破防",
+        ),
+        re.compile(r"\b(?:crying|tears|sobbing|weep|weeping)\b"),
+    ),
+    (
+        "sad",
+        (
+            "难过", "伤心", "孤独", "孤单", "失落", "心疼", "遗憾", "抱歉",
+            "寂寞", "对不起", "沮丧", "低落", "难受", "委屈", "可惜", "叹气",
+        ),
+        re.compile(r"\b(?:sad|lonely|sorry|apologize|heartbroken|depressed|regret)\b"),
+    ),
+    (
+        "angry",
+        (
+            "生气", "气死", "可恶", "过分", "哼", "不许", "欺负",
+            "讨厌", "烦死", "气人", "发火", "混蛋", "不讲理",
+        ),
+        re.compile(r"\b(?:angry|furious|annoying|unfair|mad at)\b"),
+    ),
+    (
+        "disdain",
+        (
+            "无语", "鄙夷", "嫌弃", "切，", "算了吧", "敷衍",
+            "白眼", "懒得理", "呵呵", "就这", "扯淡", "糊弄",
+        ),
+        re.compile(r"\b(?:speechless|ridiculous|meh|whatever|pathetic)\b"),
+    ),
+    (
+        "sweat",
+        (
+            "等、", "等一下", "尴尬", "不好意思", "汗", "咳咳", "哎呀", "手忙脚乱", "慌",
+            "好累", "太累", "累了", "累死", "累坏", "心累", "有点累", "真累", "很累", "挺累", "累瘫",
+            "疲惫", "熬夜", "崩溃", "报错", "卡住了", "卡壳", "头疼", "头痛", "加班", "赶工",
+            "焦头烂额", "糟了", "糟糕", "完蛋", "救命", "出错", "出问题", "异常", "死循环",
+            "翻车", "社死", "失误", "搞砸", "忘了", "忘带", "忘掉", "健忘", "差点忘", "给忘", "忘记了",
+            "忙不过来", "撑不住",
+        ),
+        re.compile(
+            r"\b(?:bug|bugs|error|errors|exception|traceback|crash|crashed|stuck|"
+            r"awkward|oops|uh oh|overtime|exhausted|tired|headache|panic|sweat|forgot)\b"
+        ),
+    ),
+    (
+        "blank",
+        (
+            "愣", "呆住", "居然", "竟然", "怎么会", "意外", "真的吗",
+            "震惊", "傻眼", "懵", "不敢相信", "没想到", "什么情况", "啥情况", "惊呆", "目瞪口呆",
+        ),
+        re.compile(r"\b(?:wait what|seriously|shocked|stunned|no way|unexpected)\b"),
+    ),
+    (
+        "watch",
+        (
+            "一起看", "星空", "夜空", "看星星", "看海", "晚风",
+            "看日落", "看晚霞", "看月亮", "赏月", "吹晚风", "眺望", "发呆",
+            "看风景", "看烟花", "看电影", "追番", "看剧", "陪你看",
+        ),
+        re.compile(r"\b(?:stargazing|sunset|night sky|watch together)\b"),
+    ),
+    (
+        "cute",
+        (
+            "可爱", "火萤", "喜欢你", "乖", "贴贴", "摸摸头",
+            "橡木蛋糕卷", "蛋糕卷", "甜点", "撒娇", "抱抱", "亲亲", "好甜", "心动",
+            "好萌", "太萌", "萌萌", "卖萌", "比心", "夸夸",
+        ),
+        re.compile(r"\b(?:cute|adorable|sweetie|cuddle|hug|love you|headpat)\b"),
+    ),
+    (
+        "happy",
+        (
+            "开心", "高兴", "太好了", "太棒了", "庆祝", "成功", "搞定", "哈哈", "嘻嘻", "嘿嘿",
+            "恭喜", "厉害", "好耶", "万岁", "真棒", "干得漂亮", "真漂亮", "完美", "顺利",
+            "赢了", "通关", "惊喜", "激动", "兴奋", "愉快", "快乐", "好棒", "超棒",
+            "太赞", "完成了", "解决了", "修好了",
+        ),
+        re.compile(
+            r"\b(?:happy|yay|awesome|congrats|congratulations|celebrate|success|"
+            r"succeeded|solved|nailed it|haha|hehe|hooray|great job|wonderful|fantastic|excited|glad)\b"
+        ),
+    ),
+    (
+        "thinking",
+        (
+            "想想", "想一想", "分析", "排查", "研究", "思路", "推理", "不确定", "考虑",
+            "思考", "琢磨", "判断", "对比", "比较一下", "方案", "原理", "机制", "逻辑",
+            "假设", "推测", "猜测", "估算", "权衡", "拆解", "梳理", "检查一下", "看一下",
+            "查一下", "可能原因", "一方面", "另一方面", "步骤", "结论", "建议先", "为什么",
+            "奇怪", "疑惑", "纳闷",
+        ),
+        re.compile(
+            r"\b(?:think|thinking|analyze|analysis|investigate|debug|reason|reasoning|"
+            r"consider|uncertain|hypothesis|compare|approach|tradeoff|probably|curious|wonder)\b"
+        ),
+    ),
+    (
+        "smile",
+        (
+            "晚安", "早安", "陪你", "吹吹风", "歇一会儿", "慢慢来", "辛苦了", "放心",
+            "早上好", "晚上好", "下午好", "中午好", "你好", "嗨，", "嗨！", "嗨~", "在呢", "我在呢",
+            "一直都在", "好的", "好呀", "好哒", "没问题", "明白", "知道了", "收到", "加油",
+            "谢谢", "感谢", "不客气", "别担心", "没事", "没关系", "休息", "喝口水",
+            "保重", "照顾好自己", "祝你", "欢迎", "随时", "陪着你", "不用谢", "安啦",
+            "挺好的", "不错",
+        ),
+        re.compile(
+            r"\b(?:good morning|good night|good afternoon|good evening|welcome|"
+            r"thanks|thank you|no problem|sure thing|understood|got it|take care|"
+            r"relax|rest well|cheer up)\b"
+        ),
+    ),
+)
+
+
+def _match_chat_mood(text: str) -> str | None:
+    if not text:
+        return None
+    normalized = text.lower()
+    for mood, keywords, pattern in _CHAT_MOOD_CUES:
+        if any(keyword in normalized for keyword in keywords):
+            return mood
+        if pattern is not None and pattern.search(normalized):
+            return mood
+    return None
+
 
 def infer_chat_mood(user_text: str, assistant_text: str, *, error: bool = False) -> str:
     if error:
         return "idle"
-
-    text = f"{assistant_text}\n{user_text}"
-    cues = (
-        ("ignite", ("点燃星海", "燃尽", "星海", "全力以赴", "绝不放弃", "迎战")),
-        ("cry", ("流泪", "落泪", "哭出来", "痛哭", "眼泪", "哽咽")),
-        ("sad", ("难过", "伤心", "孤独", "孤单", "失落", "心疼", "遗憾", "抱歉", "寂寞", "对不起")),
-        ("angry", ("生气", "气死", "可恶", "过分", "哼", "不许", "欺负")),
-        ("disdain", ("无语", "鄙夷", "嫌弃", "切，", "算了吧", "敷衍")),
-        ("sweat", ("等、", "等一下", "尴尬", "不好意思", "汗", "咳咳", "哎呀", "手忙脚乱", "慌")),
-        ("blank", ("愣", "呆住", "居然", "竟然", "怎么会", "意外", "真的吗")),
-        ("watch", ("一起看", "星空", "夜空", "看星星", "看海", "晚风")),
-        ("cute", ("可爱", "火萤", "喜欢你", "乖", "贴贴", "摸摸头")),
-        ("smile", ("晚安", "早安", "陪你", "吹吹风", "歇一会儿", "慢慢来", "辛苦了", "放心")),
+    return (
+        _match_chat_mood(assistant_text)
+        or _match_chat_mood(user_text)
+        or "happy"
     )
-    for mood, keywords in cues:
-        if any(keyword in text for keyword in keywords):
-            return mood
-    return "happy"
 
 
 @dataclass

@@ -292,6 +292,68 @@ if (!app.destroyed) throw new Error("pagehide did not dispose");
         self.assertEqual(infer_chat_mood("", "点燃星海", error=True), "idle")
         self.assertTrue(all(infer_chat_mood("", text) in VALID_MOODS for text in cases.values()))
 
+    def test_chat_mood_expanded_cues_and_assistant_priority(self):
+        expanded_cases = {
+            "cat": (
+                "猫耳戴上啦，喵~",
+                "这只小猫一直在蹭蹭你。",
+                "Look at these cat ears, meow!",
+            ),
+            "sunglasses": (
+                "墨镜戴上，低调耍帅一下。",
+                "这波操作也太酷毙了吧！",
+                "Put on the sunglasses, so cool.",
+            ),
+            "sweat": (
+                "这个报错让我头疼，代码又卡住了。",
+                "今天加班好累，差点崩溃了。",
+                "哎呀，我忘了带钥匙。",
+                "Hit a nasty bug and crashed again.",
+            ),
+            "thinking": (
+                "我来帮你分析一下这个方案的思路。",
+                "先排查一下原理，现在还不太确定。",
+                "Let me think and compare the two approaches.",
+            ),
+            "smile": (
+                "好的，没问题，随时叫我就行。",
+                "明白啦，谢谢你，今天也要加油。",
+                "你好呀，先喝口水休息一下。",
+            ),
+            "happy": (
+                "哈哈，太好了，终于全部搞定啦！",
+                "恭喜你顺利通关，真厉害！",
+                "Awesome, we solved it!",
+            ),
+        }
+        for mood, samples in expanded_cases.items():
+            for sample in samples:
+                with self.subTest(mood=mood, sample=sample):
+                    self.assertEqual(infer_chat_mood("", sample), mood)
+
+        # Assistant mood takes priority over conflicting cues in user_text.
+        self.assertEqual(
+            infer_chat_mood("这个 bug 让我好崩溃", "哈哈太好了，终于修好搞定了！"),
+            "happy",
+        )
+        self.assertEqual(
+            infer_chat_mood("今天好难过", "别担心，我在呢，慢慢来。"),
+            "smile",
+        )
+        self.assertEqual(
+            infer_chat_mood("怎么又报错了", "墨镜戴上，是不是帅呆了！"),
+            "sunglasses",
+        )
+
+        # When assistant_text has no mood cue, fall back to user_text.
+        self.assertEqual(infer_chat_mood("给我看看猫耳", "你看这样怎么样？"), "cat")
+        self.assertEqual(infer_chat_mood("这里报错卡住了", "我记下了。"), "sweat")
+
+        # Word-boundary and substring false-positive guards.
+        for neutral in ("category list", "encrypt payload", "ambassador", "累计结果", "难忘的回忆", "最终答复：文件已写入。"):
+            with self.subTest(neutral=neutral):
+                self.assertEqual(infer_chat_mood("开始", neutral), "happy")
+
     def test_invalid_or_incomplete_live2d_models_disable_cleanly(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

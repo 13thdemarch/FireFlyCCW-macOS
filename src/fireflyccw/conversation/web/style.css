@@ -662,8 +662,7 @@ body.reviewing .ambient-stage-canvas { display: none; }
   justify-content: center;
   padding: 0 24px;
   border-bottom: 1px solid var(--line);
-  background: var(--glass);
-  backdrop-filter: blur(16px) saturate(140%);
+  background: var(--surface);
   box-shadow: inset 0 1px 0 var(--highlight-top);
   z-index: 2;
 }
@@ -3596,18 +3595,14 @@ body:is([data-app-mode="writing"], [data-app-mode="code"]) .welcome-writing-acti
 
 /* Shared surfaces and motion; hidden state remains owned by the existing controllers. */
 :is(#settings-dialog, #model-picker, #project-dialog, #confirm-dialog) {
-  background: var(--glass);
-  backdrop-filter: blur(16px) saturate(140%);
+  background: var(--surface);
 }
 dialog[open] { animation: dialogIn var(--dur-mid) var(--ease-spring); }
 dialog::backdrop {
-  backdrop-filter: blur(10px);
   animation: backdropIn var(--dur-mid) var(--ease);
 }
-#model-picker::backdrop { backdrop-filter: blur(2px); }
 .ff-select-menu {
-  background: var(--glass);
-  backdrop-filter: blur(16px) saturate(140%);
+  background: var(--surface);
   animation: panelFadeIn var(--dur-fast) var(--ease);
 }
 .context-status-popover { animation: dialogIn var(--dur-fast) var(--ease); }

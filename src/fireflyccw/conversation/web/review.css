@@ -416,8 +416,7 @@ body.reviewing .composer-area { display: none !important; }
   gap: 10px;
   padding: 9px 16px;
   border-bottom: 1px solid var(--line);
-  background: var(--glass);
-  backdrop-filter: blur(14px) saturate(140%);
+  background: var(--surface-subtle);
   min-width: 0;
 }
 .review-toolbar[hidden] { display: none; }
@@ -1031,7 +1030,6 @@ body.reviewing .composer-area { display: none !important; }
 #review-workspace[data-presentation="docked"] .review-toolbar {
   padding: 5px 10px;
   gap: 6px;
-  backdrop-filter: none;
   background: var(--surface-subtle);
 }
 #review-workspace[data-presentation="docked"] #review-location,

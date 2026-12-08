@@ -27,11 +27,15 @@ from fireflyccw.conversation.store import (
     ConversationStore,
 )
 from fireflyccw.desktop import FireflyDesktopMenu, FireflySpeechBubble, Live2DWindow
+from fireflyccw.live2d.model import VALID_MOODS
 from fireflyccw.preferences import PreferencesBridge
 from fireflyccw.screen_companion import (
+    ALLOWED_COMPANION_MOODS,
     DesktopInteractionSession,
     ForegroundInfo,
     ScreenCompanionController,
+    _BUBBLE_PROMPT,
+    _SCREEN_PROMPT,
     reply_in_bubble_with_model,
     _build_companion_prompt,
     analyze_screen_with_model,
@@ -153,6 +157,86 @@ class ScreenCompanionUnitTests(unittest.TestCase):
         plain = parse_companion_reply("风吹过窗边，今天也辛苦你了。")
         self.assertTrue(plain["should_speak"])
         self.assertEqual(plain["mood"], "smile")
+
+    def test_allowed_companion_moods_and_prompts_cover_all_live2d_moods(self):
+        self.assertEqual(ALLOWED_COMPANION_MOODS, set(VALID_MOODS))
+        for mood in ("disdain", "cry", "ignite", "cat", "sunglasses"):
+            with self.subTest(mood=mood):
+                parsed = parse_companion_reply(json.dumps({
+                    "should_speak": True,
+                    "message": "测试情绪输出。",
+                    "mood": mood,
+                }, ensure_ascii=False))
+                self.assertEqual(parsed["mood"], mood)
+                self.assertIn(mood, _SCREEN_PROMPT)
+                self.assertIn(mood, _BUBBLE_PROMPT)
+
+    def test_bubble_history_replays_recorded_moods_and_falls_back_cleanly(self):
+        model = _StubVisionModel('{"message":"墨镜戴上，这把稳了。","mood":"sunglasses","quick_replies":["帅气"]}')
+        session = DesktopInteractionSession(
+            topic="写代码",
+            turns=[
+                {"role": "assistant", "content": "又报错了呀。", "mood": "sweat"},
+                {"role": "user", "content": "修好了"},
+                {"role": "assistant", "content": "无语，居然是少了个逗号。", "mood": "disdain"},
+                {"role": "user", "content": "再来一轮"},
+                {"role": "assistant", "content": "历史缺少 mood 字段"},
+                {"role": "assistant", "content": "非法 mood 字段", "mood": "unknown_mood"},
+                {"role": "user", "content": "冲呀"},
+            ],
+        )
+        result = reply_in_bubble_with_model(session, model=model)
+        self.assertEqual(result["mood"], "sunglasses")
+        ai_payloads = [
+            json.loads(msg.content)
+            for msg in model.calls[0]
+            if isinstance(msg, AIMessage)
+        ]
+        self.assertEqual(
+            [item["mood"] for item in ai_payloads],
+            ["sweat", "disdain", "smile", "smile"],
+        )
+
+    def test_controller_persists_real_mood_across_screen_and_bubble_turns(self):
+        replies = iter((
+            '{"should_speak": true, "message": "红字报错堆满屏幕啦。", "mood": "sweat", "topic": "报错"}',
+            '{"message": "别急，这波直接迎战搞定它！", "mood": "ignite", "quick_replies": ["冲"]}',
+            '{"message": "哼，总算老实跑通了。", "mood": "sunglasses", "quick_replies": ["漂亮"]}',
+        ))
+
+        class _SequencedModel(_StubVisionModel):
+            def invoke(self, messages):
+                self.calls.append(messages)
+                return AIMessage(content=next(replies))
+
+        model = _SequencedModel("")
+        ctrl = ScreenCompanionController(
+            screen_provider=lambda: _FakeScreen(QColor(40, 50, 60), (640, 360)),
+            model_factory=lambda: model,
+            foreground_provider=lambda: ForegroundInfo(title="main.py - VS Code", process_name="Code.exe"),
+        )
+        ctrl.memory_mode = "off"
+        self.addCleanup(ctrl.stop)
+
+        self.assertTrue(ctrl._run_check(manual=True))
+        ctrl._worker.wait(5000)
+        self.app.processEvents()
+        self.assertEqual(ctrl.session.turns[0]["mood"], "sweat")
+
+        self.assertTrue(ctrl.send_bubble_reply("好头疼"))
+        ctrl._worker.wait(5000)
+        self.app.processEvents()
+        first_bubble_ai = [json.loads(m.content) for m in model.calls[1] if isinstance(m, AIMessage)]
+        self.assertEqual([item["mood"] for item in first_bubble_ai], ["sweat"])
+        self.assertEqual(ctrl.session.turns[-1]["mood"], "ignite")
+
+        self.assertTrue(ctrl.send_bubble_reply("跑通了"))
+        ctrl._worker.wait(5000)
+        self.app.processEvents()
+        second_bubble_ai = [json.loads(m.content) for m in model.calls[2] if isinstance(m, AIMessage)]
+        self.assertEqual([item["mood"] for item in second_bubble_ai], ["sweat", "ignite"])
+        self.assertEqual(ctrl.session.turns[-1]["mood"], "sunglasses")
+        ctrl.stop()
 
     def test_structured_reply_keeps_observation_and_bounded_unique_quick_replies(self):
         parsed = parse_companion_reply(json.dumps({
