@@ -1831,6 +1831,7 @@ function applyPreferences(raw) {
     applyFontSize(preferencesState.font_size ?? 15);
   }
   if ($("theme-select")) $("theme-select").value = theme;
+  if ($("ui-language")) $("ui-language").value = preferencesState.ui_language || "zh-CN";
   if ($("theme-toggle")) {
     const label = theme === "dark" ? "切换浅色主题" : "切换深色主题";
     $("theme-toggle").title = label;
@@ -2477,6 +2478,32 @@ function selectSettingsSection(section) {
   }
 }
 if ($("theme-select")) $("theme-select").onchange = () => preferencesBridge.setValue("theme", $("theme-select").value, preferenceResult);
+if ($("ui-language")) {
+  $("ui-language").onchange = () => {
+    const value = $("ui-language").value === "en-US" ? "en-US" : "zh-CN";
+    const previous = window.FlyI18n ? window.FlyI18n.language() : "zh-CN";
+    preferencesBridge.setValue("ui_language", value, raw => {
+      const result = parseBridgePayload(raw, {ok: false, message: "界面语言保存失败。"});
+      preferenceResult(raw);
+      if (!result.ok || value === previous) return;
+      if (typeof preferencesBridge.i18nCatalog === "function") {
+        preferencesBridge.i18nCatalog(payload => {
+          try {
+            FlyI18n.setCatalog(JSON.parse(payload));
+            FlyI18n.apply();
+          } catch (error) {
+            // A corrupt catalog keeps the current language rather than breaking the switch.
+          }
+        });
+      }
+      const status = $("preferences-status");
+      if (status) {
+        status.textContent = "界面语言已切换；部分系统提示将在下次启动时切换。";
+        status.dataset.tone = "success";
+      }
+    });
+  };
+}
 function saveThemeColors(prefs) {
   preferencesBridge?.setThemeColors(JSON.stringify({
     color_preset: prefs.color_preset || "firefly",
@@ -3397,6 +3424,14 @@ $("settings-form").addEventListener("submit", event => {
     settingsStatus(result.message, result.ok ? "success" : "error");
   });
 });
+// The page starts hidden so the catalog is applied before the first paint.
+// If the bridge never answers (missing or corrupt catalog), reveal it anyway.
+let i18nBootFallback = 0;
+function revealPageAfterI18n() {
+  window.clearTimeout(i18nBootFallback);
+  document.documentElement.hidden = false;
+}
+i18nBootFallback = window.setTimeout(revealPageAfterI18n, 3000);
 new QWebChannel(qt.webChannelTransport, channel => {
   bridge = channel.objects.bridge;
   window.FireflyCode?.bind(bridge);
@@ -3421,6 +3456,21 @@ new QWebChannel(qt.webChannelTransport, channel => {
     $("hot-update").disabled = false;
     renderUpdateResult(result);
   });
+  if (typeof preferencesBridge.i18nCatalog === "function") {
+    preferencesBridge.i18nCatalog(payload => {
+      try {
+        FlyI18n.setCatalog(JSON.parse(payload));
+        FlyI18n.apply();
+      } catch (error) {
+        // An unreadable catalog keeps the Chinese source rather than blocking boot.
+      } finally {
+        revealPageAfterI18n();
+      }
+    });
+  } else {
+    // Older bridges have no catalog; show the Chinese source rather than a blank page.
+    revealPageAfterI18n();
+  }
   preferencesBridge.snapshot(raw => {
     applyPreferences(raw);
     if (!updateAutoChecked && preferencesState.auto_update_check !== false) {
