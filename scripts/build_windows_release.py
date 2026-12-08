@@ -338,6 +338,12 @@ def preinstall_bundled_python(
     if not python_exe.is_file():
         raise FileNotFoundError(f"Bundled python.exe not found: {python_exe}")
 
+    # Remove uv's PEP 668 EXTERNALLY-MANAGED marker from our private portable copy
+    # so both build-time preinstall and future in-app hot updates can install into app/python.
+    for marker in (python_dir / "EXTERNALLY-MANAGED", python_dir / "Lib" / "EXTERNALLY-MANAGED"):
+        if marker.is_file():
+            marker.unlink()
+
     env = dict(os.environ)
     env["UV_PYTHON_DOWNLOADS"] = "never"
     run_checked(
@@ -347,6 +353,7 @@ def preinstall_bundled_python(
             "install",
             "--python",
             str(python_exe),
+            "--break-system-packages",
             "--requirement",
             str(requirements_path),
         ],
@@ -360,6 +367,7 @@ def preinstall_bundled_python(
             "install",
             "--python",
             str(python_exe),
+            "--break-system-packages",
             "--no-deps",
             "--force-reinstall",
             str(wheel_path),

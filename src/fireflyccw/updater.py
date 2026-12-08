@@ -467,8 +467,8 @@ def _install_requirements(req_path: Path, *, uv: Path | None, runner=None, envir
     last_error = None
     for index in indexes:
         command = (
-            [str(uv), "pip", "install", "--python", sys.executable, "--requirement", str(req_path)]
-            if uv else [sys.executable, "-m", "pip", "install", "--requirement", str(req_path)]
+            [str(uv), "pip", "install", "--python", sys.executable, "--break-system-packages", "--requirement", str(req_path)]
+            if uv else [sys.executable, "-m", "pip", "install", "--break-system-packages", "--requirement", str(req_path)]
         )
         command += (["--default-index", index] if uv else ["--index-url", index])
         try:
@@ -552,8 +552,8 @@ def apply_hot_update(
             progress("installing", 15, "正在更新依赖…")
         _install_requirements(requirements, uv=uv, runner=runner, environ=environ)
     command = (
-        [str(uv), "pip", "install", "--python", sys.executable, "--no-deps", "--force-reinstall", str(wheel)]
-        if uv else [sys.executable, "-m", "pip", "install", "--no-deps", "--force-reinstall", str(wheel)]
+        [str(uv), "pip", "install", "--python", sys.executable, "--break-system-packages", "--no-deps", "--force-reinstall", str(wheel)]
+        if uv else [sys.executable, "-m", "pip", "install", "--break-system-packages", "--no-deps", "--force-reinstall", str(wheel)]
     )
     if progress:
         progress("installing", 60, "正在安装 FireFlyCCW wheel…")
