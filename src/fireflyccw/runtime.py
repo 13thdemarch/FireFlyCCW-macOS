@@ -27,6 +27,7 @@ from fireflyccw.api_profiles import (
     PROJECT_ROOT as DEFAULT_PROJECT_ROOT,
     data_paths,
 )
+from fireflyccw import platform_support
 from fireflyccw.context import ContextMeter, summarization_engine
 from fireflyccw.thinking import provider_reasoning
 from fireflyccw.memory.middleware import (
@@ -105,8 +106,8 @@ PROMPTS = {
         "可用 save_code_memory / query_code_memory / list_code_memory 持久化构建测试命令、架构约定和排错坑点，"
         "并遵守用户锁定的工程红线。"
         "回复简述实际修改的文件与结果；如输出推理或思考过程，使用中文。"
-        "在 Windows 上 run_command 运行于 PowerShell（非 bash），禁止使用 <<'EOF' heredoc 或 && 连接命令，请改用 ; 与简洁单行命令或独立脚本；工具调用参数必须保持简短且为合法 JSON，切勿把大段原始文本或整份 CSV 塞进命令参数。"
-        "当用户消息已直接附带文本/CSV/表格等附件资料要求分析时，优先直接基于附件内容分析回答，不要无意义地反复搜索无关仓库代码。"
+        + platform_support.shell_flavor_note()
+        + "当用户消息已直接附带文本/CSV/表格等附件资料要求分析时，优先直接基于附件内容分析回答，不要无意义地反复搜索无关仓库代码。"
         "当启用了联网工具时：需要精读官方文档、GitHub 页面或提取网页链接/图标地址时调用 fetch_web_page（可设 extract_links=True）；需要将公开 JSON/CSS/JS/SVG/素材等文件直接保存到工作区时调用 download_web_file；查找官方图标、品牌 Logo、网络原图时优先用 search_web_images + fetch_web_image 下载并在正文单独成行原样嵌入返回的 ![图注](firefly-figure://...) 以便用户直接预览和保存（需要落盘到仓库时可传 save_path 保存原始 SVG/PNG）；也可用 show_workspace_image 展示工作区内的本地图片或 SVG；如需 AI 绘制占位图或素材图且已配置生图模型，可调用 generate_image。不要在拥有检索、抓网页与下载工具时无故拒答。"
     ),
     "chat": (
