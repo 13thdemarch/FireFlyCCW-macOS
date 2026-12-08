@@ -1,5 +1,19 @@
 "use strict";
 const $ = id => document.getElementById(id);
+// The page starts hidden so the catalog is applied before the first paint.
+// This safety net is registered before the rest of the wiring: an uncaught
+// error anywhere below must not leave the window permanently blank.
+let i18nBootFallback = 0;
+let pageRevealed = false;
+function revealPageAfterI18n() {
+  if (pageRevealed) return;
+  pageRevealed = true;
+  window.clearTimeout(i18nBootFallback);
+  document.documentElement.hidden = false;
+}
+i18nBootFallback = window.setTimeout(revealPageAfterI18n, 3000);
+window.addEventListener("error", revealPageAfterI18n);
+window.addEventListener("unhandledrejection", revealPageAfterI18n);
 const isProjectMode = mode => window.FireflyCode?.isProjectMode ? window.FireflyCode.isProjectMode(mode) : (mode === "writing" || mode === "code");
 const parseBridgePayload = (raw, fallback = null) => window.FireflyBridgeUtils
   ? window.FireflyBridgeUtils.parseBridgeJson(raw, fallback)
@@ -1935,6 +1949,24 @@ function applyPreferences(raw) {
   if ($("clear-orphan-figures")) $("clear-orphan-figures").disabled = !(storage.orphan_figure_count > 0);
   if ($("clear-all-figures")) $("clear-all-figures").disabled = !(storage.figure_count > 0);
 }
+// Re-render the JS-composed settings surfaces so strings composed with
+// FlyI18n.t() pick up the new language. Only idempotent repaint helpers run:
+// renderSearchSettings/renderLiteratureSettings also reset the key inputs, so
+// their non-destructive sub-renderers are used instead of discarding drafts.
+function repaintTranslatedSurfaces() {
+  if (!settingsState) return;
+  renderAvatarCompanionModel();
+  if (settingsState.search) {
+    for (const provider of ["keenable", "tavily"]) renderSearchKey(provider);
+  }
+  if (settingsState.literature) {
+    for (const id of Object.keys(literatureProviders)) renderLiteratureKey(id);
+  }
+  renderModelRouting();
+  renderProviders();
+  updateCurrentModelLabel();
+  refreshStorageLists();
+}
 function updateStatusText(message, tone = "") {
   const status = $("update-status"); if (status) status.textContent = message || "";
   const badge = $("update-status-badge"); if (!badge) return;
@@ -2493,7 +2525,9 @@ if ($("ui-language")) {
             FlyI18n.apply();
           } catch (error) {
             // A corrupt catalog keeps the current language rather than breaking the switch.
+            return;
           }
+          repaintTranslatedSurfaces();
         });
       }
       const status = $("preferences-status");
@@ -3424,14 +3458,8 @@ $("settings-form").addEventListener("submit", event => {
     settingsStatus(result.message, result.ok ? "success" : "error");
   });
 });
-// The page starts hidden so the catalog is applied before the first paint.
-// If the bridge never answers (missing or corrupt catalog), reveal it anyway.
-let i18nBootFallback = 0;
-function revealPageAfterI18n() {
-  window.clearTimeout(i18nBootFallback);
-  document.documentElement.hidden = false;
-}
-i18nBootFallback = window.setTimeout(revealPageAfterI18n, 3000);
+// If the bridge never answers (missing or corrupt catalog), the boot safety
+// net registered at the top of this file reveals the page after 3 s.
 new QWebChannel(qt.webChannelTransport, channel => {
   bridge = channel.objects.bridge;
   window.FireflyCode?.bind(bridge);

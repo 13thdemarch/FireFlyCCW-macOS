@@ -72,6 +72,41 @@ def test_language_select_persists_the_preference(app_js):
     assert 'setValue("ui_language"' in app_js
 
 
+def test_boot_safety_net_is_registered_before_the_wiring(app_js):
+    timer = app_js.index("window.setTimeout(revealPageAfterI18n, 3000)")
+    on_error = app_js.index('window.addEventListener("error", revealPageAfterI18n)')
+    on_rejection = app_js.index(
+        'window.addEventListener("unhandledrejection", revealPageAfterI18n)'
+    )
+    wiring = app_js.index("new QWebChannel")
+    first_wiring = app_js.index('$("theme-select")')
+    assert timer < first_wiring < wiring
+    assert on_error < wiring
+    assert on_rejection < wiring
+    assert app_js.count("let i18nBootFallback = 0;") == 1, "duplicate boot fallback state"
+
+
+def test_language_switch_repaints_composed_screens(app_js):
+    start = app_js.index('$("ui-language").onchange')
+    handler = app_js[start:app_js.index("function saveThemeColors")]
+    assert handler.index("FlyI18n.setCatalog") < handler.index("FlyI18n.apply()")
+    assert handler.index("FlyI18n.apply()") < handler.index("repaintTranslatedSurfaces()")
+    body = _function_body(app_js, "repaintTranslatedSurfaces")
+    for entry_point in (
+        "renderAvatarCompanionModel",
+        "renderSearchKey",
+        "renderLiteratureKey",
+        "renderModelRouting",
+        "renderProviders",
+        "updateCurrentModelLabel",
+        "refreshStorageLists",
+    ):
+        assert entry_point + "(" in body, entry_point
+    # These reset key inputs and would discard an unsaved draft.
+    assert "renderSearchSettings(" not in body
+    assert "renderLiteratureSettings(" not in body
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node is needed for the i18n switch checks")
 def test_transcript_skip_zone_behaviour():
     result = subprocess.run(

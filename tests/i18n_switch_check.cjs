@@ -152,6 +152,95 @@ fly.apply();
 check("switching back to zh-CN keeps the transcript untouched", () =>
   assertEqual(transcriptText.nodeValue, "保存"));
 
+
+// --- app.js behaviour: boot reveal is idempotent, switch repaints screens ---
+
+const APP = fs.readFileSync(path.join(WEB, "app.js"), "utf8");
+
+function extractFunction(source, name) {
+  const start = source.indexOf("function " + name + "(");
+  if (start === -1) throw new Error("app.js has no function " + name);
+  let depth = 0;
+  for (let index = start; index < source.length; index += 1) {
+    const char = source[index];
+    if (char === "{") depth += 1;
+    else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, index + 1);
+    }
+  }
+  throw new Error("unbalanced braces in function " + name);
+}
+
+check("revealPageAfterI18n reveals once and is idempotent", () => {
+  const source = extractFunction(APP, "revealPageAfterI18n");
+  const win = {
+    clears: 0,
+    clearTimeout() { this.clears += 1; },
+  };
+  const doc = { documentElement: { hidden: true } };
+  const run = new Function(
+    "window",
+    "document",
+    "let i18nBootFallback = 5;\nlet pageRevealed = false;\n" +
+      source +
+      "\nrevealPageAfterI18n();\nrevealPageAfterI18n();" +
+      "\nreturn { hidden: document.documentElement.hidden, clears: window.clears };"
+  );
+  const result = run(win, doc);
+  assertEqual(result.hidden, false, "documentElement.hidden");
+  assertEqual(result.clears, 1, "clearTimeout calls");
+});
+
+function loadRepaint(state, providers) {
+  const source = extractFunction(APP, "repaintTranslatedSurfaces");
+  const calls = [];
+  const stubs = {
+    renderAvatarCompanionModel: () => calls.push("avatar"),
+    renderSearchKey: (provider) => calls.push("search:" + provider),
+    renderLiteratureKey: (id) => calls.push("literature:" + id),
+    renderModelRouting: () => calls.push("routing"),
+    renderProviders: () => calls.push("providers"),
+    updateCurrentModelLabel: () => calls.push("current-model"),
+    refreshStorageLists: () => calls.push("storage"),
+  };
+  const names = Object.keys(stubs);
+  const run = new Function(
+    "settingsState",
+    "literatureProviders",
+    ...names,
+    source + "\nrepaintTranslatedSurfaces();"
+  );
+  run(state, providers, ...names.map((name) => stubs[name]));
+  return calls;
+}
+
+check("the switch repaints every mounted composed-string surface", () => {
+  const calls = loadRepaint(
+    { search: {}, literature: {} },
+    { openalex: "openalex", crossref: "crossref" }
+  );
+  assertEqual(
+    calls.join(","),
+    [
+      "avatar",
+      "search:keenable",
+      "search:tavily",
+      "literature:openalex",
+      "literature:crossref",
+      "routing",
+      "providers",
+      "current-model",
+      "storage",
+    ].join(","),
+    "repaint call order"
+  );
+});
+
+check("the switch repaint is a no-op before the settings snapshot loads", () => {
+  assertEqual(loadRepaint(null, {}).length, 0, "calls without settingsState");
+});
+
 if (failures > 0) {
   console.error(failures + " i18n switch check(s) failed");
   process.exit(1);
