@@ -237,27 +237,41 @@ def make_open_logs_script(*, mode: str) -> str:
     )
 
 
-def make_user_guide(*, version: str, mode: str) -> str:
+def make_user_guide(*, version: str, mode: str, preinstalled: bool = False) -> str:
     if mode == "portable":
         data_desc = "当前解压目录内的 .fireflycw\\（绿色便携，换电脑直接拷贝整个文件夹即可）"
         log_desc = "当前目录内的 .fireflycw\\logs\\launcher.log（双击 open-logs.cmd 可直接打开）"
     else:
         data_desc = "%APPDATA%\\FireFlyCCW\\.fireflycw\\（卸载或覆盖升级不会删除你的聊天记录和配置）"
         log_desc = "%APPDATA%\\FireFlyCCW\\.fireflycw\\logs\\launcher.log（可在开始菜单点击 Open FireFlyCCW Logs）"
+    if mode == "portable" and preinstalled:
+        title = f"FireFlyCCW v{version} (Windows 全量免安装便携版) 使用说明"
+        step2 = (
+            "2. 开箱即用（全量离线包，无需下载依赖）\n"
+            "   - 本便携包已内置独立 Python 3.12 与全部运行依赖，解压后即可直接离线启动。\n"
+            "   - 双击 start-fireflyccw.cmd 直接启动 Live2D 与三模式对话窗口，无需等待依赖下载。\n"
+            "   - 打开界面无需先配置 API Key；进入软件后可在左下角「设置」中接入 DeepSeek、通义千问、\n"
+            "     智谱 GLM、Kimi、硅基流动、本地 Ollama 或 OpenAI/Anthropic 兼容接口。\n\n"
+        )
+    else:
+        title = f"FireFlyCCW v{version} ({'Windows 便携版' if mode == 'portable' else 'Windows 安装版'}) 使用说明"
+        step2 = (
+            "2. 首次启动自动安装依赖（无需梯子，正常联网即可）\n"
+            "   - 本包已内置 uv 与独立 Python 3.12 运行时，无需访问 GitHub 或手动装 Python。\n"
+            "   - 首次启动会自动从国内镜像源（清华大学 → 阿里云 → 腾讯云 → PyPI 官方源自动切换）\n"
+            "     下载运行依赖到程序自带的 .venv 目录，一般 15~60 秒完成，请耐心等待不要关闭黑框。\n"
+            "   - 安装完成后自动启动 Live2D 与三模式对话窗口；后续启动直接复用本地环境秒开。\n"
+            "   - 打开界面无需先配置 API Key；进入软件后可在左下角「设置」中接入 DeepSeek、通义千问、\n"
+            "     智谱 GLM、Kimi、硅基流动、本地 Ollama 或 OpenAI/Anthropic 兼容接口。\n\n"
+        )
     return (
-        f"FireFlyCCW v{version} ({'Windows 便携版' if mode == 'portable' else 'Windows 安装版'}) 使用说明\n"
+        title + "\n"
         "============================================================\n\n"
-        "1. 启动方法（免梯子直连）\n"
+        "1. 启动方法\n"
         "   - 便携版请先将压缩包完整解压到普通文件夹（不要在压缩包预览中直接双击）。\n"
         "   - 双击 start-fireflyccw.cmd（安装版可直接点桌面或开始菜单中的 FireFlyCCW 图标）。\n\n"
-        "2. 首次启动自动安装依赖（无需梯子，正常联网即可）\n"
-        "   - 本包已内置 uv 与独立 Python 3.12 运行时，无需访问 GitHub 或手动装 Python。\n"
-        "   - 首次启动会自动从国内镜像源（清华大学 → 阿里云 → 腾讯云 → PyPI 官方源自动切换）\n"
-        "     下载运行依赖到程序自带的 .venv 目录，一般 15~60 秒完成，请耐心等待不要关闭黑框。\n"
-        "   - 安装完成后自动启动 Live2D 与三模式对话窗口；后续启动直接复用本地环境秒开。\n"
-        "   - 打开界面无需先配置 API Key；进入软件后可在左下角「设置」中接入 DeepSeek、通义千问、\n"
-        "     智谱 GLM、Kimi、硅基流动、本地 Ollama 或 OpenAI/Anthropic 兼容接口。\n\n"
-        "3. 自定义镜像或代理（可选）\n"
+        + step2
+        + "3. 自定义镜像或代理（可选，用于热更新或环境修复）\n"
         "   - 如需指定自定义镜像或公司代理，可在终端设置环境变量后再启动：\n"
         "       set UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple\n"
         "       set HTTPS_PROXY=http://127.0.0.1:你的代理端口\n"
@@ -265,7 +279,7 @@ def make_user_guide(*, version: str, mode: str) -> str:
         "4. 修复环境与日志反馈\n"
         "   - 数据目录：" + data_desc + "\n"
         "   - 日志目录：" + log_desc + "\n"
-        "   - 若环境损坏或依赖异常，双击 repair-env.cmd 即可自动重建 .venv（不会删除聊天记录和配置）。\n"
+        "   - 若环境损坏或依赖异常，双击 repair-env.cmd 即可自动重建运行环境（不会删除聊天记录和配置）。\n"
         "   - 如遇启动失败，窗口会自动暂停并打印错误，请截图或将 launcher.log / desktop-error.log 提交至：\n"
         "     https://github.com/whereareme/FireFlyCCW/issues\n\n"
         "5. 许可与第三方资源声明\n"
@@ -310,6 +324,57 @@ def make_third_party_notices(python_dir_name: str | None) -> str:
     )
 
 
+def preinstall_bundled_python(
+    *,
+    repo_root: Path,
+    uv_exe: Path,
+    python_dir: Path,
+    wheel_path: Path,
+    requirements_path: Path,
+    stamp_text: str,
+) -> None:
+    """Install all locked runtime dependencies and fireflyccw wheel directly into the relocatable bundled Python."""
+    python_exe = python_dir / "python.exe"
+    if not python_exe.is_file():
+        raise FileNotFoundError(f"Bundled python.exe not found: {python_exe}")
+
+    env = dict(os.environ)
+    env["UV_PYTHON_DOWNLOADS"] = "never"
+    run_checked(
+        [
+            str(uv_exe),
+            "pip",
+            "install",
+            "--python",
+            str(python_exe),
+            "--requirement",
+            str(requirements_path),
+        ],
+        cwd=repo_root,
+        env=env,
+    )
+    run_checked(
+        [
+            str(uv_exe),
+            "pip",
+            "install",
+            "--python",
+            str(python_exe),
+            "--no-deps",
+            "--force-reinstall",
+            str(wheel_path),
+        ],
+        cwd=repo_root,
+        env=env,
+    )
+    run_checked(
+        [str(python_exe), "-c", "import fireflyccw, PySide6, deepagents"],
+        cwd=repo_root,
+        env=env,
+    )
+    write_crlf(python_dir / ".fireflyccw-env-stamp", stamp_text + "\n", encoding="ascii")
+
+
 def populate_bundle(
     *,
     repo_root: Path,
@@ -321,6 +386,7 @@ def populate_bundle(
     mode: str,
     bundled_uv: Path | None,
     bundled_python_dir: Path | None,
+    preinstall_deps: bool = False,
 ) -> None:
     if target_dir.exists():
         shutil.rmtree(target_dir)
@@ -347,14 +413,31 @@ def populate_bundle(
         bin_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(bundled_uv, bin_dir / "uv.exe")
 
+    preinstalled = False
     if bundled_python_dir is not None:
         shutil.copytree(bundled_python_dir, app_dir / "python")
+        if preinstall_deps:
+            if bundled_uv is None:
+                raise RuntimeError("preinstall_deps requires bundled_uv.")
+            preinstall_bundled_python(
+                repo_root=repo_root,
+                uv_exe=bundled_uv,
+                python_dir=app_dir / "python",
+                wheel_path=wheel_path,
+                requirements_path=requirements_path,
+                stamp_text=stamp_text,
+            )
+            preinstalled = True
 
     write_crlf(target_dir / "start-fireflyccw.cmd", make_entry_launcher(mode=mode), encoding="ascii")
     write_crlf(target_dir / "start-live2d.cmd", make_live2d_alias(), encoding="ascii")
     write_crlf(target_dir / "repair-env.cmd", make_repair_launcher(mode=mode), encoding="ascii")
     write_crlf(target_dir / "open-logs.cmd", make_open_logs_script(mode=mode), encoding="ascii")
-    write_crlf(target_dir / "README-Windows.txt", make_user_guide(version=version, mode=mode), encoding="utf-8-sig")
+    write_crlf(
+        target_dir / "README-Windows.txt",
+        make_user_guide(version=version, mode=mode, preinstalled=preinstalled),
+        encoding="utf-8-sig",
+    )
     write_crlf(
         target_dir / "THIRD-PARTY-NOTICES.txt",
         make_third_party_notices(bundled_python_dir.name if bundled_python_dir else None),
@@ -495,6 +578,11 @@ def main() -> int:
         action="store_true",
         help="Skip bundling uv.exe and standalone Python 3.12 (produces a smaller online-only package).",
     )
+    parser.add_argument(
+        "--slim-portable",
+        action="store_true",
+        help="Skip preinstalling Python dependencies into the portable ZIP (online first-launch mode).",
+    )
     args = parser.parse_args()
 
     repo_root = args.source_root.resolve()
@@ -545,6 +633,7 @@ def main() -> int:
         mode="portable",
         bundled_uv=bundled_uv,
         bundled_python_dir=bundled_python_dir,
+        preinstall_deps=not args.no_bundle_runtime and not args.slim_portable,
     )
     portable_zip = create_portable_zip(
         portable_dir,

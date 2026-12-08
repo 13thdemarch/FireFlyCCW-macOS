@@ -451,3 +451,63 @@ def test_packaged_runtime_launcher_uses_bundled_python_and_falls_back_mirrors(tm
     assert "Mirror failed with exit code 2; trying next mirror" in log_text
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows .cmd launcher tests")
+def test_runtime_launcher_uses_preinstalled_bundled_python_offline(tmp_path: Path):
+    bundle = tmp_path / "FireFlyCCW (offline full)"
+    app_dir = bundle / "app"
+    bundled_py_dir = app_dir / "python"
+    bundled_py_dir.mkdir(parents=True)
+    shutil.copy2(REPO_ROOT / "packaging" / "windows" / "runtime-launcher.cmd", app_dir / "runtime-launcher.cmd")
+    (app_dir / "fireflyccw-0.1.2-py3-none-any.whl").write_bytes(b"fake-wheel")
+    (app_dir / "requirements.lock.txt").write_text("pydantic==2.12.0\r\n", encoding="utf-8")
+    (app_dir / "package-stamp.txt").write_text("0.1.2-fullstamp\r\n", encoding="ascii")
+    (bundled_py_dir / ".fireflyccw-env-stamp").write_text("0.1.2-fullstamp\r\n", encoding="ascii")
+    # Reuse the active venv python launcher + its pyvenv.cfg so `app/python/python.exe -c "import fireflyccw"` works.
+    shutil.copy2(sys.executable, bundled_py_dir / "python.exe")
+    venv_cfg = Path(sys.executable).resolve().parent.parent / "pyvenv.cfg"
+    if venv_cfg.is_file():
+        shutil.copy2(venv_cfg, app_dir / "pyvenv.cfg")
+    else:
+        (app_dir / "pyvenv.cfg").write_text(f"home = {sys.base_prefix}\r\n", encoding="utf-8")
+    # Point PYTHONPATH to repo src so the standalone copied exe can import fireflyccw in this unit test.
+    entry = bundle / "start-fireflyccw.cmd"
+    entry.write_text(
+        "@echo off\r\n"
+        "setlocal\r\n"
+        "set \"FIREFLY_DIST_MODE=portable\"\r\n"
+        "call \"%~dp0app\\runtime-launcher.cmd\" %*\r\n"
+        "exit /b %ERRORLEVEL%\r\n",
+        encoding="ascii",
+    )
+
+    env = {
+        "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+        "COMSPEC": os.environ.get("COMSPEC", r"C:\Windows\System32\cmd.exe"),
+        "PATH": os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32"),
+        "PYTHONPATH": str(REPO_ROOT / "src"),
+        "TEMP": str(tmp_path),
+        "TMP": str(tmp_path),
+        "APPDATA": str(tmp_path / "appdata"),
+        "USERPROFILE": str(tmp_path / "home"),
+        "LOCALAPPDATA": str(tmp_path / "local"),
+        "FIREFLY_NO_AUTO_INSTALL": "1",
+        "FIREFLY_SETUP_ONLY": "1",
+        "FIREFLY_NO_PAUSE": "1",
+    }
+
+    result = subprocess.run(
+        f'cmd.exe /c ""{entry}" "',
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        env=env,
+        timeout=20,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (bundle / ".venv").exists()
+    log_text = (bundle / ".fireflycw" / "logs" / "launcher.log").read_text(encoding="utf-8", errors="replace")
+    assert "Using preinstalled bundled Python environment." in log_text
+
+
+

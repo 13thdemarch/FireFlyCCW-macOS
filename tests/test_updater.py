@@ -282,6 +282,36 @@ def test_preferences_skip_update_version_and_changelog_section(tmp_path):
     assert prefs.current()["skipped_update_version"] == ""
 
 
+def test_hot_update_syncs_preinstalled_bundled_python_stamp(monkeypatch, tmp_path):
+    bundle = tmp_path / "portable"
+    app_root = bundle / "app"
+    bundled_py = app_root / "python"
+    bundled_py.mkdir(parents=True)
+    (bundled_py / ".fireflyccw-env-stamp").write_text("0.1.1-old\r\n", encoding="ascii")
+    wheel_bytes = b"wheel-0.1.3"
+    wheel_hash = hashlib.sha256(wheel_bytes).hexdigest()
+    wheel_path = tmp_path / "fireflyccw-0.1.3-py3-none-any.whl"
+    wheel_path.write_bytes(wheel_bytes)
+    monkeypatch.setattr(updater, "deployment_info", lambda **kwargs: {
+        "can_hot_update": True,
+        "hot_update_reason": "",
+        "app_root": app_root,
+        "bundle_root": bundle,
+        "venv_root": bundle / ".venv",
+    })
+    monkeypatch.setattr(updater, "_download", lambda *args, **kwargs: wheel_path)
+    monkeypatch.setattr(updater, "_run", lambda *args, **kwargs: None)
+    result = updater.apply_hot_update({
+        "version": "0.1.3",
+        "wheel": {"filename": wheel_path.name, "url": "https://example.com/wheel.whl", "sha256": wheel_hash},
+    }, data_root=bundle)
+    assert result["ok"]
+    pkg_stamp = (app_root / "package-stamp.txt").read_bytes()
+    assert pkg_stamp.startswith(b"0.1.3-")
+    assert (bundled_py / ".fireflyccw-env-stamp").read_bytes() == pkg_stamp
+    assert not (bundle / ".venv").exists()
+
+
 def test_update_notes_dialog_popup_markdown_skip_and_apply_in_webengine(tmp_path):
     import json
     import os

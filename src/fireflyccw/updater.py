@@ -585,12 +585,23 @@ def apply_hot_update(
             except OSError as error:
                 temporary.unlink(missing_ok=True)
                 raise UpdateError("写入更新标记失败。") from error
+        stamp_targets = []
         venv_root = deployment["venv_root"]
         if venv_root is not None and venv_root.is_dir():
-            temporary = venv_root / ".fireflyccw-env-stamp.tmp"
+            stamp_targets.append(venv_root / ".fireflyccw-env-stamp")
+        bundled_py_dir = app_root / "python"
+        bundled_py_stamp = bundled_py_dir / ".fireflyccw-env-stamp"
+        try:
+            running_from_bundled_py = bundled_py_dir.is_dir() and Path(sys.executable).resolve().is_relative_to(bundled_py_dir.resolve())
+        except OSError:
+            running_from_bundled_py = False
+        if bundled_py_dir.is_dir() and (running_from_bundled_py or bundled_py_stamp.is_file()):
+            stamp_targets.append(bundled_py_stamp)
+        for env_stamp_path in stamp_targets:
+            temporary = env_stamp_path.with_name(f".{env_stamp_path.name}.tmp")
             try:
                 temporary.write_bytes(stamp_bytes)
-                os.replace(temporary, venv_root / ".fireflyccw-env-stamp")
+                os.replace(temporary, env_stamp_path)
             except OSError as error:
                 temporary.unlink(missing_ok=True)
                 raise UpdateError("写入环境标记失败。") from error
