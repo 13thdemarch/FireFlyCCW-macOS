@@ -37,11 +37,16 @@ def test_swept_scripts_have_no_untranslated_chinese_literals():
     assert not offenders, "untranslated CJK literals:\n" + format_report(results)
 
 
-def test_translated_literals_have_catalog_entries():
-    entries = catalog()
+def missing_catalog_entries(results, entries):
+    """Translated keys without a catalogue entry, CJK or not.
+
+    Completeness is deliberately independent of the CJK filter: a source string
+    like ``"{label}：{model}"`` carries Chinese punctuation but no Han character,
+    so it still has to be present in ``en-US.json``.
+    """
     missing = []
-    for name in SWEPT:
-        for literal in scan_js_file(WEB / name, ALLOWLIST).translated:
+    for result in results:
+        for literal in result.translated:
             if literal.has_substitution:
                 missing.append(
                     f"{literal.path}:{literal.line}: template with interpolation must be "
@@ -49,6 +54,14 @@ def test_translated_literals_have_catalog_entries():
                 )
             elif literal.text not in entries:
                 missing.append(f"{literal.path}:{literal.line}: {literal.text!r}")
+    return missing
+
+
+def test_translated_literals_have_catalog_entries():
+    missing = missing_catalog_entries(
+        [scan_js_file(WEB / name, ALLOWLIST) for name in SWEPT],
+        catalog(),
+    )
     preview = "\n".join(missing[:30])
     hidden = len(missing) - 30
     if hidden > 0:
@@ -56,8 +69,26 @@ def test_translated_literals_have_catalog_entries():
     assert not missing, "translated literals missing from en-US.json:\n" + preview
 
 
-def _source_scan(source, allowlist=ALLOWLIST):
-    return scan_js_source(source, "sample.js", allowlist)
+def test_non_cjk_keys_translate_to_ascii_punctuation():
+    entries = catalog()
+    for key in ("{action} {name}", "{label}：{model}", "{source}：{message}"):
+        value = entries[key]
+        assert "：" not in value and "，" not in value, f"{key!r} keeps Chinese punctuation: {value!r}"
+
+
+def test_non_cjk_key_missing_from_catalog_is_reported():
+    result = _source_scan(
+        "const t = FlyI18n.t;\n"
+        'const a = t("{label}：{model}", { label: "x", model: "y" });\n'
+    )
+    assert [literal.text for literal in result.translated] == ["{label}：{model}"]
+    assert missing_catalog_entries([result], {}) == [
+        "sample.js:2: '{label}：{model}'"
+    ]
+
+
+def _source_scan(source, allowlist=ALLOWLIST, aliases=()):
+    return scan_js_source(source, "sample.js", allowlist, aliases)
 
 
 def test_scanner_flags_untranslated_and_classifies_wrapped_literals():
@@ -85,6 +116,26 @@ def test_scanner_accepts_alias_bound_to_fly_i18n_t():
     assert {literal.text for literal in result.translated} == {"别名", "带参数 {n}"}
 
 
+def test_scanner_detects_differently_named_alias_bound_to_fly_i18n_t():
+    result = _source_scan(
+        "const tr = FlyI18n.t;\n"
+        'const a = tr("别名");\n'
+        'const b = tr("另一个");\n'
+    )
+    assert result.offenders == []
+    assert {literal.text for literal in result.translated} == {"别名", "另一个"}
+
+
+def test_scanner_accepts_an_explicit_alias_name():
+    result = _source_scan(
+        "const tr = t;\n"
+        'const a = tr("别名");\n',
+        aliases=("tr",),
+    )
+    assert result.offenders == []
+    assert [literal.text for literal in result.translated] == ["别名"]
+
+
 def test_scanner_ignores_comments_regexes_and_ascii_literals():
     result = _source_scan(
         '// "注释里的中文"\n'
@@ -110,6 +161,28 @@ def test_scanner_translates_each_literal_inside_template_interpolation():
     )
     assert [literal.text for literal in result.translated] == ["内"]
     assert {literal.text for literal in result.offenders} == {" 剩余  项"}
+
+
+def test_scanner_keeps_a_multiline_template_with_the_comment_above_it():
+    result = _source_scan(
+        "// i18n: keep product name\n"
+        "const a = `第一行\n第二行`;\n"
+    )
+    assert result.offenders == []
+    assert [literal.text for literal in result.kept] == ["第一行\n第二行"]
+
+
+def test_scanner_rejects_concatenated_arguments_to_t():
+    result = _source_scan(
+        "const t = FlyI18n.t;\n"
+        'const a = t("前缀" + value);\n'
+        'const b = t(value + "后缀");\n'
+        'const c = t("正常");\n'
+        'const d = t("模板 {n}", { n: 1 });\n'
+    )
+    assert {literal.text for literal in result.offenders} == {"前缀", "后缀"}
+    assert {literal.text for literal in result.concatenated} == {"前缀", "后缀"}
+    assert {literal.text for literal in result.translated} == {"正常", "模板 {n}"}
 
 
 def test_scanner_allowlist_and_keep_are_exact_opt_outs():

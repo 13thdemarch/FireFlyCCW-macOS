@@ -1216,7 +1216,7 @@ function renderHistory() {
       toggle.textContent = expanded ? "⌄" : "›";
       toggle.setAttribute("aria-expanded", String(expanded));
       toggle.setAttribute("aria-controls", sessions.id);
-      toggle.setAttribute("aria-label", t("{action} {name}", {action: expanded ? t("折叠") : t("展开"), name: project.name}));
+      toggle.setAttribute("aria-label", t("{action} {name}", {action: expanded ? t("折叠") : t("展开"), name: project.name}).trim());
       toggle.onclick = () => { expandedProjects.set(project.id, !expanded); renderHistory(); };
       const name = document.createElement("button");
       name.type = "button";

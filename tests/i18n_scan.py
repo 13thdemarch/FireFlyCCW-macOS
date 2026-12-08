@@ -7,8 +7,28 @@ JavaScript (comments, strings, template literals, regular-expression literals
 and bracket nesting) to tell whether a literal sits directly inside a
 ``FlyI18n.t(...)`` call (or an alias bound to it).
 
-It is reused by ``tests/test_i18n_catalog_js.py`` and by
-``scripts/check_i18n.py``; keep it small and self-contained.
+Every literal is recorded, including ASCII-only ones: a key such as
+``"{label}：{model}"`` contains Chinese punctuation but no Han character, and
+it still needs a catalogue entry. Consumers filter with ``Literal.has_cjk``
+when they only care about Chinese copy.
+
+A literal is considered kept when ``// i18n: keep`` appears on its own start
+line (as a trailing comment) or on its own line immediately above it, so
+multi-line templates can be opted out by annotating the first line of the
+statement. A trailing comment on the previous line belongs to that line's
+statement and does not carry over.
+
+A literal passed to ``t()`` as part of a concatenation (for example
+``t("前缀" + value)``) is not a usable catalogue key; it is reported as
+untranslated and flagged with ``Literal.concatenated`` so the sweep fails
+loudly instead of letting Chinese survive inside a composed string.
+
+An alias is any identifier bound to ``FlyI18n.t`` (``const tr = FlyI18n.t``)
+or ``t`` destructured from ``FlyI18n``. Callers can pass extra names through
+``aliases`` when a file binds the function some other way.
+
+It is reused by ``tests/test_i18n_catalog_js.py``; keep it small and
+self-contained.
 """
 
 from __future__ import annotations
@@ -22,7 +42,8 @@ from typing import Iterable, Sequence
 CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 KEEP = re.compile(r"//\s*i18n:\s*keep\b")
 T_BINDING = re.compile(
-    r"\b(?:const|let|var)\s+t\s*=\s*(?:window\s*\.\s*)?FlyI18n\s*\.\s*t\b"
+    r"\b(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*"
+    r"(?:window\s*\.\s*)?FlyI18n\s*\.\s*t\b"
 )
 T_DESTRUCTURED = re.compile(
     r"\b(?:const|let|var)\s*\{\s*t(?:\s*,[^}]*)?\}\s*=\s*(?:window\s*\.\s*)?FlyI18n\b"
@@ -47,9 +68,9 @@ def has_cjk(text: str) -> bool:
     return bool(text and CJK.search(text))
 
 
-@dataclass(frozen=True)
+@dataclass
 class Literal:
-    """One CJK-bearing string or template literal found in a file."""
+    """One string or template literal found in a file."""
 
     path: str
     line: int
@@ -59,6 +80,8 @@ class Literal:
     kept: bool = False
     allowlisted: bool = False
     has_substitution: bool = False
+    has_cjk: bool = False
+    concatenated: bool = False
 
     @property
     def exempt(self) -> bool:
@@ -80,18 +103,25 @@ class ScanResult:
 
     @property
     def kept(self) -> list[Literal]:
-        return [item for item in self.literals if item.kept and not item.translated]
+        return [
+            item for item in self.literals
+            if item.has_cjk and item.kept and not item.translated
+        ]
 
     @property
     def allowlisted(self) -> list[Literal]:
         return [
             item for item in self.literals
-            if item.allowlisted and not item.translated and not item.kept
+            if item.has_cjk and item.allowlisted and not item.translated and not item.kept
         ]
 
     @property
     def offenders(self) -> list[Literal]:
-        return [item for item in self.literals if not item.exempt]
+        return [item for item in self.literals if item.has_cjk and not item.exempt]
+
+    @property
+    def concatenated(self) -> list[Literal]:
+        return [item for item in self.literals if item.concatenated]
 
     def summary(self) -> str:
         return (
@@ -102,7 +132,13 @@ class ScanResult:
 
 
 class _Lexer:
-    def __init__(self, source: str, path: str, allowlist: frozenset[str]):
+    def __init__(
+        self,
+        source: str,
+        path: str,
+        allowlist: frozenset[str],
+        aliases: Iterable[str] = (),
+    ):
         self.source = source
         self.path = path
         self.allowlist = allowlist
@@ -111,14 +147,19 @@ class _Lexer:
         self.stack: list[dict[str, object]] = []
         self.tokens: list[tuple[str, str]] = []
         self.literals: list[Literal] = []
-        self.t_bound = bool(T_BINDING.search(source) or T_DESTRUCTURED.search(source))
+        bound = set(T_BINDING.findall(source))
+        if T_DESTRUCTURED.search(source):
+            bound.add("t")
+        self.alias_names = bound | {str(name) for name in aliases}
 
     # -- helpers ---------------------------------------------------------
     def line_of(self, position: int) -> int:
         return bisect.bisect_right(self.line_starts, position)
 
     def line_text(self, position: int) -> str:
-        line = self.line_of(position)
+        return self.line_text_at(self.line_of(position))
+
+    def line_text_at(self, line: int) -> str:
         start = self.line_starts[line - 1]
         end = self.source.find("\n", start)
         return self.source[start:] if end < 0 else self.source[start:end]
@@ -132,34 +173,56 @@ class _Lexer:
         return bool(self.stack) and bool(self.stack[-1].get("t"))
 
     def is_t_call(self) -> bool:
-        if not self.tokens or self.tokens[-1] != ("ident", "t"):
+        if not self.tokens or self.tokens[-1][0] != "ident":
             return False
         if len(self.tokens) >= 3 and self.tokens[-2] == ("punct", "."):
             return self.tokens[-3] == ("ident", "FlyI18n")
-        return self.t_bound
+        return self.tokens[-1][1] in self.alias_names
+
+    def keep_comment_near(self, position: int) -> bool:
+        line = self.line_of(position)
+        if KEEP.search(self.line_text_at(line)):
+            return True
+        if line > 1:
+            above = self.line_text_at(line - 1)
+            # Only a comment-only line annotates the next statement; a trailing
+            # comment on the previous statement must not leak forward.
+            if above.lstrip().startswith("//") and KEEP.search(above):
+                return True
+        return False
+
+    def finalize(self, context: dict[str, object]) -> None:
+        if not context.get("t") or not context.get("concat"):
+            return
+        for index in context.get("literals", []):
+            literal = self.literals[index]
+            literal.translated = False
+            literal.concatenated = True
 
     def pop_to(self, opening: str) -> None:
         while self.stack:
             context = self.stack.pop()
+            self.finalize(context)
             if context.get("char") == opening:
                 return
 
     def record(self, position: int, text: str, kind: str, has_substitution: bool = False) -> None:
-        if not has_cjk(text):
-            return
-        translated = self.translated_here()
-        kept = bool(KEEP.search(self.line_text(position)))
-        allowlisted = text in self.allowlist
+        index = len(self.literals)
         self.literals.append(Literal(
             path=self.path,
             line=self.line_of(position),
             text=text,
             kind=kind,
-            translated=translated,
-            kept=kept,
-            allowlisted=allowlisted,
+            translated=self.translated_here(),
+            kept=self.keep_comment_near(position),
+            allowlisted=text in self.allowlist,
             has_substitution=has_substitution,
+            has_cjk=has_cjk(text),
         ))
+        # Only a literal directly in this call's argument frame can be part of
+        # its key; a literal nested in a params object is its own value.
+        if self.stack:
+            self.stack[-1].setdefault("literals", []).append(index)  # type: ignore[union-attr]
 
     # -- lexical scanning ------------------------------------------------
     def scan(self) -> ScanResult:
@@ -204,6 +267,10 @@ class _Lexer:
                 self.push("punct", char)
                 pos += 1
                 continue
+            if char == "+" and self.stack and self.stack[-1].get("t"):
+                # ``t("前缀" + value)`` composes the key at runtime; the literal
+                # is not a catalogue key, so the whole call stays untranslated.
+                self.stack[-1]["concat"] = True
             if char in ".,;:?+-*%&|^!~=<>":
                 self.push("punct", char)
                 pos += 1
@@ -308,25 +375,33 @@ def scan_js_source(
     source: str,
     path: str = "<memory>",
     allowlist: frozenset[str] = DEFAULT_ALLOWLIST,
+    aliases: Iterable[str] = (),
 ) -> ScanResult:
-    """Scan JavaScript source text for untranslated CJK literals."""
-    return _Lexer(source, path, allowlist).scan()
+    """Scan JavaScript source, recording every literal and its wrapper state.
+
+    ``aliases`` extends the automatically detected names bound to
+    ``FlyI18n.t`` (for example ``aliases=("tr",)`` when a file does
+    ``const tr = t``).
+    """
+    return _Lexer(source, path, allowlist, aliases).scan()
 
 
 def scan_js_file(
     path: str | Path,
     allowlist: frozenset[str] = DEFAULT_ALLOWLIST,
+    aliases: Iterable[str] = (),
 ) -> ScanResult:
     path = Path(path)
     source = path.read_text(encoding="utf-8")
-    return scan_js_source(source, str(path), allowlist)
+    return scan_js_source(source, str(path), allowlist, aliases)
 
 
 def scan_js_files(
     paths: Iterable[str | Path],
     allowlist: frozenset[str] = DEFAULT_ALLOWLIST,
+    aliases: Iterable[str] = (),
 ) -> list[ScanResult]:
-    return [scan_js_file(path, allowlist) for path in paths]
+    return [scan_js_file(path, allowlist, aliases) for path in paths]
 
 
 def format_report(
@@ -338,7 +413,8 @@ def format_report(
     for result in results:
         lines.append(result.summary())
         for literal in result.offenders[:max_examples]:
-            lines.append(f"  {literal.path}:{literal.line}: {literal.text!r}")
+            note = " [concatenated t() argument]" if literal.concatenated else ""
+            lines.append(f"  {literal.path}:{literal.line}: {literal.text!r}{note}")
         hidden = len(result.offenders) - max_examples
         if hidden > 0:
             lines.append(f"  ... and {hidden} more")
