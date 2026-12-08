@@ -1,0 +1,400 @@
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import io
+import json
+import urllib.error
+from pathlib import Path
+
+import pytest
+
+from fireflyccw import updater
+
+
+def test_version_comparison():
+    assert updater.is_newer_version("v0.1.2", "0.1.1")
+    assert updater.is_newer_version("0.1.2", "0.1.2-rc1")
+    assert not updater.is_newer_version("0.1.2-rc1", "0.1.2")
+    assert updater.parse_version("1.2") < updater.parse_version("1.2.1")
+
+
+def test_url_scheme_validation():
+    assert updater.validate_update_url("https://example.com/latest.json").startswith("https")
+    for url in ("file:///tmp/latest.json", "javascript:alert(1)", "latest.json"):
+        with pytest.raises(updater.UpdateError):
+            updater.validate_update_url(url)
+
+
+class FakeResponse:
+    def __init__(self, payload):
+        self._stream = io.BytesIO(payload)
+        self.headers = {"Content-Length": str(len(payload))}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self, size=-1):
+        return self._stream.read(size)
+
+
+def test_manifest_and_github_fallback(monkeypatch):
+    monkeypatch.delenv("FIREFLY_UPDATE_URL", raising=False)
+    release = {
+        "tag_name": "v0.2.0",
+        "body": "notes",
+        "html_url": "https://github.com/whereareme/FireFlyCCW/releases/tag/v0.2.0",
+        "assets": [{
+            "name": "fireflyccw-0.2.0-py3-none-any.whl",
+            "browser_download_url": "https://example.com/fireflyccw.whl",
+        }, {
+            "name": "SHA256SUMS.txt",
+            "browser_download_url": "https://example.com/SHA256SUMS.txt",
+        }],
+    }
+    calls = []
+
+    def fake_open(request, timeout=0):
+        calls.append(request.full_url)
+        if request.full_url.endswith("latest.json"):
+            raise urllib.error.HTTPError(request.full_url, 404, "missing", {}, None)
+        if request.full_url.endswith("SHA256SUMS.txt"):
+            return FakeResponse(("0" * 64 + "  fireflyccw-0.2.0-py3-none-any.whl\n").encode())
+        return FakeResponse(json.dumps(release).encode())
+
+    monkeypatch.setattr(updater.urllib.request, "urlopen", fake_open)
+    result = updater.resolve_update_manifest()
+    assert result["version"] == "0.2.0"
+    assert result["notes"] == "notes"
+    assert any("api.github.com" in url for url in calls)
+
+
+def test_hot_update_download_verify_and_stamp_sync(tmp_path, monkeypatch):
+    bundle = tmp_path / "bundle"
+    app = bundle / "app"
+    venv = bundle / ".venv"
+    app.mkdir(parents=True)
+    venv.mkdir()
+    (app / "requirements.lock.txt").write_text("old==1\n", encoding="utf-8")
+    wheel_bytes = b"new-wheel"
+    req_bytes = b"new==2\n"
+    wheel_hash = hashlib.sha256(wheel_bytes).hexdigest()
+    req_hash = hashlib.sha256(req_bytes).hexdigest()
+    payloads = {
+        "https://example.com/wheel.whl": wheel_bytes,
+        "https://example.com/requirements.lock.txt": req_bytes,
+    }
+
+    def fake_open(request, timeout=0):
+        return FakeResponse(payloads[request.full_url])
+
+    calls = []
+
+    def runner(command, env=None):
+        calls.append(command)
+        return None
+
+    monkeypatch.setattr(updater.urllib.request, "urlopen", fake_open)
+    monkeypatch.setattr(updater, "_find_uv", lambda *_args, **_kwargs: Path("uv.exe"))
+    result = updater.apply_hot_update(
+        {
+            "version": "0.2.0",
+            "release_url": "https://example.com/release",
+            "wheel": {"filename": "fireflyccw-0.2.0-py3-none-any.whl", "url": "https://example.com/wheel.whl", "sha256": wheel_hash},
+            "requirements": {"filename": "requirements.lock.txt", "url": "https://example.com/requirements.lock.txt", "sha256": req_hash},
+        },
+        data_root=tmp_path / "data",
+        bundle_root=bundle,
+        source_root=tmp_path,
+        runner=runner,
+    )
+    assert result["ok"]
+    assert (app / "fireflyccw-0.2.0-py3-none-any.whl").read_bytes() == wheel_bytes
+    assert (app / "requirements.lock.txt").read_bytes() == req_bytes
+    stamp = (app / "package-stamp.txt").read_text(encoding="ascii").strip()
+    expected_stamp = f"0.2.0-{hashlib.sha256(f'{wheel_hash}:{req_hash}'.encode('ascii')).hexdigest()[:12]}"
+    assert stamp == expected_stamp
+    assert (venv / ".fireflyccw-env-stamp").read_text(encoding="ascii").strip() == stamp
+    assert any("requirements.lock.txt" in " ".join(call) for call in calls)
+
+
+def test_requirements_install_falls_back_to_next_mirror(tmp_path):
+    req = tmp_path / "requirements.lock.txt"
+    req.write_text("demo==1\n", encoding="utf-8")
+    calls = []
+
+    def runner(command, env=None):
+        calls.append(command)
+        if "pypi.tuna.tsinghua.edu.cn" in " ".join(command):
+            raise RuntimeError("first mirror unavailable")
+
+    updater._install_requirements(
+        req,
+        uv=Path("uv.exe"),
+        runner=runner,
+        environ={},
+    )
+    assert any("mirrors.aliyun.com" in " ".join(command) for command in calls)
+
+
+def test_download_sha256_failure_deletes_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        updater.urllib.request,
+        "urlopen",
+        lambda request, timeout=0: FakeResponse(b"unexpected"),
+    )
+    target = tmp_path / "wheel.whl"
+    with pytest.raises(updater.UpdateError, match="SHA-256"):
+        updater._download(
+            "https://example.com/wheel.whl",
+            target,
+            timeout=15,
+            stage="verifying",
+            progress=None,
+            sha256="0" * 64,
+        )
+    assert not target.exists()
+
+
+def test_source_checkout_hot_update_guard(tmp_path):
+    (tmp_path / "pyproject.toml").write_text("[project]\nversion='0.1.0'\n", encoding="utf-8")
+    (tmp_path / ".git").mkdir()
+    with pytest.raises(updater.UpdateError, match="源码模式"):
+        updater.apply_hot_update(
+            {
+                "version": "0.2.0",
+                "wheel": {"filename": "x.whl", "url": "https://example.com/x.whl"},
+            },
+            data_root=tmp_path,
+            source_root=tmp_path,
+        )
+
+
+def test_restart_flag_for_standalone_preferences(tmp_path):
+    from PySide6.QtCore import QObject
+    from fireflyccw.preferences import PreferencesBridge
+
+    class Parent(QObject):
+        restart_requested = False
+
+        def __init__(self):
+            super().__init__()
+
+        def close(self):
+            return True
+
+    parent = Parent()
+    bridge = PreferencesBridge(parent, root=tmp_path)
+    result = json.loads(bridge.restartApplication())
+    assert result["ok"]
+    assert parent.restart_requested
+
+
+def test_build_release_manifest_output(tmp_path):
+    module_path = Path(__file__).parents[1] / "scripts" / "build_windows_release.py"
+    spec = importlib.util.spec_from_file_location("build_windows_release", module_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    wheel = tmp_path / "fireflyccw-0.2.0-py3-none-any.whl"
+    requirements = tmp_path / "requirements.lock.txt"
+    portable = tmp_path / "FireFlyCCW-v0.2.0-windows-portable.zip"
+    for path in (wheel, requirements, portable):
+        path.write_bytes(path.name.encode())
+    manifest_path = module.write_release_manifest(
+        tmp_path,
+        version="0.2.0",
+        python_version="3.12",
+        wheel=wheel,
+        requirements=requirements,
+        portable=portable,
+        installer=None,
+        release_base_url="https://example.com/releases/v0.2.0",
+        notes="release notes",
+    )
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["version"] == "0.2.0"
+    assert manifest["wheel"]["sha256"] == hashlib.sha256(wheel.read_bytes()).hexdigest()
+    assert manifest["requirements"]["size"] == requirements.stat().st_size
+    assert manifest["min_python"] == "3.12"
+
+
+def test_manifest_requires_sha256_and_rejects_traversal():
+    with pytest.raises(updater.UpdateError, match="SHA-256"):
+        updater._manifest_hashes({
+            "wheel": {"filename": "fireflyccw-1.0.0.whl", "sha256": ""},
+        })
+    with pytest.raises(updater.UpdateError):
+        updater._normalize_manifest({
+            "version": "1.0.0",
+            "wheel": {
+                "filename": "../fireflyccw-1.0.0.whl",
+                "url": "https://example.com/wheel.whl",
+                "sha256": "0" * 64,
+            },
+        })
+
+
+def test_requirements_install_uses_pip_index_url(tmp_path):
+    req = tmp_path / "requirements.lock.txt"
+    req.write_text("demo==1\\n", encoding="utf-8")
+    calls = []
+    updater._install_requirements(
+        req,
+        uv=None,
+        runner=lambda command, env=None: calls.append(command),
+        environ={"FIREFLY_PYPI_MIRRORS": "https://mirror.example/simple"},
+    )
+    assert "--index-url" in calls[0]
+
+
+def test_hot_update_allows_no_app_root(monkeypatch, tmp_path):
+    wheel_bytes = b"wheel"
+    wheel_hash = hashlib.sha256(wheel_bytes).hexdigest()
+    monkeypatch.setattr(updater, "deployment_info", lambda **kwargs: {
+        "can_hot_update": True, "hot_update_reason": "", "app_root": None,
+        "bundle_root": None, "venv_root": None,
+    })
+    wheel_path = tmp_path / "wheel.whl"
+    wheel_path.write_bytes(wheel_bytes)
+    monkeypatch.setattr(updater, "_download", lambda *args, **kwargs: wheel_path)
+    monkeypatch.setattr(updater, "_run", lambda *args, **kwargs: None)
+    result = updater.apply_hot_update({
+        "version": "1.0.0",
+        "wheel": {"filename": "fireflyccw-1.0.0.whl", "url": "https://example.com/wheel.whl", "sha256": wheel_hash},
+    }, data_root=tmp_path / "data")
+    assert result["ok"]
+
+
+def test_preferences_skip_update_version_and_changelog_section(tmp_path):
+    import json
+    from fireflyccw.preferences import PreferencesBridge
+
+    prefs = PreferencesBridge(None, root=tmp_path)
+    assert prefs.current()["skipped_update_version"] == ""
+    saved = json.loads(prefs.skipUpdateVersion("v0.1.2"))
+    assert saved["ok"]
+    assert prefs.current()["skipped_update_version"] == "0.1.2"
+    cleared = json.loads(prefs.skipUpdateVersion(""))
+    assert cleared["ok"]
+    assert prefs.current()["skipped_update_version"] == ""
+
+
+def test_update_notes_dialog_popup_markdown_skip_and_apply_in_webengine(tmp_path):
+    import json
+    import os
+    import time
+    import pytest
+    if os.environ.get("GITHUB_ACTIONS") == "true" and not os.environ.get("FIREFLY_RUN_GUI_TESTS"):
+        pytest.skip("Skip interactive QWebEngineView dialog test on headless GitHub Actions runner")
+    from PySide6.QtWidgets import QApplication
+    from fireflyccw.conversation.window import ConversationWindow
+
+    app = QApplication.instance() or QApplication([])
+    window = ConversationWindow(root=tmp_path)
+    loaded = {"ok": False}
+    window.view.loadFinished.connect(lambda ok: loaded.__setitem__("ok", bool(ok)))
+    window.show()
+
+    def pump(seconds: float = 0.05):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+
+    def wait_until(predicate, timeout: float = 8.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            app.processEvents()
+            if predicate():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def eval_js(script: str):
+        box = {"done": False, "value": None}
+
+        def cb(val):
+            box["value"] = val
+            box["done"] = True
+
+        window.view.page().runJavaScript(script, cb)
+        assert wait_until(lambda: box["done"], timeout=5.0), f"JS timed out: {script}"
+        return box["value"]
+
+    try:
+        assert wait_until(lambda: loaded["ok"], timeout=10.0)
+        assert wait_until(lambda: bool(eval_js("Boolean(window.preferencesBridge || document.getElementById('update-notes-dialog'))")))
+        pump(0.4)
+
+        sample_payload = {
+            "ok": True,
+            "operation": "check",
+            "available": True,
+            "current_version": "0.1.1",
+            "latest_version": "0.2.0",
+            "published_at": "2026-12-08T12:00:00Z",
+            "notes": "## 新功能\n- 新增 **流萤自动镜像** 与 `更新日志弹窗`\n- <script>window.__xss=1</script>安全过滤测试",
+            "release_url": "https://github.com/whereareme/FireFlyCCW/releases/tag/v0.2.0",
+            "can_hot_update": True,
+            "hot_update_reason": "",
+            "manifest": {"version": "0.2.0", "published_at": "2026-12-08T12:00:00Z"},
+        }
+
+        # 1. Auto check finds a newer version -> pops up release notes dialog safely.
+        eval_js("updateCheckMode = 'auto';")
+        window.preferences.updateCompleted.emit(json.dumps(sample_payload, ensure_ascii=False))
+        assert wait_until(lambda: bool(eval_js("Boolean(document.getElementById('update-notes-dialog')?.open)")))
+        dialog_info = json.loads(eval_js("""JSON.stringify((() => {
+            const notes = document.getElementById('update-dialog-notes');
+            return {
+                title: document.getElementById('update-dialog-title')?.textContent || '',
+                meta: document.getElementById('update-dialog-meta')?.textContent || '',
+                h3: notes?.querySelectorAll('h3').length || 0,
+                li: notes?.querySelectorAll('li').length || 0,
+                strong: notes?.querySelectorAll('strong').length || 0,
+                code: notes?.querySelectorAll('code').length || 0,
+                scripts: notes?.querySelectorAll('script').length || 0,
+                xss: Boolean(window.__xss),
+                applyHidden: document.getElementById('update-dialog-apply')?.hidden,
+            };
+        })())"""))
+        assert "v0.2.0" in dialog_info["title"]
+        assert "v0.1.1" in dialog_info["meta"] and "2026-12-08" in dialog_info["meta"]
+        assert dialog_info["h3"] == 1 and dialog_info["li"] == 2
+        assert dialog_info["strong"] == 1 and dialog_info["code"] == 1
+        assert dialog_info["scripts"] == 0 and not dialog_info["xss"]
+        assert dialog_info["applyHidden"] is False
+
+        # 2. Clicking "忽略此版本" persists skipped_update_version and closes dialog.
+        eval_js("document.getElementById('update-dialog-skip').click();")
+        assert wait_until(lambda: not bool(eval_js("Boolean(document.getElementById('update-notes-dialog')?.open)")))
+        assert wait_until(lambda: window.preferences.current()["skipped_update_version"] == "0.2.0")
+
+        # 3. Subsequent auto check for the skipped version stays quiet.
+        eval_js("updateCheckMode = 'auto';")
+        window.preferences.updateCompleted.emit(json.dumps(sample_payload, ensure_ascii=False))
+        pump(0.25)
+        assert not bool(eval_js("Boolean(document.getElementById('update-notes-dialog')?.open)"))
+
+        # 4. Manual check for the same version still opens the release notes dialog.
+        eval_js("updateCheckMode = 'manual';")
+        window.preferences.updateCompleted.emit(json.dumps(sample_payload, ensure_ascii=False))
+        assert wait_until(lambda: bool(eval_js("Boolean(document.getElementById('update-notes-dialog')?.open)")))
+
+        # 5. Progress + apply completion updates dialog progress and reveals restart button.
+        window.preferences.updateProgress.emit(json.dumps({
+            "stage": "downloading", "progress_percent": 65, "message": "正在下载更新包…",
+        }, ensure_ascii=False))
+        assert wait_until(lambda: eval_js("document.getElementById('update-dialog-progress-percent')?.textContent") == "65%")
+        window.preferences.updateCompleted.emit(json.dumps({
+            "ok": True, "operation": "apply", "message": "更新完成，请重启生效。",
+        }, ensure_ascii=False))
+        assert wait_until(lambda: eval_js("document.getElementById('update-dialog-restart')?.hidden") is False)
+        assert eval_js("document.getElementById('update-dialog-progress-percent')?.textContent") == "100%"
+    finally:
+        window.shutdown()
+        window.close()
+        app.processEvents()

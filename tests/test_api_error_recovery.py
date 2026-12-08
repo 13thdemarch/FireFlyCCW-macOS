@@ -93,6 +93,129 @@ class ErrorClassificationTests(unittest.TestCase):
         self.assertIn("等待模型响应超时", read_msg)
         self.assertNotIn("请检查地址与网络", read_msg)
 
+    def test_http_405_diagnostics_and_redirect_detection(self):
+        plain = connection_error(api_error("Method Not Allowed", status=405))
+        self.assertIn("HTTP 405", plain)
+        self.assertIn("接口协议", plain)
+        self.assertIn("/v1", plain)
+
+        post_req = httpx.Request("POST", "http://api.example.com/v1/chat/completions")
+        get_req = httpx.Request("GET", "https://api.example.com/v1/chat/completions")
+        redir_resp = httpx.Response(301, request=post_req, headers={"Location": str(get_req.url)})
+        final_resp = httpx.Response(405, request=get_req, history=[redir_resp])
+        err_https = api_error("Method Not Allowed", status=405)
+        err_https.response = final_resp
+        msg_https = connection_error(err_https)
+        self.assertIn("HTTP 405", msg_https)
+        self.assertIn("http://", msg_https)
+        self.assertIn("https://", msg_https)
+
+        other_req = httpx.Request("GET", "https://other.example.net/v1/chat/completions")
+        other_resp = httpx.Response(405, request=other_req, history=[redir_resp])
+        err_other = api_error("Method Not Allowed", status=405)
+        err_other.response = other_resp
+        msg_other = connection_error(err_other)
+        self.assertIn("HTTP 405", msg_other)
+        self.assertIn("地址跳转把 POST 转成了 GET", msg_other)
+
+    def test_settings_worker_auto_recovers_http_405_redirect_and_missing_v1(self):
+        import asyncio
+        import json
+        from fireflyccw.settings import SettingsWorker, configuration
+
+        with self.assertRaises(ValueError):
+            configuration(json.dumps({
+                "provider": "openai",
+                "base_url": "https://api.example.com/V1/CHAT/COMPLETIONS",
+                "api_key": "sk-test",
+                "model": "gpt-4o",
+                "system_role": "system",
+            }), {})
+        with self.assertRaises(ValueError):
+            configuration(json.dumps({
+                "provider": "openai",
+                "base_url": "https://api.example.com/v1/images/generations",
+                "api_key": "sk-test",
+                "model": "gpt-image-1",
+                "system_role": "system",
+            }), {})
+
+        # 1. Same-host http -> https 301 POST->GET redirect auto-upgrades and succeeds
+        seen_urls = []
+        post_req = httpx.Request("POST", "http://api.example.com/v1/chat/completions")
+        get_req = httpx.Request("GET", "https://api.example.com/v1/chat/completions")
+        redir = httpx.Response(301, request=post_req, headers={"Location": str(get_req.url)})
+        resp_405 = httpx.Response(405, request=get_req, history=[redir])
+
+        class _FakeModel:
+            def __init__(self, base_url):
+                self.base_url = base_url
+
+            async def ainvoke(self, _messages):
+                seen_urls.append(self.base_url)
+                if self.base_url.startswith("http://"):
+                    err = api_error("Method Not Allowed", status=405)
+                    err.response = resp_405
+                    raise err
+                return AIMessage(content="连接成功")
+
+        values = {
+            "FIREFLY_PROVIDER": "openai",
+            "FIREFLY_MODEL": "gpt-4o",
+            "OPENAI_BASE_URL": "http://api.example.com/v1",
+            "OPENAI_API_KEY": "sk-test",
+            "FIREFLY_OPENAI_SYSTEM_ROLE": "system",
+        }
+        worker = SettingsWorker("test", values, None)
+        with patch("fireflyccw.settings.make_model", side_effect=lambda _m, *, settings, **_: _FakeModel(settings["OPENAI_BASE_URL"])):
+            asyncio.run(worker.perform())
+        self.assertTrue(worker.result["ok"])
+        self.assertEqual(worker.result["suggested_base_url"], "https://api.example.com/v1")
+        self.assertEqual(seen_urls, ["http://api.example.com/v1", "https://api.example.com/v1"])
+
+        # 2. Cross-host redirect MUST NOT auto-retry (protects API key)
+        seen_cross = []
+        cross_req = httpx.Request("GET", "https://evil.example.net/v1/chat/completions")
+        cross_resp = httpx.Response(405, request=cross_req, history=[redir])
+
+        class _CrossModel:
+            def __init__(self, base_url):
+                self.base_url = base_url
+
+            async def ainvoke(self, _messages):
+                seen_cross.append(self.base_url)
+                err = api_error("Method Not Allowed", status=405)
+                err.response = cross_resp
+                raise err
+
+        worker_cross = SettingsWorker("test", values, None)
+        with patch("fireflyccw.settings.make_model", side_effect=lambda _m, *, settings, **_: _CrossModel(settings["OPENAI_BASE_URL"])):
+            asyncio.run(worker_cross.perform())
+        self.assertFalse(worker_cross.result["ok"])
+        self.assertEqual(seen_cross, ["http://api.example.com/v1"])
+        self.assertIn("HTTP 405", worker_cross.result["message"])
+
+        # 3. OpenAI subpath missing /v1 auto-retries with /v1 on 405
+        seen_v1 = []
+
+        class _SubpathModel:
+            def __init__(self, base_url):
+                self.base_url = base_url
+
+            async def ainvoke(self, _messages):
+                seen_v1.append(self.base_url)
+                if not self.base_url.endswith("/v1"):
+                    raise api_error("Method Not Allowed", status=405)
+                return AIMessage(content="连接成功")
+
+        subpath_values = {**values, "OPENAI_BASE_URL": "https://relay.example.com/openai"}
+        worker_v1 = SettingsWorker("test", subpath_values, None)
+        with patch("fireflyccw.settings.make_model", side_effect=lambda _m, *, settings, **_: _SubpathModel(settings["OPENAI_BASE_URL"])):
+            asyncio.run(worker_v1.perform())
+        self.assertTrue(worker_v1.result["ok"])
+        self.assertEqual(worker_v1.result["suggested_base_url"], "https://relay.example.com/openai/v1")
+        self.assertEqual(seen_v1, ["https://relay.example.com/openai", "https://relay.example.com/openai/v1"])
+
 
 class _FakeAgent:
     def __init__(self, streams):

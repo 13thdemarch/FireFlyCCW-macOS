@@ -288,6 +288,7 @@ class FireflyDesktopMenu(QWidget):
         self.theme_name = "light" if theme == "light" else "dark"
         self.accent = accent
         self.mood_buttons: dict[str, QPushButton] = {}
+        self.mirror_buttons: dict[str, QPushButton] = {}
         self._active_mood = getattr(owner, "current_mood", "idle")
         self.sync_timer = QTimer(self)
         self.sync_timer.setInterval(350)
@@ -443,6 +444,38 @@ class FireflyDesktopMenu(QWidget):
         theme_row.addWidget(theme_switch)
         layout.addLayout(theme_row)
 
+        mirror_row = QHBoxLayout()
+        mirror_row.setContentsMargins(0, 0, 0, 0)
+        mirror_row.setSpacing(6)
+        mirror_title = QLabel("朝向", card)
+        mirror_title.setObjectName("menuControlLabel")
+        mirror_row.addWidget(mirror_title)
+        mirror_row.addStretch(1)
+        mirror_switch = QFrame(card)
+        mirror_switch.setObjectName("menuStepper")
+        mirror_switch.setFixedHeight(26)
+        mirror_switch.setFixedWidth(136)
+        mirror_layout = QHBoxLayout(mirror_switch)
+        mirror_layout.setContentsMargins(2, 2, 2, 2)
+        mirror_layout.setSpacing(2)
+        active_mirror_mode = getattr(self.owner, "mirror_mode", "auto")
+        for label, mode, tip in (
+            ("自动", "auto", "根据屏幕左右区域自动镜像"),
+            ("默认", "normal", "固定保持默认朝向"),
+            ("镜像", "mirrored", "手动固定为水平镜像"),
+        ):
+            btn = QPushButton(label, mirror_switch)
+            btn.setObjectName("menuThemeBtn")
+            btn.setFixedHeight(20)
+            btn.setProperty("active", active_mirror_mode == mode)
+            btn.setToolTip(tip)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.clicked.connect(lambda _checked=False, value=mode: self._set_mirror_mode(value))
+            self.mirror_buttons[mode] = btn
+            mirror_layout.addWidget(btn, 1)
+        mirror_row.addWidget(mirror_switch)
+        layout.addLayout(mirror_row)
+
         quick_row = QHBoxLayout()
         quick_row.setContentsMargins(0, 0, 0, 0)
         quick_row.setSpacing(6)
@@ -590,6 +623,8 @@ class FireflyDesktopMenu(QWidget):
         self.setStyleSheet(self._stylesheet(t))
         self._refresh_style(self.dark_theme_btn)
         self._refresh_style(self.light_theme_btn)
+        for btn in self.mirror_buttons.values():
+            self._refresh_style(btn)
         self.card.update()
 
     def _set_theme(self, theme: str):
@@ -599,6 +634,17 @@ class FireflyDesktopMenu(QWidget):
             target = "light" if applied == "light" else "dark"
         accent = self.owner.current_accent() if hasattr(self.owner, "current_accent") else self.accent
         self.apply_theme(target, accent=accent)
+
+    def sync_mirror_mode(self, mode: str):
+        target = mode if mode in {"auto", "normal", "mirrored"} else "auto"
+        for key, btn in self.mirror_buttons.items():
+            btn.setProperty("active", key == target)
+            self._refresh_style(btn)
+
+    def _set_mirror_mode(self, mode: str):
+        if hasattr(self.owner, "set_mirror_mode"):
+            applied = self.owner.set_mirror_mode(mode)
+            self.sync_mirror_mode(applied)
 
     def _toggle_on_top(self):
         enabled = not self.owner.always_on_top
@@ -1242,7 +1288,8 @@ class FireflySpeechBubble(QWidget):
         geo = screen.availableGeometry()
         w, h = self.width(), self.height()
         outer_left, outer_top, outer_right, outer_bottom = self._OUTER_MARGINS
-        head_x = owner_geo.left() + int(owner_geo.width() * 0.46)
+        head_ratio = 0.54 if getattr(self.owner, "mirrored", False) else 0.46
+        head_x = owner_geo.left() + int(owner_geo.width() * head_ratio)
         head_y = owner_geo.top() + int(owner_geo.height() * 0.24)
         x = owner_geo.center().x() - w // 2
         y = owner_geo.top() - h + outer_bottom + min(24, int(owner_geo.height() * 0.09))
@@ -1420,6 +1467,11 @@ class Live2DWindow(QWidget):
         self.restart_requested = False
         self.settings = QSettings(str(data_root / "desktop.ini"), QSettings.Format.IniFormat)
         self.always_on_top = True if check else self.settings.value("always_on_top", True, type=bool)
+        saved_mirror_mode = str(self.settings.value("mirror_mode", "auto") or "auto").strip()
+        self.mirror_mode = "normal" if check else (
+            saved_mirror_mode if saved_mirror_mode in {"auto", "normal", "mirrored"} else "auto"
+        )
+        self.mirrored = False
         self.setWindowTitle("FireFlyCCW · 流萤")
         flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
         if self.always_on_top:
@@ -1436,6 +1488,7 @@ class Live2DWindow(QWidget):
         self.move(position if isinstance(position, QPoint) else default_position)
         if not any(s.availableGeometry().intersects(self.geometry()) for s in QApplication.screens()):
             self.move(default_position)
+        self.mirrored = self._should_mirror_for_screen(use_hysteresis=False)
 
         self.view = QWebEngineView(self)
         self.view.setStyleSheet("background: transparent;")
@@ -1587,6 +1640,7 @@ class Live2DWindow(QWidget):
             return
         if not self.ready:
             self.ready = True
+            self._update_auto_mirror(force_sync=True, use_hysteresis=False)
             print(f"Live2D ready: {self.state.get('modelName')}", flush=True)
         if self.check:
             if not self.verifying:
@@ -1618,10 +1672,16 @@ class Live2DWindow(QWidget):
     def resizeEvent(self, event):
         if hasattr(self, "view"):
             self.view.setGeometry(self.rect())
+        update_mirror = getattr(self, "_update_auto_mirror", None)
+        if update_mirror is not None:
+            update_mirror()
         self._schedule_bubble_reposition(immediate=True)
         super().resizeEvent(event)
 
     def moveEvent(self, event):
+        update_mirror = getattr(self, "_update_auto_mirror", None)
+        if update_mirror is not None:
+            update_mirror()
         self._schedule_bubble_reposition(immediate=False)
         if not self.check and self.isVisible():
             self._position_save_timer.start()
@@ -1710,6 +1770,9 @@ class Live2DWindow(QWidget):
             view.update()
         if getattr(self, "ready", False):
             self.command("setPaused", False)
+        update_mirror = getattr(self, "_update_auto_mirror", None)
+        if update_mirror is not None:
+            update_mirror()
         self._schedule_bubble_reposition(immediate=True)
         if not getattr(self, "check", False) and self.isVisible():
             timer = getattr(self, "_position_save_timer", None)
@@ -1900,6 +1963,58 @@ class Live2DWindow(QWidget):
         if not self.check:
             self.settings.setValue("width", width)
             self.settings.sync()
+
+    def _should_mirror_for_screen(self, *, use_hysteresis: bool = True) -> bool:
+        if getattr(self, "check", False):
+            return False
+        mode = getattr(self, "mirror_mode", "auto")
+        if mode == "mirrored":
+            return True
+        if mode == "normal":
+            return False
+        app = QApplication.instance()
+        if app is None:
+            return bool(getattr(self, "mirrored", False))
+        center = self.frameGeometry().center()
+        screen = QApplication.screenAt(center) or QApplication.primaryScreen()
+        if screen is None:
+            return bool(getattr(self, "mirrored", False))
+        geo = screen.availableGeometry()
+        if geo.width() <= 0:
+            return bool(getattr(self, "mirrored", False))
+        midpoint = geo.left() + geo.width() / 2.0
+        if not use_hysteresis:
+            return center.x() >= midpoint
+        hysteresis = min(40.0, max(16.0, geo.width() * 0.03))
+        if getattr(self, "mirrored", False):
+            return center.x() >= midpoint - hysteresis
+        return center.x() >= midpoint + hysteresis
+
+    def _update_auto_mirror(self, *, force_sync: bool = False, use_hysteresis: bool = True) -> bool:
+        target = self._should_mirror_for_screen(use_hysteresis=use_hysteresis)
+        changed = target != bool(getattr(self, "mirrored", False))
+        self.mirrored = target
+        if (changed or force_sync) and getattr(self, "ready", False):
+            self.command("setMirrored", self.mirrored)
+        if changed:
+            self._schedule_bubble_reposition(immediate=True)
+        return self.mirrored
+
+    def set_mirror_mode(self, mode: str) -> str:
+        target = str(mode or "auto").strip()
+        if target not in {"auto", "normal", "mirrored"}:
+            target = "auto"
+        self.mirror_mode = target
+        self._update_auto_mirror(use_hysteresis=False)
+        if self.desktop_menu is not None:
+            try:
+                self.desktop_menu.sync_mirror_mode(self.mirror_mode)
+            except RuntimeError:
+                pass
+        if not self.check:
+            self.settings.setValue("mirror_mode", self.mirror_mode)
+            self.settings.sync()
+        return self.mirror_mode
 
     def set_always_on_top(self, enabled: bool):
         visible = self.isVisible()
@@ -2130,6 +2245,7 @@ class Live2DWindow(QWidget):
     def reset_position(self):
         screen = QApplication.primaryScreen().availableGeometry()
         self.move(screen.right() - self.width() - 35, screen.bottom() - self.height() - 35)
+        self._update_auto_mirror(use_hysteresis=False)
         self.settings.setValue("position", self.pos())
         self.settings.sync()
 
@@ -2216,10 +2332,22 @@ class Live2DWindow(QWidget):
             self.conversation_window.bridge.busy_id
             or self.conversation_window.settings.worker
             or getattr(self.conversation_window.settings, "quota_worker", None)
+            or (
+                getattr(self.conversation_window, "preferences", None) is not None
+                and self.conversation_window.preferences.is_update_in_progress()
+            )
         ):
             bridge = self.conversation_window.bridge
             action = "重启" if self.restart_requested else "退出"
-            bridge.notice = f"当前模型请求仍在进行，请等待完成后{action}。关闭对话窗口可暂时隐藏。"
+            updating = (
+                getattr(self.conversation_window, "preferences", None) is not None
+                and self.conversation_window.preferences.is_update_in_progress()
+            )
+            bridge.notice = (
+                f"当前正在检查或安装更新，请等待完成后{action}。"
+                if updating else
+                f"当前模型请求仍在进行，请等待完成后{action}。关闭对话窗口可暂时隐藏。"
+            )
             bridge.publish()
             self.conversation_window.reveal()
             event.ignore()
@@ -2239,6 +2367,7 @@ class Live2DWindow(QWidget):
             self._position_save_timer.stop()
             self._persist_position()
             self.settings.setValue("width", self.width())
+            self.settings.setValue("mirror_mode", self.mirror_mode)
             self.settings.sync()
         QApplication.instance().quit()
         event.accept()
@@ -2344,7 +2473,10 @@ def run_desktop(*, check: bool = False, screenshot: Path | None = None) -> int:
         if window is not None:
             window.show()
         result = app.exec()
-        restart_requested = bool(window and window.restart_requested)
+        restart_requested = bool(
+            (window and window.restart_requested)
+            or (conv and getattr(conv, "restart_requested", False))
+        )
     finally:
         if conv is not None:
             conv.shutdown()
@@ -2385,9 +2517,13 @@ def run_desktop(*, check: bool = False, screenshot: Path | None = None) -> int:
         lock.unlock()
     # Release the database, asset server and single-instance lock before relaunching.
     if restart_requested and not check:
+        environment = os.environ.copy()
+        if "FIREFLY_DATA_DIR" in os.environ:
+            environment["FIREFLY_DATA_DIR"] = str(Path(os.environ["FIREFLY_DATA_DIR"]).expanduser().resolve())
         subprocess.Popen(
             [sys.executable, "-m", "fireflyccw.cli", "desktop"],
             cwd=str(PROJECT_ROOT),
+            env=environment,
             creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
         )
     return result

@@ -237,6 +237,7 @@ class RequestWorker(QThread):
                  code_load_agents_md: bool = False,
                  code_discover_workspace_skills: bool = True,
                  code_rubric_enabled: bool = False,
+                 chat_expression_frequency: str = "balanced",
                  code_context_refs: list[dict] | None = None,
                  terminal_logs: list[dict] | None = None, usage_store=None):
         super().__init__(parent)
@@ -268,6 +269,7 @@ class RequestWorker(QThread):
         self.code_load_agents_md = bool(code_load_agents_md)
         self.code_discover_workspace_skills = bool(code_discover_workspace_skills)
         self.code_rubric_enabled = bool(code_rubric_enabled)
+        self.chat_expression_frequency = chat_expression_frequency or "balanced"
         self.code_context_refs = list(code_context_refs or [])
         self.terminal_logs = list(terminal_logs or [])
         self.cancel_event = Event()
@@ -552,6 +554,7 @@ class RequestWorker(QThread):
                 "code_load_agents_md": self.code_load_agents_md,
                 "code_discover_workspace_skills": self.code_discover_workspace_skills,
                 "code_rubric_enabled": self.code_rubric_enabled,
+                "chat_expression_frequency": self.chat_expression_frequency,
             })
             with open_agent(item["mode"], **agent_kwargs) as (agent, config):
                 # Stable IDs replace a failed attempt in the checkpoint on retry.
@@ -2449,6 +2452,11 @@ class ConversationBridge(QObject):
                 key: values
                 for key, values in self._code_harness_preferences().items()
             },
+            chat_expression_frequency=(
+                (self.preferences_bridge or self.preferences).current().get("chat_expression_frequency", "balanced")
+                if (self.preferences_bridge or self.preferences) is not None
+                else "balanced"
+            ),
             code_context_refs=code_context_refs,
             terminal_logs=list(self._terminal_logs.get(key, [])),
             usage_store=self.usage_store,
@@ -2596,6 +2604,7 @@ class ConversationBridge(QObject):
 class ConversationWindow(QMainWindow):
     def __init__(self, *, root: Path = DATA_ROOT, model_factory=None, settings_path=None, settings_environ=None, desktop=None):
         super().__init__()
+        self.restart_requested = False
         self.setWindowTitle("FireFlyCCW")
         for icon_name in ("firefly_avatar.ico", "firefly_avatar.png"):
             icon_path = WEB / "assets" / icon_name
@@ -2779,6 +2788,7 @@ class ConversationWindow(QMainWindow):
             for settings_worker in settings_workers:
                 if settings_worker is not None and settings_worker.isRunning():
                     settings_worker.wait(3000)
+        self.preferences.shutdown_updater()
         worker = self.bridge.worker
         deferred_store_close = False
         if worker is not None:
@@ -2860,6 +2870,10 @@ class ConversationWindow(QMainWindow):
                 pass
 
     def closeEvent(self, event):
+        if self.preferences.is_update_in_progress() and getattr(self, "_standalone_desktop", False):
+            self.reveal()
+            event.ignore()
+            return
         if getattr(self, "_standalone_desktop", False):
             self.shutdown()
             event.accept()

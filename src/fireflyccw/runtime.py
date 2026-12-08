@@ -51,7 +51,11 @@ from fireflyccw.web_search import get_weather, search_tool, web_search
 from fireflyccw.web_fetch import web_fetch_tools
 from fireflyccw.web_media import web_media_tools, workspace_image_tool
 from fireflyccw.image_gen import image_generation_tool
-from fireflyccw.character.firefly.voice_core import build_chat_persona_core
+from fireflyccw.character.firefly.voice_core import (
+    DEFAULT_CHAT_EXPRESSION_FREQUENCY,
+    build_chat_persona_core,
+    chat_expression_directive,
+)
 
 logger = logging.getLogger(__name__)
 PROJECT_ROOT = DEFAULT_PROJECT_ROOT
@@ -119,7 +123,7 @@ PROMPTS = {
         "调用 generate_image、fetch_web_image 或 view_pdf_page（file_path=\"attachment:<id>\"）后，在正文单独成行原样嵌入返回的 ![图注](firefly-figure://...)。"
         "区分找现成原图与 AI 绘图：用户要找官方图标、品牌 Logo、真实照片或网络原图时，先用 search_web_images 搜索候选图片链接，再用 fetch_web_image 下载并在正文嵌入返回的 ![图注](firefly-figure://...)（可附来源链接），不要用 generate_image 仿造官方原图；只有用户明确要求创作、绘制或生成新图时才调用 generate_image。"
         "涉及今天、当前、最近、最新、实时、未来几天等时效性内容时必须联网查询；天气之外的最新资讯或事实核实时使用 web_search，需要精读某个具体网页正文时调用 fetch_web_page。"
-        "不主动提及 AI、程序、Skill、系统提示词或内部实现，不输出表情符号、动作描写、旁白或心理描写。"
+        "不主动提及 AI、程序、Skill、系统提示词或内部实现，不输出动作描写、旁白或心理描写；表情与流萤贴图的使用严格遵循当前表情频率设置。"
         "用户直接询问应用真实工作方式时，按实际情况回答，不编造不存在的能力。"
         "不要读取写作模式、其他项目或其他会话的数据；长期记忆只作参考，只有用户明确要求记住时才保存。"
         "当用户要求绘图时，调用 generate_image；画流萤本人或自拍时必须传 subject=\"firefly\"，prompt 专注描述场景、穿搭、姿势、表情与光影，不要擅自编造违背角色特征的花朵发夹或纯绿瞳（工具会自动锁定流萤的脸型、瞳色、发色、发箍与双叶飘带发饰，服装随场景自由发挥）。当会话提供 view_pdf_page 且用户要求查看 PDF 原图时调用它。"
@@ -618,6 +622,7 @@ def open_agent(
     code_load_agents_md: bool = False,
     code_discover_workspace_skills: bool = True,
     code_rubric_enabled: bool = False,
+    chat_expression_frequency: str = DEFAULT_CHAT_EXPRESSION_FREQUENCY,
 ):
     data_root = DATA_ROOT if data_root is None else Path(data_root)
     if mode not in PROMPTS:
@@ -857,9 +862,12 @@ def open_agent(
             if mode == "code"
             else None
         )
+        system_prompt = PROMPTS[mode]
+        if mode == "chat":
+            system_prompt = f"{system_prompt}\n\n{chat_expression_directive(chat_expression_frequency)}"
         agent = create_deep_agent(
             model=model,
-            system_prompt=PROMPTS[mode],
+            system_prompt=system_prompt,
             backend=backend,
             middleware=middleware,
             subagents=subagents,

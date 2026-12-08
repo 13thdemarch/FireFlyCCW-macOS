@@ -3,6 +3,7 @@
 const state = window.fireAgentLive2DState = {
   ready: false, error: "", frames: 0, lastMood: "idle", expressionApplied: false,
   mouth: 0, lastFocus: null, lastTapHit: null, availableMoods: [], webgl: false,
+  mirrored: false,
 };
 const moods = {
   idle: ["expression00.exp3", "表情组", "回正"],
@@ -24,7 +25,7 @@ const moods = {
 state.availableMoods = Object.keys(moods);
 state.lastTapHit = null;
 let model, config, app, resetTimer, idleTimer, resizeObserver, disposed = false, mouthTarget = 0;
-let defaultEyeBlink = null, activeExpression = null, moodSeq = 0, renderPaused = false;
+let defaultEyeBlink = null, activeExpression = null, moodSeq = 0, renderPaused = false, mirrored = false;
 const PERSISTENT_MOODS = new Set(["idle", "thinking", "cat", "sunglasses"]);
 const FULL_MOTION_MOODS = new Set(["ignite", "smile", "watch", "cute"]);
 const CLOSED_EYE_MOODS = new Set(["sad", "angry", "disdain", "cry", "sweat"]);
@@ -68,6 +69,20 @@ function fail(error) {
   state.error = error.message || String(error);
   document.querySelector("#status").textContent = `Live2D 加载失败：${state.error}`;
   console.error(error);
+}
+
+function applyMirror() {
+  const canvas = document.querySelector("canvas");
+  if (canvas && canvas.style) {
+    canvas.style.transform = mirrored ? "scaleX(-1)" : "";
+  }
+}
+
+function mapStageX(x) {
+  if (!mirrored) return x;
+  const stage = document.querySelector("#stage");
+  const width = Number(stage?.clientWidth);
+  return Number.isFinite(width) && width > 0 ? width - x : x;
 }
 
 function fit() {
@@ -167,8 +182,15 @@ window.fireAgentLive2D = {
     }
     return true;
   },
+  setMirrored(enabled) {
+    mirrored = Boolean(enabled);
+    state.mirrored = mirrored;
+    applyMirror();
+    return mirrored;
+  },
   tap(x, y) {
     if (!model) return "";
+    x = mapStageX(x);
     let hits = [];
     try {
       hits = model.hitTest(x, y) || [];
@@ -205,6 +227,7 @@ window.fireAgentLive2D = {
   },
   focus(x, y) {
     if (!model) return false;
+    x = mapStageX(x);
     model.focus(x, y);
     state.lastFocus = { x, y };
     return true;
@@ -239,6 +262,7 @@ async function start() {
   defaultEyeBlink = model?.internalModel?.eyeBlink ?? null;
   app.stage.addChild(model);
   fit();
+  applyMirror();
   resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : null;
   resizeObserver?.observe?.(stage);
   // Apply lip sync before Cubism updates its render data, without overriding expression mouth poses when silent.

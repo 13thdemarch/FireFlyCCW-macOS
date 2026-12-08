@@ -831,6 +831,224 @@ if (events.length !== 0) {{
 """
         _run_node(script)
 
+    def test_set_mirrored_flips_canvas_and_mirrors_tap_and_focus_coordinates(self):
+        script = f"""
+import fs from "node:fs";
+import vm from "node:vm";
+
+const source = fs.readFileSync({json.dumps(str(RENDERER))}, "utf8");
+const window = {{}};
+const stage = {{ clientWidth: 400, clientHeight: 280 }};
+const status = {{ textContent: "" }};
+const canvas = {{ style: {{ transform: "" }} }};
+const focusCalls = [];
+const hitTestCalls = [];
+
+const model = {{
+  scale: {{ set() {{}} }},
+  internalModel: {{
+    coreModel: {{ setParameterValueById() {{}} }},
+    motionManager: {{ stopAllMotions() {{}} }},
+    focusController: {{ focus() {{}} }},
+    on() {{}},
+  }},
+  getLocalBounds: () => ({{ x: 0, y: 0, width: 100, height: 100 }}),
+  getBounds: () => ({{ x: 250, y: 40, width: 100, height: 180 }}),
+  expression: async () => true,
+  motion: async () => true,
+  hitTest(x, y) {{
+    hitTestCalls.push([x, y]);
+    return x >= 280 && x <= 320 ? ["蛋糕"] : [];
+  }},
+  focus(x, y) {{
+    focusCalls.push([x, y]);
+  }},
+}};
+
+const config = {{
+  enabled: true,
+  modelUrl: "model.json",
+  modelName: "test",
+  motionGroups: {{ "表情组": ["回正", "嘻嘻（按键）"] }},
+  motionDurations: {{ "表情组:回正": 1.633, "表情组:嘻嘻（按键）": 1.633 }},
+  motionSounds: {{}},
+}};
+
+const PIXI = {{
+  live2d: {{ config: {{}}, Live2DModel: {{ from: async () => model }} }},
+  Application: function() {{
+    return {{
+      renderer: {{ gl: {{}} }},
+      stage: {{ addChild() {{}} }},
+      ticker: {{ maxFPS: 0, add() {{}}, stop() {{}}, start() {{}} }},
+      stop() {{}},
+      start() {{}},
+      destroy() {{}},
+    }};
+  }},
+}};
+window.PIXI = PIXI;
+window.Live2DCubismCore = {{}};
+
+const context = {{
+  window, PIXI, console, Promise, Math,
+  setTimeout: () => 1, clearTimeout() {{}},
+  setInterval: () => 2, clearInterval() {{}},
+  ResizeObserver: class {{ observe() {{}} disconnect() {{}} }},
+  fetch: async () => ({{ ok: true, json: async () => config }}),
+  document: {{
+    querySelector(s) {{
+      if (s === "#stage") return stage;
+      if (s === "#status") return status;
+      if (s === "canvas") return canvas;
+      return {{}};
+    }},
+  }},
+}};
+
+vm.runInNewContext(source, context);
+await new Promise(r => globalThis.setTimeout(r, 10));
+
+if (window.fireAgentLive2DState.mirrored !== false || canvas.style.transform !== "") {{
+  throw new Error("Expected initial unmirrored state");
+}}
+
+// Enable mirror: canvas flips, tap & focus map x -> stage.clientWidth - x.
+if (window.fireAgentLive2D.setMirrored(true) !== true) throw new Error("Expected setMirrored(true) -> true");
+if (window.fireAgentLive2DState.mirrored !== true) throw new Error("Expected state.mirrored === true");
+if (canvas.style.transform !== "scaleX(-1)") throw new Error("Unexpected canvas transform: " + canvas.style.transform);
+
+window.fireAgentLive2D.focus(90, 120);
+if (JSON.stringify(focusCalls.at(-1)) !== JSON.stringify([310, 120])) {{
+  throw new Error("Expected mirrored focus [310, 120], got " + JSON.stringify(focusCalls.at(-1)));
+}}
+const tapMood = window.fireAgentLive2D.tap(100, 150);
+if (JSON.stringify(hitTestCalls.at(-1)) !== JSON.stringify([300, 150]) || tapMood !== "happy") {{
+  throw new Error("Expected mirrored tap at [300, 150] hitting cake -> happy, got " + JSON.stringify(hitTestCalls.at(-1)) + " / " + tapMood);
+}}
+
+// Disable mirror: restores transform and identity coordinates.
+if (window.fireAgentLive2D.setMirrored(false) !== false) throw new Error("Expected setMirrored(false) -> false");
+if (canvas.style.transform !== "") throw new Error("Expected transform cleared");
+window.fireAgentLive2D.focus(90, 120);
+if (JSON.stringify(focusCalls.at(-1)) !== JSON.stringify([90, 120])) {{
+  throw new Error("Expected unmirrored focus [90, 120], got " + JSON.stringify(focusCalls.at(-1)));
+}}
+"""
+        _run_node(script)
+
+    def test_desktop_auto_and_manual_mirror_modes(self):
+        import tempfile
+        from PySide6.QtCore import QRect, QSettings
+        from PySide6.QtWidgets import QApplication, QWidget
+        from fireflyccw.desktop import FireflyDesktopMenu, Live2DWindow
+        from fireflyccw.preferences import PreferencesBridge
+
+        app = QApplication.instance() or QApplication([])
+        screen = app.primaryScreen()
+        geo = screen.availableGeometry()
+        midpoint = geo.left() + geo.width() / 2.0
+        commands = []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            class _StubDesktop(QWidget):
+                def __init__(self):
+                    super().__init__()
+                    self.resize(300, 210)
+                    self.ready = True
+                    self.check = False
+                    self.always_on_top = True
+                    self.current_mood = "idle"
+                    self.settings = QSettings(str(root / "desktop.ini"), QSettings.Format.IniFormat)
+                    self.mirror_mode = "auto"
+                    self.mirrored = False
+                    self.desktop_menu = None
+                    self._repositioned = 0
+
+                def command(self, method, *args):
+                    commands.append((method, args))
+
+                def _schedule_bubble_reposition(self, *, immediate=False):
+                    self._repositioned += 1
+
+                def is_screen_companion_active(self):
+                    return False
+
+                def _should_mirror_for_screen(self, *, use_hysteresis=True):
+                    return Live2DWindow._should_mirror_for_screen(self, use_hysteresis=use_hysteresis)
+
+                def _update_auto_mirror(self, *, force_sync=False, use_hysteresis=True):
+                    return Live2DWindow._update_auto_mirror(
+                        self, force_sync=force_sync, use_hysteresis=use_hysteresis,
+                    )
+
+                def set_mirror_mode(self, mode):
+                    return Live2DWindow.set_mirror_mode(self, mode)
+
+            stub = _StubDesktop()
+            menu = FireflyDesktopMenu(stub)
+            stub.desktop_menu = menu
+            self.assertEqual(set(menu.mirror_buttons.keys()), {"auto", "normal", "mirrored"})
+            self.assertTrue(menu.mirror_buttons["auto"].property("active"))
+
+            # Auto mode: right half -> mirrored = True.
+            stub.setGeometry(QRect(geo.right() - 320, geo.top() + 100, 300, 210))
+            self.assertTrue(stub._update_auto_mirror(use_hysteresis=False))
+            self.assertTrue(stub.mirrored)
+            self.assertEqual(commands[-1], ("setMirrored", (True,)))
+
+            # Auto mode: slightly left of midpoint (within hysteresis band) -> stays mirrored.
+            commands.clear()
+            stub.setGeometry(QRect(int(midpoint) - 155, geo.top() + 100, 300, 210))
+            self.assertTrue(stub._update_auto_mirror(use_hysteresis=True))
+            self.assertEqual(commands, [])
+
+            # Auto mode: clearly on the left half -> flips back to unmirrored.
+            stub.setGeometry(QRect(geo.left() + 40, geo.top() + 100, 300, 210))
+            self.assertFalse(stub._update_auto_mirror(use_hysteresis=True))
+            self.assertFalse(stub.mirrored)
+            self.assertEqual(commands[-1], ("setMirrored", (False,)))
+
+            # Manual mirrored mode from menu overrides left-half position and persists.
+            menu._set_mirror_mode("mirrored")
+            self.assertEqual(stub.mirror_mode, "mirrored")
+            self.assertTrue(stub.mirrored)
+            self.assertTrue(menu.mirror_buttons["mirrored"].property("active"))
+            self.assertFalse(menu.mirror_buttons["auto"].property("active"))
+            self.assertEqual(commands[-1], ("setMirrored", (True,)))
+            persisted = QSettings(str(root / "desktop.ini"), QSettings.Format.IniFormat)
+            self.assertEqual(persisted.value("mirror_mode", ""), "mirrored")
+
+            # Manual normal mode via PreferencesBridge overrides right-half position.
+            stub.setGeometry(QRect(geo.right() - 320, geo.top() + 100, 300, 210))
+            prefs = PreferencesBridge(None, root=root, desktop=stub)
+            self.assertEqual(prefs.current()["avatar_mirror_mode"], "mirrored")
+            res = json.loads(prefs.setAvatarMirrorMode("normal"))
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["preferences"]["avatar_mirror_mode"], "normal")
+            self.assertFalse(stub.mirrored)
+            self.assertTrue(menu.mirror_buttons["normal"].property("active"))
+
+            # Switching back to auto immediately mirrors on the right half.
+            res_auto = json.loads(prefs.setAvatarMirrorMode("auto"))
+            self.assertTrue(res_auto["ok"])
+            self.assertTrue(stub.mirrored)
+            self.assertTrue(menu.mirror_buttons["auto"].property("active"))
+
+            # Invalid value rejected cleanly.
+            res_bad = json.loads(prefs.setAvatarMirrorMode("sideways"))
+            self.assertFalse(res_bad["ok"])
+
+            # Self-check mode always disables mirror.
+            stub.check = True
+            self.assertFalse(stub._should_mirror_for_screen(use_hysteresis=False))
+
+            menu.close()
+            stub.close()
+            app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

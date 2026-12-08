@@ -35,7 +35,7 @@ jobs:
       - name: Run pre-release verification
         run: |
           uv run --locked python scripts/check_package.py --source-root .
-          uv run --locked pytest tests/test_launcher.py -v
+          uv run --locked pytest tests/test_autostart.py tests/test_updater.py tests/test_launcher.py -v
           uv run --locked fireflyccw check
 
       - name: Ensure Inno Setup 6 is installed
@@ -46,12 +46,67 @@ jobs:
             choco install innosetup -y --no-progress
           }
 
+      - name: Resolve release metadata
+        shell: pwsh
+        env:
+          RELEASE_EVENT_NAME: ${{ github.event_name }}
+          RELEASE_REF_TYPE: ${{ github.ref_type }}
+          RELEASE_REF_NAME: ${{ github.ref_name }}
+          RELEASE_INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          $version = uv run --locked python -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text(encoding='utf-8'))['project']['version'])"
+          if ($LASTEXITCODE -ne 0) { throw "Could not resolve project version" }
+          $version = (($version | Out-String).Trim())
+          $tag = if ($env:RELEASE_EVENT_NAME -eq "push" -and $env:RELEASE_REF_TYPE -eq "tag") {
+            $env:RELEASE_REF_NAME
+          } elseif (($env:RELEASE_INPUT_TAG | Out-String).Trim()) {
+            (($env:RELEASE_INPUT_TAG | Out-String).Trim())
+          } else {
+            "v$version"
+          }
+          $notesPath = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          $extractScript = @'
+          import pathlib, re, sys
+          tag = sys.argv[1]
+          out = pathlib.Path(sys.argv[2])
+          changelog = pathlib.Path("CHANGELOG.md")
+          section = ""
+          if changelog.is_file():
+              text = changelog.read_text(encoding="utf-8").replace("\r\n", "\n")
+              pattern = re.compile(r"^##\s+" + re.escape(tag) + r"(?:\b[^\n]*)?\n(.*?)(?=^##\s+|\Z)", re.M | re.S)
+              match = pattern.search(text)
+              if match:
+                  section = match.group(1).strip()
+          if not section:
+              section = f"## FireFlyCCW {tag} (Windows release)"
+          out.write_text(section + "\n", encoding="utf-8")
+          '@
+          $extractScript | uv run --locked python - $tag $notesPath
+          if ($LASTEXITCODE -ne 0) { throw "Could not extract release notes" }
+          "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "RELEASE_NOTES_PATH=$notesPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Build Windows installer and portable ZIP
-        run: uv run --locked python scripts/build_windows_release.py --require-installer
+        shell: pwsh
+        run: |
+          uv run --locked python scripts/build_windows_release.py --require-installer `
+            --tag $env:RELEASE_TAG `
+            --release-base-url "https://github.com/whereareme/FireFlyCCW/releases/download/$env:RELEASE_TAG" `
+            --notes-file $env:RELEASE_NOTES_PATH
+          if ($LASTEXITCODE -ne 0) { throw "Windows release build failed with exit code $LASTEXITCODE" }
 
       - name: Smoke-test portable package end-to-end (bundled uv + Python, isolated PATH)
         shell: pwsh
         run: |
+          $manifestPath = "dist/release/latest.json"
+          $requirementsPath = "dist/release/requirements.lock.txt"
+          if (-not (Test-Path $manifestPath)) { throw "Release manifest not found" }
+          if (-not (Test-Path $requirementsPath)) { throw "Release requirements not found" }
+          $releaseWheel = Get-ChildItem dist/release/fireflyccw-*.whl -File | Select-Object -First 1
+          if (-not $releaseWheel) { throw "Release wheel not found" }
+          try { $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json } catch { throw "latest.json did not parse: $($_.Exception.Message)" }
+          if ($manifest.tag -ne $env:RELEASE_TAG) { throw "latest.json tag mismatch: $($manifest.tag)" }
           $zip = Get-ChildItem dist/release/*-windows-portable.zip | Select-Object -First 1
           if (-not $zip) { throw "Portable ZIP not found" }
           $extractRoot = Join-Path $env:RUNNER_TEMP "FireFlyCCW (smoke)"
@@ -92,23 +147,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $version = uv run --locked python -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text(encoding='utf-8'))['project']['version'])"
-          $tag = if ("${{ github.event_name }}" -eq "push" -and "${{ github.ref_type }}" -eq "tag") {
-            "${{ github.ref_name }}"
-          } elseif ("${{ inputs.tag }}".Trim()) {
-            "${{ inputs.tag }}".Trim()
-          } else {
-            "v$($version.Trim())"
-          }
-
-          $notesPath = Join-Path $env:RUNNER_TEMP "release-notes.md"
-          $notes = @'
+          $version = $env:RELEASE_VERSION
+          $tag = $env:RELEASE_TAG
+          $notesPath = $env:RELEASE_NOTES_PATH
+          $changelogSection = if (Test-Path $notesPath) { (Get-Content -Path $notesPath -Raw -Encoding utf8).Trim() } else { "" }
+          $installGuide = @'
           ## FireFlyCCW __TAG__ (Windows · 免梯子国内直连版)
 
-          面向不熟悉源码/命令行、以及**国内无梯子网络环境**的 Windows 用户，提供**安装包**与**便携包**两种形式。
-          两个包均已**内置 `uv` 和独立 Python 3.12 运行时**（不访问 `astral.sh` 或 GitHub），首次运行时会自动按 **清华大学镜像 → 阿里云镜像 → 腾讯云镜像 → PyPI 官方源** 顺序高速下载依赖：
+          __CHANGELOG__
+
+          ---
 
           ### 下载选择
+          面向不熟悉源码/命令行、以及**国内无梯子网络环境**的 Windows 用户，提供**安装包**与**便携包**两种形式。两个包均已**内置 `uv` 和独立 Python 3.12 运行时**（不访问 `astral.sh` 或 GitHub），首次运行时会自动按 **清华大学镜像 → 阿里云镜像 → 腾讯云镜像 → PyPI 官方源** 顺序高速下载依赖：
+
           - **安装包（推荐）**：`FireFlyCCW-v__VERSION__-windows-setup.exe`
             - 图形化安装向导，免管理员权限（默认装到 `%LOCALAPPDATA%\Programs\FireFlyCCW`），自动创建桌面与开始菜单快捷方式。
             - 聊天记录、记忆、API 配置和日志保存在 `%APPDATA%\FireFlyCCW\.fireflycw\`，升级或卸载不会丢失用户数据。
@@ -122,13 +174,14 @@ jobs:
           3. 若环境损坏或移动便携目录后异常，可运行 `repair-env.cmd` 一键重建依赖环境（不删除用户数据）。
           4. 如遇启动失败，窗口会自动暂停并保存日志到 `launcher.log`（以及桌面异常栈 `desktop-error.log`），可运行 `open-logs.cmd` 打开日志目录并提交 Issue 反馈。
           '@
-          $notes.Replace("__TAG__", $tag).Replace("__VERSION__", $version.Trim()) | Set-Content -Path $notesPath -Encoding utf8
+          $githubNotesPath = Join-Path $env:RUNNER_TEMP "github-release-notes.md"
+          $installGuide.Replace("__TAG__", $tag).Replace("__VERSION__", $version.Trim()).Replace("__CHANGELOG__", $changelogSection) | Set-Content -Path $githubNotesPath -Encoding utf8
 
           $assets = Get-ChildItem dist/release -File | ForEach-Object { $_.FullName }
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag @assets --clobber
-            gh release edit $tag --notes-file $notesPath
+            gh release edit $tag --notes-file $githubNotesPath
           } else {
-            gh release create $tag @assets --title "FireFlyCCW $tag" --notes-file $notesPath
+            gh release create $tag @assets --title "FireFlyCCW $tag" --notes-file $githubNotesPath
           }

@@ -69,11 +69,14 @@ def configuration(raw, environ, *, require_model=True):
     if not valid or any(c.isspace() for c in base):
         raise ValueError("接口地址需为 http(s) URL，不要包含密钥、查询参数或 # 片段。")
     path = parts.path.rstrip("/")
-    if path.endswith(("/chat/completions", "/responses", "/messages", "/models")):
+    if path.lower().endswith((
+        "/chat/completions", "/responses", "/messages", "/models",
+        "/images/generations", "/images/edits", "/completions", "/embeddings",
+    )):
         raise ValueError("请填写 API 基础地址，不要包含 /chat/completions、/messages 等操作路径。")
     if provider == "openai" and not path:
         path = "/v1"
-    if provider == "anthropic" and path.endswith("/v1"):
+    if provider == "anthropic" and path.lower().endswith("/v1"):
         path = path[:-3]
     base = urlunsplit((parts.scheme, parts.netloc, path, "", ""))
     prefix = provider.upper()
@@ -148,6 +151,82 @@ def is_tool_call_json_error(error) -> bool:
         for value in haystacks
     )
 
+def _http_status_code(error) -> int | None:
+    status = getattr(error, "status_code", None)
+    if status is None:
+        response = getattr(error, "response", None)
+        status = getattr(response, "status_code", None)
+    return status if isinstance(status, int) else None
+
+
+def _redirect_downgraded_post_info(error) -> tuple[bool, bool, str]:
+    """Detect 301/302/303 redirects that converted a POST request into GET (causing HTTP 405)."""
+    response = getattr(error, "response", None)
+    if response is None:
+        return False, False, ""
+    final_request = getattr(response, "request", None)
+    final_method = str(getattr(final_request, "method", "") or "").upper()
+    if final_method != "GET":
+        return False, False, ""
+    history = getattr(response, "history", None) or ()
+    post_origin_url = ""
+    for item in history:
+        item_status = getattr(item, "status_code", None)
+        item_req = getattr(item, "request", None)
+        item_method = str(getattr(item_req, "method", "") or "").upper()
+        if item_status in (301, 302, 303) and item_method == "POST":
+            post_origin_url = str(getattr(item_req, "url", "") or "")
+            break
+    if not post_origin_url:
+        return False, False, ""
+    final_url = str(getattr(final_request, "url", "") or getattr(response, "url", "") or "")
+    same_host_https = False
+    try:
+        orig = urlsplit(post_origin_url)
+        dest = urlsplit(final_url)
+        same_host_https = (
+            orig.scheme.lower() == "http"
+            and dest.scheme.lower() == "https"
+            and bool(orig.hostname)
+            and (orig.hostname or "").lower() == (dest.hostname or "").lower()
+            and dest.port in (None, 443)
+        )
+    except ValueError:
+        same_host_https = False
+    return True, same_host_https, final_url
+
+
+def _same_host_https_base_url(base_url: str, redirected_url: str) -> str | None:
+    try:
+        base = urlsplit(base_url)
+        dest = urlsplit(redirected_url)
+    except ValueError:
+        return None
+    if (
+        base.scheme.lower() != "http"
+        or dest.scheme.lower() != "https"
+        or not base.hostname
+        or (base.hostname or "").lower() != (dest.hostname or "").lower()
+        or dest.port not in (None, 443)
+    ):
+        return None
+    netloc = dest.netloc or base.hostname
+    return urlunsplit(("https", netloc, base.path.rstrip("/"), "", ""))
+
+
+def _v1_fallback_base_url(provider: str, base_url: str) -> str | None:
+    if provider != "openai":
+        return None
+    try:
+        parts = urlsplit(base_url)
+    except ValueError:
+        return None
+    path = parts.path.rstrip("/")
+    if not path or re.search(r"/v\d+(?:beta\d*)?$", path, re.I):
+        return None
+    return urlunsplit((parts.scheme, parts.netloc, f"{path}/v1", "", ""))
+
+
 def connection_error(error, *, model="", mode=""):
     # Never display provider error bodies: they can echo credentials or prompts.
     logger.debug("Provider error detail: %s", _extract_error_detail(error))
@@ -198,6 +277,23 @@ def connection_error(error, *, model="", mode=""):
         return f"认证失败（HTTP {status}），请检查密钥和模型权限。"
     if status == 404:
         return "接口或模型不存在（HTTP 404），请检查基础地址与模型 ID。"
+    if status == 405:
+        downgraded, same_host_https, _ = _redirect_downgraded_post_info(error)
+        if same_host_https:
+            return (
+                "接口发生重定向导致请求方法不被允许（HTTP 405）：http:// 自动跳转为 https:// 时 "
+                "POST 被转成了 GET。请将 API 地址改为 https:// 开头后重试。"
+            )
+        if downgraded:
+            return (
+                "接口发生重定向导致请求方法不被允许（HTTP 405）：地址跳转把 POST 转成了 GET，"
+                "请填写跳转后的真实 API 基础地址（注意 https:// 与 /v1 路径）。"
+            )
+        return (
+            "接口不支持当前请求方式（HTTP 405），请检查：① API 基础地址是否正确"
+            "（如使用 https://、是否缺少或多了 /v1、未填成网页控制台地址）；"
+            "② 接口协议是否选对（OpenAI 兼容 / Anthropic）。"
+        )
     if status == 429:
         return "接口限流或额度不足（HTTP 429），请稍后重试或检查账户额度。"
     if is_tool_call_json_error(error):
@@ -336,15 +432,56 @@ class SettingsWorker(QThread):
                 retries=0,
             )
             return {"ok": True, "message": f"生图连接成功，已收到模型返回图像：{self.values['FIREFLY_MODEL']}。"}
-        model = make_model("chat", settings=self.values, timeout=30, max_retries=0)
         from langchain_core.messages import HumanMessage, SystemMessage
 
-        answer = await model.ainvoke([
+        test_messages = [
             SystemMessage(content="你正在执行连接测试，请简短回答。"),
             HumanMessage(content="仅回复：连接成功"),
-        ])
-        if not answer.content:
-            raise ValueError("Empty response")
+        ]
+
+        async def _probe(values):
+            model = make_model("chat", settings=values, timeout=30, max_retries=0)
+            answer = await model.ainvoke(test_messages)
+            if not answer.content:
+                raise ValueError("Empty response")
+            return answer
+
+        try:
+            await _probe(self.values)
+        except Exception as error:
+            if _http_status_code(error) != 405:
+                raise
+            provider = self.values.get("FIREFLY_PROVIDER", "openai")
+            base_key = f"{provider.upper()}_BASE_URL"
+            current_base = self.values.get(base_key, "")
+            _, same_host_https, redirected_url = _redirect_downgraded_post_info(error)
+            retry_candidates = []
+            if same_host_https:
+                upgraded = _same_host_https_base_url(current_base, redirected_url)
+                if upgraded and upgraded != current_base:
+                    retry_candidates.append((
+                        upgraded,
+                        f"连接成功（原 http:// 地址发生重定向，已自动升级为 {upgraded}，请点击保存）：{self.values['FIREFLY_MODEL']}。",
+                    ))
+            else:
+                v1_base = _v1_fallback_base_url(provider, current_base)
+                if v1_base and v1_base != current_base:
+                    retry_candidates.append((
+                        v1_base,
+                        f"连接成功（已自动补全地址为 {v1_base}，请点击保存）：{self.values['FIREFLY_MODEL']}。",
+                    ))
+            for candidate_base, success_message in retry_candidates:
+                retry_values = {**self.values, base_key: candidate_base}
+                try:
+                    await _probe(retry_values)
+                except Exception:
+                    continue
+                return {
+                    "ok": True,
+                    "suggested_base_url": candidate_base,
+                    "message": success_message,
+                }
+            raise
         return {"ok": True, "message": f"连接成功，已收到模型回复：{self.values['FIREFLY_MODEL']}。"}
 
     async def fetch_models(self):

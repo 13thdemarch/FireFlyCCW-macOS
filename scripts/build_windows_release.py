@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import shutil
 import subprocess
 import sys
 import tomllib
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -435,12 +437,59 @@ def write_checksums(output_dir: Path, files: list[Path]) -> Path:
     return checksum_path
 
 
+def _artifact_manifest_item(path: Path, base_url: str) -> dict:
+    return {
+        "filename": path.name,
+        "url": f"{base_url.rstrip('/')}/{path.name}",
+        "sha256": sha256_file(path),
+        "size": path.stat().st_size,
+    }
+
+
+def write_release_manifest(
+    output_dir: Path,
+    *,
+    version: str,
+    python_version: str,
+    wheel: Path,
+    requirements: Path,
+    portable: Path,
+    installer: Path | None,
+    release_base_url: str,
+    notes: str,
+    tag: str | None = None,
+) -> Path:
+    tag = tag or f"v{version}"
+    manifest = {
+        "version": version,
+        "tag": tag,
+        "published_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "notes": notes.strip() or f"FireFlyCCW v{version} Windows release.",
+        "release_url": f"https://github.com/whereareme/FireFlyCCW/releases/tag/{tag}",
+        "wheel": _artifact_manifest_item(wheel, release_base_url),
+        "requirements": _artifact_manifest_item(requirements, release_base_url),
+        "portable": _artifact_manifest_item(portable, release_base_url),
+        "min_python": python_version,
+    }
+    if installer is not None:
+        manifest["installer"] = _artifact_manifest_item(installer, release_base_url)
+    path = output_dir / "latest.json"
+    path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build FireFlyCCW Windows portable ZIP and installer.")
     parser.add_argument("--source-root", type=Path, default=REPO_ROOT)
     parser.add_argument("--output-dir", type=Path, default=REPO_ROOT / "dist" / "release")
     parser.add_argument("--staging-dir", type=Path, default=REPO_ROOT / "dist" / "staging")
     parser.add_argument("--require-installer", action="store_true", help="Fail if Inno Setup (ISCC.exe) is unavailable.")
+    parser.add_argument("--notes-file", type=Path, help="Optional release notes file for latest.json.")
+    parser.add_argument("--tag", help="Release tag name (defaults to v<version>).")
+    parser.add_argument(
+        "--release-base-url",
+        help="Base URL used for downloadable assets in latest.json.",
+    )
     parser.add_argument(
         "--no-bundle-runtime",
         action="store_true",
@@ -456,6 +505,12 @@ def main() -> int:
 
     version = read_project_version(repo_root)
     python_version = read_python_version(repo_root)
+    tag = args.tag or f"v{version}"
+    release_base_url = args.release_base_url or (
+        f"https://github.com/whereareme/FireFlyCCW/releases/download/{tag}"
+    )
+    if args.notes_file is not None and not args.notes_file.is_file():
+        raise FileNotFoundError(args.notes_file)
     uv_exe = find_uv_executable()
 
     wheel_path, requirements_path = build_wheel_and_requirements(repo_root, staging_dir, uv_exe=uv_exe)
@@ -473,11 +528,11 @@ def main() -> int:
 
     stamp_parts = [
         sha256_file(wheel_path),
-        sha256_file(requirements_path),
-        bundled_python_dir.name if bundled_python_dir else python_version,
+        sha256_file(requirements_path)
+        if requirements_path is not None and requirements_path.is_file()
+        else "",
     ]
-    stamp_hash = hashlib.sha256(":".join(stamp_parts).encode("ascii")).hexdigest()[:12]
-    stamp_text = f"{version}-{stamp_hash}"
+    stamp_text = f"{version}-{hashlib.sha256(':'.join(stamp_parts).encode('ascii')).hexdigest()[:12]}"
 
     portable_dir = staging_dir / "portable"
     populate_bundle(
@@ -520,7 +575,31 @@ def main() -> int:
     artifacts = [portable_zip]
     if installer_exe is not None:
         artifacts.append(installer_exe)
+    release_wheel = output_dir / wheel_path.name
+    release_requirements = output_dir / requirements_path.name
+    for stale_wheel in output_dir.glob("fireflyccw-*.whl"):
+        stale_wheel.unlink()
+    shutil.copy2(wheel_path, release_wheel)
+    shutil.copy2(requirements_path, release_requirements)
+    artifacts = [release_wheel, release_requirements, *artifacts]
     checksum_path = write_checksums(output_dir, artifacts)
+    notes = (
+        args.notes_file.read_text(encoding="utf-8")
+        if args.notes_file is not None
+        else f"FireFlyCCW v{version} Windows release with incremental hot-update assets."
+    )
+    manifest_path = write_release_manifest(
+        output_dir,
+        version=version,
+        python_version=python_version,
+        wheel=release_wheel,
+        requirements=release_requirements,
+        portable=portable_zip,
+        installer=installer_exe,
+        release_base_url=release_base_url,
+        notes=notes,
+        tag=tag,
+    )
 
     if bundled_python_dir is not None:
         print(f"Bundled runtime:        uv.exe + {bundled_python_dir.name}")
@@ -528,6 +607,7 @@ def main() -> int:
     if installer_exe is not None:
         print(f"Built installer:        {installer_exe} ({installer_exe.stat().st_size:,} bytes)")
     print(f"Checksums:              {checksum_path}")
+    print(f"Update manifest:        {manifest_path}")
     return 0
 
 
