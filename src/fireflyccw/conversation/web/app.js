@@ -1949,8 +1949,9 @@ function applyPreferences(raw) {
   if ($("clear-orphan-figures")) $("clear-orphan-figures").disabled = !(storage.orphan_figure_count > 0);
   if ($("clear-all-figures")) $("clear-all-figures").disabled = !(storage.figure_count > 0);
 }
-// Re-render the JS-composed settings surfaces so strings composed with
-// FlyI18n.t() pick up the new language. Only idempotent repaint helpers run:
+// Re-render the JS-composed settings surfaces into their Chinese source
+// strings. The document-wide DOM walk then translates them, so this must run
+// before the new catalog is installed. Only idempotent repaint helpers run:
 // renderSearchSettings/renderLiteratureSettings also reset the key inputs, so
 // their non-destructive sub-renderers are used instead of discarding drafts.
 function repaintTranslatedSurfaces() {
@@ -1966,6 +1967,27 @@ function repaintTranslatedSurfaces() {
   renderProviders();
   updateCurrentModelLabel();
   refreshStorageLists();
+}
+// Settings panels are composed on demand, long after the boot-time apply(), so
+// every render helper translates the surface it just rebuilt. apply() is
+// idempotent and remembers each node's Chinese original for the way back.
+function translateSurface(container) {
+  if (container && window.FlyI18n) FlyI18n.apply(container);
+}
+// Switch sequence: repaint into Chinese first, then install the catalog and
+// translate the whole document. The other order would translate the nodes and
+// immediately overwrite them with the repainted Chinese source.
+function applyI18nCatalog(payload) {
+  let data;
+  try {
+    data = JSON.parse(payload);
+  } catch (error) {
+    // A corrupt catalog keeps the current language rather than breaking the switch.
+    return;
+  }
+  repaintTranslatedSurfaces();
+  FlyI18n.setCatalog(data);
+  FlyI18n.apply();
 }
 function updateStatusText(message, tone = "") {
   const status = $("update-status"); if (status) status.textContent = message || "";
@@ -2275,6 +2297,7 @@ function renderPaperCacheList(raw) {
     empty.className = "storage-item-empty";
     empty.textContent = result.ok ? "当前没有在线文献缓存。" : result.message || "无法读取文献缓存列表。";
     list.append(empty);
+    translateSurface(list);
     return;
   }
   for (const item of result.items) {
@@ -2312,6 +2335,7 @@ function renderPaperCacheList(raw) {
     row.append(info, actions);
     list.append(row);
   }
+  translateSurface(list);
 }
 let paperCacheListRequest = 0;
 function loadPaperCacheList() {
@@ -2330,6 +2354,7 @@ function renderFigureCacheList(raw) {
     empty.className = "storage-item-empty";
     empty.textContent = result.ok ? "当前没有论文配图缓存。" : result.message || "无法读取配图列表。";
     list.append(empty);
+    translateSurface(list);
     return;
   }
   for (const item of result.items) {
@@ -2362,6 +2387,7 @@ function renderFigureCacheList(raw) {
     list.append(card);
   }
   window.fireflyHydrateFigures(list);
+  translateSurface(list);
 }
 let figureCacheListRequest = 0;
 function loadFigureCacheList() {
@@ -2444,6 +2470,7 @@ function renderAvatarCompanionModel() {
       ? `${profile.name} · ${explicit.model}`
       : `互动模型提供商不可用 · ${explicit.model}`;
     follow.hidden = false;
+    translateSurface($("avatar-settings"));
     return;
   }
   const chat = selections.chat;
@@ -2452,6 +2479,7 @@ function renderAvatarCompanionModel() {
     ? `跟随对话模型（当前：${profile.name} · ${chat.model}）`
     : "跟随对话模型（未配置对话模型）";
   follow.hidden = true;
+  translateSurface($("avatar-settings"));
 }
 function focusSettingsTitle() {
   $("settings-title")?.focus({preventScroll: true});
@@ -2519,16 +2547,7 @@ if ($("ui-language")) {
       preferenceResult(raw);
       if (!result.ok || value === previous) return;
       if (typeof preferencesBridge.i18nCatalog === "function") {
-        preferencesBridge.i18nCatalog(payload => {
-          try {
-            FlyI18n.setCatalog(JSON.parse(payload));
-            FlyI18n.apply();
-          } catch (error) {
-            // A corrupt catalog keeps the current language rather than breaking the switch.
-            return;
-          }
-          repaintTranslatedSurfaces();
-        });
+        preferencesBridge.i18nCatalog(applyI18nCatalog);
       }
       const status = $("preferences-status");
       if (status) {
@@ -2773,6 +2792,7 @@ function renderSearchKey(provider) {
   input.placeholder = clear ? "保存后清除本地密钥" : saved?.has_key ? "已有密钥，留空保持不变" : "输入 API 密钥";
   $(`search-${provider}-clear`).disabled = settingsBusy || clear || saved?.key_source !== "saved";
   renderSearchQuotaControl(provider);
+  translateSurface($("search-settings"));
 }
 function renderSearchQuota(provider, value) {
   const state = searchQuotaState[provider] = value;
@@ -2920,6 +2940,7 @@ function renderLiteratureKey(id) {
   badge.dataset.configured = String(Boolean(!clear && (saved?.has_key || enteredKey)));
   input.placeholder = clear ? "保存后清除本地密钥" : saved?.has_key ? "已有密钥，留空保持不变" : "选填，不填可免 Key 使用";
   $(`literature-${id}-clear`).disabled = settingsBusy || clear || saved?.key_source !== "saved";
+  translateSurface($("writing-settings"));
 }
 function renderLiteratureSettings() {
   const literature = settingsState.literature;
@@ -3059,6 +3080,7 @@ function renderModelRouting() {
     card.disabled = settingsBusy;
     card.setAttribute("aria-label", `${card.querySelector(".model-route-label").textContent.trim()}：${model.textContent}`);
   }
+  translateSurface(grid);
 }
 function updateCurrentModelLabel() {
   const label = $("model")?.querySelector(".model-label");
@@ -3067,6 +3089,7 @@ function updateCurrentModelLabel() {
   const profile = settingsState?.profiles?.find(item => item.id === selection?.profile_id);
   label.textContent = selection?.model && profile ? `${profile.name} · ${selection.model}` : (state?.model || "选择模型");
   $("model").title = `当前模型：${label.textContent} · 点击切换`;
+  translateSurface($("model"));
 }
 function openProviderModelPicker(mode, anchor) {
   if (settingsBusy) return;
@@ -3138,7 +3161,7 @@ function renderProviders() {
     const add = document.createElement("button");
     add.type = "button"; add.className = "secondary-button provider-empty-add"; add.textContent = "添加模型提供商";
     add.disabled = settingsBusy; add.onclick = () => openApiEditor("");
-    empty.append(add); list.append(empty); return;
+    empty.append(add); list.append(empty); translateSurface(list); return;
   }
   const usages = {chat: "聊天", writing: "写作", code: "编程", image: "生图", companion: "桌面互动"};
   for (const profile of profiles) {
@@ -3183,6 +3206,7 @@ function renderProviders() {
     }
     details.append(meta, usage); body.append(head, details); card.append(body); list.append(card);
   }
+  translateSurface(list);
 }
 function showProviders(remember = true) {
   if (remember && !$("settings-form").hidden) rememberApiDraft();

@@ -241,6 +241,64 @@ check("the switch repaint is a no-op before the settings snapshot loads", () => 
   assertEqual(loadRepaint(null, {}).length, 0, "calls without settingsState");
 });
 
+
+// --- behaviour: the switch ends with the document translated -----------------
+
+const SWITCH_CATALOG = { "未配置": "Not configured" };
+
+function switchPayload(language, catalog) {
+  return JSON.stringify({ language, catalog });
+}
+
+function makeSwitch(fly, repaint) {
+  const source = extractFunction(APP, "applyI18nCatalog");
+  return new Function(
+    "FlyI18n",
+    "repaintTranslatedSurfaces",
+    source + "\nreturn applyI18nCatalog;"
+  )(fly, repaint);
+}
+
+check("the switch translates a composed surface into English", () => {
+  const surfaceText = textNode("未配置");
+  const surface = element("div", {}, [surfaceText]);
+  const fly = load(fakeDocument([surface]));
+  fly.setCatalog({ language: "zh-CN", catalog: {} });
+  const applySwitch = makeSwitch(fly, () => {
+    // The repaint helpers compose literal Chinese before the catalog swap.
+    surfaceText.nodeValue = "未配置";
+  });
+  applySwitch(switchPayload("en-US", SWITCH_CATALOG));
+  assertEqual(surfaceText.nodeValue, "Not configured", "composed text");
+});
+
+check("a populated English catalog round-trips back to Chinese", () => {
+  const surfaceText = textNode("未配置");
+  const surface = element("div", {}, [surfaceText]);
+  const fly = load(fakeDocument([surface]));
+  fly.setCatalog({ language: "zh-CN", catalog: {} });
+  const applySwitch = makeSwitch(fly, () => {
+    surfaceText.nodeValue = "未配置";
+  });
+  applySwitch(switchPayload("en-US", SWITCH_CATALOG));
+  assertEqual(surfaceText.nodeValue, "Not configured", "English first");
+  applySwitch(switchPayload("zh-CN", {}));
+  assertEqual(surfaceText.nodeValue, "未配置", "back to Chinese");
+});
+
+check("a surface composed after the switch translates lazily", () => {
+  const firstText = textNode("未配置");
+  const fly = load(fakeDocument([element("div", {}, [firstText])]));
+  const applySwitch = makeSwitch(fly, () => {});
+  applySwitch(switchPayload("en-US", SWITCH_CATALOG));
+
+  // A dialog opened after the switch composes a brand-new node.
+  const lazyText = textNode("未配置");
+  const lazyPanel = element("div", {}, [lazyText]);
+  fly.apply(fakeDocument([lazyPanel]));
+  assertEqual(lazyText.nodeValue, "Not configured", "lazy surface");
+});
+
 if (failures > 0) {
   console.error(failures + " i18n switch check(s) failed");
   process.exit(1);

@@ -86,12 +86,15 @@ def test_boot_safety_net_is_registered_before_the_wiring(app_js):
     assert app_js.count("let i18nBootFallback = 0;") == 1, "duplicate boot fallback state"
 
 
-def test_language_switch_repaints_composed_screens(app_js):
+def test_language_switch_repaints_before_translating(app_js):
     start = app_js.index('$("ui-language").onchange')
     handler = app_js[start:app_js.index("function saveThemeColors")]
-    assert handler.index("FlyI18n.setCatalog") < handler.index("FlyI18n.apply()")
-    assert handler.index("FlyI18n.apply()") < handler.index("repaintTranslatedSurfaces()")
-    body = _function_body(app_js, "repaintTranslatedSurfaces")
+    assert "i18nCatalog(applyI18nCatalog)" in handler, \
+        "the switch must run the shared repaint-then-translate sequence"
+    body = _function_body(app_js, "applyI18nCatalog")
+    assert body.index("repaintTranslatedSurfaces()") < body.index("FlyI18n.setCatalog")
+    assert body.index("FlyI18n.setCatalog") < body.index("FlyI18n.apply()")
+    repaint = _function_body(app_js, "repaintTranslatedSurfaces")
     for entry_point in (
         "renderAvatarCompanionModel",
         "renderSearchKey",
@@ -101,10 +104,24 @@ def test_language_switch_repaints_composed_screens(app_js):
         "updateCurrentModelLabel",
         "refreshStorageLists",
     ):
-        assert entry_point + "(" in body, entry_point
+        assert entry_point + "(" in repaint, entry_point
     # These reset key inputs and would discard an unsaved draft.
-    assert "renderSearchSettings(" not in body
-    assert "renderLiteratureSettings(" not in body
+    assert "renderSearchSettings(" not in repaint
+    assert "renderLiteratureSettings(" not in repaint
+
+
+def test_render_helpers_translate_their_own_output(app_js):
+    for helper in (
+        "renderAvatarCompanionModel",
+        "renderSearchKey",
+        "renderLiteratureKey",
+        "renderModelRouting",
+        "renderProviders",
+        "updateCurrentModelLabel",
+        "renderPaperCacheList",
+        "renderFigureCacheList",
+    ):
+        assert "translateSurface(" in _function_body(app_js, helper), helper
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node is needed for the i18n switch checks")
