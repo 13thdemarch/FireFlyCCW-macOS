@@ -1,8 +1,6 @@
 "use strict";
 
 window.reviewUI = (() => {
-  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
-    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
   const t = window.FlyI18n.t;
   const el = id => document.getElementById(id);
   let api, chat, current, visible = false, presentation = "closed", request = 0, selectedPath = "";

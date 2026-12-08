@@ -1,7 +1,5 @@
 (() => {
   "use strict";
-  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
-    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
   const t = window.FlyI18n.t;
   const SVG = "http://www.w3.org/2000/svg";
   let sequence = 0;

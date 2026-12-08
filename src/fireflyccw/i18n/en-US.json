@@ -54,7 +54,7 @@
   "Token 统计": "Token statistics",
   "Turbo（自动执行）": "Turbo (auto-run)",
   "Word 引擎": "Word engine",
-  "[附件] {first} 等 {count} 项": "[Attachments] {first} and {count} items",
+  "[附件] {first} 等，共 {count} 项": "[Attachments] {first} and others ({count} items)",
   "[附件] {name}": "[Attachment] {name}",
   "arXiv 预印本": "arXiv preprints",
   "developer（兼容通道）": "developer (compatibility channel)",

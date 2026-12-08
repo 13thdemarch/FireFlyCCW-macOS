@@ -17,8 +17,6 @@ window.FireflyBridgeUtils = (() => {
 })();
 
 window.fireflyUI = (() => {
-  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
-    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
   const t = window.FlyI18n.t;
   const nativeConfirm = window.confirm;
   const selectProto = HTMLSelectElement.prototype;

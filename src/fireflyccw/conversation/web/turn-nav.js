@@ -1,8 +1,6 @@
-﻿"use strict";
+"use strict";
 
 window.turnNavUI = (() => {
-  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
-    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
   const t = window.FlyI18n.t;
   const $ = id => document.getElementById(id);
   let lastSignature = "";
@@ -31,7 +29,7 @@ window.turnNavUI = (() => {
     if (item.attachments?.length) {
       const first = item.attachments[0]?.name || t("附件");
       return item.attachments.length > 1
-        ? t("[附件] {first} 等 {count} 项", {first, count: item.attachments.length})
+        ? t("[附件] {first} 等，共 {count} 项", {first, count: item.attachments.length})
         : t("[附件] {name}", {name: first});
     }
     return t("空白消息");

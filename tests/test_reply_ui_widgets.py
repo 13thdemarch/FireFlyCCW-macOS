@@ -23,6 +23,7 @@ class ReplyUIWidgetTests(unittest.TestCase):
         script = textwrap.dedent(
             r"""
             import fs from "node:fs";
+            import path from "node:path";
             import vm from "node:vm";
 
             class Node {
@@ -85,8 +86,10 @@ class ReplyUIWidgetTests(unittest.TestCase):
               createDocumentFragment: () => new Node("#fragment"),
             };
             const window = {};
-            vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), {document, window, console});
-            vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), {document, window, console});
+            const sandbox = {document, window, console};
+            vm.runInNewContext(fs.readFileSync(path.join(path.dirname(process.argv[1]), "i18n.js"), "utf8"), sandbox);
+            vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), sandbox);
+            vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), sandbox);
 
             const payload = [
               {type: "weather", location: "西安", current: {temp: "22°C", weather: "晴", apparent: "20°C", wind_speed: "8 km/h", humidity: "55%"}, forecast: [

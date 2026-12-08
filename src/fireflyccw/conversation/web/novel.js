@@ -1,8 +1,6 @@
 "use strict";
 
 window.FireflyNovel = (() => {
-  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
-    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
   const t = window.FlyI18n.t;
   const $ = id => document.getElementById(id);
   const bibleFields = { // i18n: keep (catalog key; translated when rendered)
@@ -111,7 +109,7 @@ window.FireflyNovel = (() => {
     boundary.append(node("strong", t("知情边界")), node("p", item.knowledge_boundary || t("尚待明确")));
     const actions = node("div", "", "novel-card-actions");
     actions.append(button(t("写TA戏份"), () => {
-      if (epoch === generation) start("draft", `请撰写${item.name}的戏份（char_key: ${item.char_key}），遵循人物性格、口癖与当前状态，严格核对知情边界：${item.knowledge_boundary || "请先查询设定集"}。`); // i18n: keep (catalog key; translated when rendered)
+      if (epoch === generation) start("draft", `请撰写${item.name}的戏份（char_key: ${item.char_key}），遵循人物性格、口癖与当前状态，严格核对知情边界：${item.knowledge_boundary || "请先查询设定集"}。`); // i18n: keep (model prompt)
     }), deleteButton(epoch, "deleteCharacter", item.char_key, t("删除人物")));
     card.append(boundary, actions);
     return card;

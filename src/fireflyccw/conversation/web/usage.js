@@ -1,7 +1,5 @@
 /* Local ledger UI. Names are always text nodes, never HTML. */
 (() => {
-  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
-    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
   const t = window.FlyI18n.t;
   const $ = id => document.getElementById(id);
   let bridge, year, month, selected = "", monthRequest = 0, dayRequest = 0;

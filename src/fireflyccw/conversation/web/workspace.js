@@ -1,8 +1,6 @@
 "use strict";
 
 window.FireflyWritingPane = (() => {
-  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
-    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
   const t = window.FlyI18n.t;
   const $ = id => document.getElementById(id);
   const DEFAULT_WIDTH = 372, MIN_WIDTH = 300, MAX_WIDTH = 960, MIN_CHAT_WIDTH = 320;
@@ -294,8 +292,6 @@ window.FireflyWritingPane = (() => {
 })();
 
 window.workspaceUI = (() => {
-  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
-    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
   const t = window.FlyI18n.t;
   const $ = id => document.getElementById(id);
   const isProjectMode = mode => window.FireflyCode?.isProjectMode ? window.FireflyCode.isProjectMode(mode) : (mode === "writing" || mode === "code");
@@ -463,7 +459,7 @@ window.workspaceUI = (() => {
     const summaryEl = $("compliance-summary");
     if (summaryEl) {
       summaryEl.replaceChildren();
-      [["错误", summary.errors || 0], ["警告", summary.warnings || 0], ["提示", summary.infos || 0], ["文件", (result.scanned_files || []).length]].forEach // i18n: keep(([label, value]) => summaryEl.append(el("span", t(label) + " " + value, "compliance-badge")));
+      [["错误", summary.errors || 0], ["警告", summary.warnings || 0], ["提示", summary.infos || 0], ["文件", (result.scanned_files || []).length]].forEach(([label, value]) => summaryEl.append(el("span", t(label) + " " + value, "compliance-badge"))); // i18n: keep (catalog key; translated when rendered)
     }
     if (!list) return;
     list.replaceChildren();
@@ -495,7 +491,8 @@ window.workspaceUI = (() => {
   function draftAuditFixPrompt() {
     const issues = (auditResult?.issues || []).slice(0, 12);
     if (!issues.length) return;
-    const prompt = "请根据以下学术规范体检结果修改当前项目文件。逐条核对原文和证据边界，不要编造内容；完成后说明实际修改的文件。\n\n" // i18n: keep (model prompt) + issues.map((i, n) => (n + 1) + ". " + i.file + ":" + i.line + " [" + i.category + "/" + i.severity + "] " + i.message + "\n原文：" + i.snippet + "\n建议：" + i.suggestion).join("\n\n");
+    // i18n: keep (model prompt)
+    const prompt = "请根据以下学术规范体检结果修改当前项目文件。逐条核对原文和证据边界，不要编造内容；完成后说明实际修改的文件。\n\n" + issues.map((i, n) => (n + 1) + ". " + i.file + ":" + i.line + " [" + i.category + "/" + i.severity + "] " + i.message + "\n原文：" + i.snippet + "\n建议：" + i.suggestion).join("\n\n");
     const input = $("input");
     if (input) { input.value = prompt; input.dispatchEvent(new Event("input", {bubbles: true})); input.focus(); }
     $("compliance-dialog")?.close();

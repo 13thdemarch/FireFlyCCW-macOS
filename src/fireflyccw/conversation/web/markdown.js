@@ -1,7 +1,5 @@
 "use strict";
 (() => {
-  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
-    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
   const t = window.FlyI18n.t;
   const SAFE_URL = /^https?:\/\/[^\s<>"]+$/i;
   const FIGURE_URL = /^firefly-figure:\/\/([0-9a-f]{32}\.png)$/;

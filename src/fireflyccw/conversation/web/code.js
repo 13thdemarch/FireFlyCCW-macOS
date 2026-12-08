@@ -1,8 +1,6 @@
 "use strict";
 
 window.FireflyCode = (() => {
-  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
-    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
   const t = window.FlyI18n.t;
   const isProjectMode = mode => mode === "writing" || mode === "code";
   const copy = {

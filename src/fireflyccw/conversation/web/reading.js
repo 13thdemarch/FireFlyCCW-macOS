@@ -1,8 +1,6 @@
 "use strict";
 
 window.FireflyReading = (() => {
-  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
-    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
   const t = window.FlyI18n.t;
   const $ = id => document.getElementById(id);
   const speciesNames = {method: "方法工程", mechanism: "机理实证", hybrid: "混合研究", survey: "综述"}; // i18n: keep (catalog key; translated at use site)

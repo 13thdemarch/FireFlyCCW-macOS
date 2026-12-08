@@ -1,8 +1,6 @@
 "use strict";
 
 window.FireflyMemory = (() => {
-  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
-    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
   const t = window.FlyI18n.t;
   const $ = id => document.getElementById(id);
   const typeNames = {core_profile: "核心画像", relationship: "互动约定", entity: "实体", event: "经历", commitment: "待办", state: "短期状态"}; // i18n: keep (catalog key; translated at use site)

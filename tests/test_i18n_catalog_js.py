@@ -8,6 +8,7 @@ marked ``// i18n: keep`` on their own line with a short reason.
 """
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -42,6 +43,29 @@ ALLOWLIST = frozenset()
 
 def catalog():
     return json.loads(CATALOG.read_text(encoding="utf-8"))
+
+
+KEEP_ANNOTATION = re.compile(r"// i18n: keep \((?:[^()]|\([^()]*\))*\)\s*$")
+
+
+def test_keep_annotations_end_the_line_and_swallow_no_code():
+    """A trailing ``// i18n: keep`` must be the whole tail of its line.
+
+    The sweep once produced ``…forEach // i18n: keep(([label, value]) => …)``,
+    which comments out the callback instead of annotating it.
+    """
+    bad = []
+    for name in SWEPT:
+        for number, line in enumerate((WEB / name).read_text(encoding="utf-8").splitlines(), 1):
+            if "// i18n: keep" in line and not KEEP_ANNOTATION.search(line):
+                bad.append(f"{name}:{number}: {line.strip()}")
+    assert not bad, "keep annotation swallows code:\n" + "\n".join(bad)
+
+
+def test_workspace_audit_callbacks_are_live_code():
+    source = (WEB / "workspace.js").read_text(encoding="utf-8")
+    assert 'forEach(([label, value]) => summaryEl.append(' in source
+    assert 'issues.map((i, n) => (n + 1) + ". "' in source
 
 
 def test_swept_scripts_have_no_untranslated_chinese_literals():
