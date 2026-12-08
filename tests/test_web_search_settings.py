@@ -982,7 +982,7 @@ class SearchUIIntegrityTests(unittest.TestCase):
             self.assertEqual(attrs["type"], "password")
             self.assertEqual(attrs["autocomplete"], "new-password")
         self.assertEqual(parser.sections, ["general", "models", "search", "usage", "chat", "writing", "code", "avatar", "storage"])
-        for hook in ('search: "联网搜索"', 'search: "search-settings"', "settingsState.search",
+        for hook in ('search: t("联网搜索")', 'search: "search-settings"', "settingsState.search",
                      "settingsBridge.saveSearch(", 'settingsBridge.request("search_test",',
                      'result.operation === "search_test"', "resetSearchKeys()", "searchClearKeys",
                      'if ((result.attempts || []).length > 1) messages.push(attempts);',
