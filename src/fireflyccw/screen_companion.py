@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QBuffer, QIODevice, QObject, QThread, QTimer, Qt, Signal
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QImage, QScreen
 
 from fireflyccw.context import count_context
 from fireflyccw.thinking import message_parts, split_thinking
@@ -66,6 +66,10 @@ DEFAULT_PRIVACY_KEYWORDS = (
     "wallet", "authenticator", "otp", "totp",
 )
 _SHELL_PROCESSES = {"explorer.exe", "searchhost.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe"}
+_DARWIN_SHELL_PROCESSES = {
+    "Finder", "Dock", "SystemUIServer", "WindowServer", "loginwindow",
+    "ControlCenter", "NotificationCenter", "Spotlight",
+}
 _JSON_OBJECT_RE = re.compile(r"\{.*\}", re.S)
 
 
@@ -154,7 +158,9 @@ def is_sensitive_window(title: str, process_name: str = "", extra_keywords: str 
 
 
 def get_foreground_context() -> ForegroundInfo:
-    """Inspect active desktop window, fullscreen state and user idle time on Windows."""
+    """Inspect active desktop window, fullscreen state and user idle time."""
+    if sys.platform == "darwin":
+        return _darwin_foreground_context()
     if sys.platform != "win32":
         return ForegroundInfo()
     try:
@@ -248,6 +254,33 @@ def _windows_idle_seconds(user32, kernel32) -> float:
     return elapsed_ms / 1000.0
 
 
+def _darwin_foreground_context() -> ForegroundInfo:
+    """Read foreground context through the Qt-free Cocoa primitives."""
+    idle_seconds = 0.0
+    try:
+        from fireflyccw import macos_desktop
+
+        if not macos_desktop.is_available():
+            return ForegroundInfo()
+        idle_seconds = macos_desktop.idle_seconds()
+        name, _bundle_id, pid = macos_desktop.frontmost_application()
+        is_self = pid == os.getpid()
+        title = macos_desktop.on_screen_window_title(pid)
+        is_fullscreen = False
+        if not is_self and name not in _DARWIN_SHELL_PROCESSES:
+            is_fullscreen = macos_desktop.is_fullscreen_window(pid)
+        return ForegroundInfo(
+            title=title,
+            process_name=name,
+            is_fullscreen=is_fullscreen,
+            is_self=is_self,
+            idle_seconds=idle_seconds,
+        )
+    except Exception:
+        logger.debug("macOS foreground context unavailable", exc_info=True)
+        return ForegroundInfo(idle_seconds=idle_seconds)
+
+
 def compute_image_fingerprint(image: QImage) -> bytes:
     """Compute a compact 16x16 grayscale fingerprint for ultra-fast change detection."""
     if image.isNull():
@@ -291,9 +324,28 @@ def _encode_screen_snapshot(
     return jpeg, fingerprint
 
 
+def _darwin_screen_image() -> QImage:
+    """Capture the screen through Quartz, returning a null image on failure."""
+    try:
+        from fireflyccw import macos_desktop
+
+        png = macos_desktop.capture_main_display_png()
+    except Exception:
+        logger.debug("macOS screen capture unavailable", exc_info=True)
+        return QImage()
+    if not png:
+        return QImage()
+    return QImage.fromData(png)
+
+
 def _capture_screen_image(screen) -> QImage:
     if screen is None:
         return QImage()
+    if sys.platform == "darwin" and isinstance(screen, QScreen):
+        # Quartz sees the real screen; injected capture sources keep their pixels.
+        image = _darwin_screen_image()
+        if not image.isNull():
+            return image
     pixmap = screen.grabWindow(0)
     if pixmap.isNull():
         return QImage()
