@@ -1,5 +1,8 @@
 "use strict";
 (() => {
+  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
+    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
+  const t = window.FlyI18n.t;
 let picker = null;
 const pickerElement = id => document.getElementById(id);
 const modelId = model => typeof model === "string" ? model : model?.id || "";
@@ -23,7 +26,7 @@ function renderPicker() {
   const profiles = pickerElement("picker-profile");
   profiles.hidden = !picker.profiles;
   profiles.replaceChildren();
-  for (const profile of picker.profiles || []) profiles.add(new Option(`${profile.name} · ${profile.models.length} 个模型`, profile.id));
+  for (const profile of picker.profiles || []) profiles.add(new Option(t("{name} · {count} 个模型", {name: profile.name, count: profile.models.length}), profile.id));
   profiles.value = picker.profileId || "";
   const records = new Map((picker.models || []).map(model => [
     modelId(model),
@@ -61,21 +64,21 @@ function renderPicker() {
     button.onclick = () => choosePickerModel(id);
     list.append(button);
   }
-  pickerElement("picker-count").textContent = `${picker.models.length} 个缓存模型`;
-  pickerElement("picker-status").textContent = picker.loading ? "正在请求，支持取消或关闭…" : picker.error || (
-    picker.selected && !records.has(picker.selected) ? `当前所选模型「${picker.selected}」不在模型列表中，请刷新列表并切换可用模型。` :
-    !matches.length ? "没有匹配模型，可刷新列表或输入模型 ID。" : !picker.models.length ? "还没有缓存列表，可使用当前模型或主动刷新。" : ""
+  pickerElement("picker-count").textContent = t("{count} 个缓存模型", {count: picker.models.length});
+  pickerElement("picker-status").textContent = picker.loading ? t("正在请求，支持取消或关闭…") : picker.error || (
+    picker.selected && !records.has(picker.selected) ? t("当前所选模型「{model}」不在模型列表中，请刷新列表并切换可用模型。", {model: picker.selected}) :
+    !matches.length ? t("没有匹配模型，可刷新列表或输入模型 ID。") : !picker.models.length ? t("还没有缓存列表，可使用当前模型或主动刷新。") : ""
   );
   pickerElement("picker-profile").disabled = picker.loading;
   pickerElement("picker-custom").hidden = !query || ids.includes(query);
-  pickerElement("picker-custom").textContent = `使用模型 ID：${query}`;
+  pickerElement("picker-custom").textContent = t("使用模型 ID：{id}", {id: query});
   pickerElement("picker-custom").disabled = picker.loading;
-  pickerElement("picker-refresh").textContent = picker.loading ? "取消请求" : "刷新列表";
+  pickerElement("picker-refresh").textContent = picker.loading ? t("取消请求") : t("刷新列表");
   placePicker();
   if (!query) list.querySelector('[aria-selected="true"]')?.scrollIntoView({block: "nearest"});
 }
 function formatContext(value) {
-  if (value == null || !Number.isFinite(Number(value))) return "未知";
+  if (value == null || !Number.isFinite(Number(value))) return t("未知");
   const number = Number(value);
   if (number >= 1000000) return `${Number((number / 1000000).toFixed(2))}M`;
   if (number >= 1000) return `${Number((number / 1000).toFixed(1))}K`;
@@ -84,7 +87,7 @@ function formatContext(value) {
 function showModelPicker(options) {
   picker = {models: [], loading: false, error: "", ...options};
   pickerElement("picker-search").value = "";
-  pickerElement("picker-title").textContent = options.title || "选择模型";
+  pickerElement("picker-title").textContent = options.title || t("选择模型");
   const profiles = pickerElement("picker-profile");
   profiles.onchange = () => picker?.onProfile?.(profiles.value);
   if (!pickerElement("model-picker").open) pickerElement("model-picker").showModal();

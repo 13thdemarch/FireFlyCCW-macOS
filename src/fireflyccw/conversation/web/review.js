@@ -1,6 +1,9 @@
 "use strict";
 
 window.reviewUI = (() => {
+  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
+    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
+  const t = window.FlyI18n.t;
   const el = id => document.getElementById(id);
   let api, chat, current, visible = false, presentation = "closed", request = 0, selectedPath = "";
   let selectedHunk = 0, view = "unified", source = "run", gitCurrent = null, pendingTarget = null, previewRequest = 0;
@@ -12,7 +15,7 @@ window.reviewUI = (() => {
   const commentsByProject = new Map(); // projectKey -> [{ id, path, line, side, snippet, text }]
   const compactChromeHomes = new Map();
 
-  const kindLabel = {modified: "修改", added: "新增", deleted: "删除"};
+  const kindLabel = {modified: "修改", added: "新增", deleted: "删除"}; // i18n: keep (catalog keys; translated at use site)
   const suffixLabel = {".md": "Markdown", ".markdown": "Markdown", ".txt": "TXT", ".tex": "LaTeX", ".latex": "LaTeX", ".docx": "DOCX"};
   const codeSuffixes = new Set([".py", ".js", ".ts", ".jsx", ".tsx", ".json", ".css", ".html", ".rs", ".go", ".sh", ".ps1", ".sql", ".md", ".yaml", ".yml", ".toml", ".c", ".cpp", ".h", ".java"]);
   const keywordPattern = /\b(?:as|async|await|break|case|catch|class|const|continue|def|else|export|extends|for|from|fn|function|if|import|in|interface|let|match|new|null|package|private|public|return|select|struct|switch|throw|try|type|var|while|with|yield|and|or|not|True|False|None)\b/g;
@@ -151,8 +154,8 @@ window.reviewUI = (() => {
     const contextLabel = el("review-context-label");
     if (contextLabel) {
       contextLabel.textContent = source === "git"
-        ? `Git · ${gitCurrent?.branch || "工作区"}`
-        : "本轮变更";
+        ? t("Git · {branch}", {branch: gitCurrent?.branch || t("工作区")})
+        : t("本轮变更");
     }
   }
 
@@ -302,15 +305,15 @@ window.reviewUI = (() => {
     moveCodeChrome(code);
     if (!code) setSourceUI("run");
     el("review-open").hidden = !project;
-    el("review-back").querySelector("span").textContent = code ? "返回编程对话" : "返回写作对话";
-    if (el("review-heading")) el("review-heading").textContent = code ? "Agent Edits" : "变更记录";
+    el("review-back").querySelector("span").textContent = code ? t("返回编程对话") : t("返回写作对话");
+    if (el("review-heading")) el("review-heading").textContent = code ? "Agent Edits" : t("变更记录");
     const reviewOpen = el("review-open");
-    const reviewTitle = code ? "审视代码变更与 Git 差异" : "审视写作 Agent 的实际修改";
+    const reviewTitle = code ? t("审视代码变更与 Git 差异") : t("审视写作 Agent 的实际修改");
     if (reviewOpen) {
       reviewOpen.title = reviewTitle;
       reviewOpen.setAttribute("aria-label", reviewTitle);
     }
-    el("review-workspace")?.setAttribute("aria-label", code ? "代码变更审视工作区" : "写作修改审视工作区");
+    el("review-workspace")?.setAttribute("aria-label", code ? t("代码变更审视工作区") : t("写作修改审视工作区"));
     el("review-import").hidden = code;
     el("review-badge").textContent = pending ? String(pending) : "";
     el("review-badge").hidden = !pending;
@@ -365,7 +368,7 @@ window.reviewUI = (() => {
     api.snapshot(raw => {
       if (!visible || sequence !== request) return;
       let value;
-      try { value = JSON.parse(raw); } catch { el("review-notice").textContent = "无法读取审视数据。"; return; }
+      try { value = JSON.parse(raw); } catch { el("review-notice").textContent = t("无法读取审视数据。"); return; }
       if (value.error) { el("review-notice").textContent = value.error; return; }
       if (value.project !== chat?.active_project) return;
       let targetReady = !pendingTarget?.runId || value.run?.id === pendingTarget.runId;
@@ -432,15 +435,15 @@ window.reviewUI = (() => {
   function loadGit(force = false) {
     const sequence = ++request;
     if (typeof api.requestGitDiff !== "function" && typeof api.gitDiffSnapshot !== "function") {
-      el("review-notice").textContent = "当前后端不支持 Git 工作区视图。";
+      el("review-notice").textContent = t("当前后端不支持 Git 工作区视图。");
       return;
     }
     requestGitSnapshot(force, raw => {
       if (!visible || sequence !== request || source !== "git") return;
       let value;
-      try { value = JSON.parse(raw); } catch { value = {ok: false, notice: "无法读取 Git 工作区。"}; }
+      try { value = JSON.parse(raw); } catch { value = {ok: false, notice: t("无法读取 Git 工作区。")}; }
       if (!value.ok) {
-        el("review-notice").textContent = value.notice || value.error || "无法读取 Git 工作区。";
+        el("review-notice").textContent = value.notice || value.error || t("无法读取 Git 工作区。");
         render({git: true, is_git: false, branch: "", notice: value.notice || "", files: [], run: {changes: []}, busy: false});
         return;
       }
@@ -514,7 +517,7 @@ window.reviewUI = (() => {
       if (metaRow) metaRow.hidden = false;
       if (runsNav) runsNav.hidden = true;
       if (branchEl) {
-        branchEl.textContent = value.branch ? `⎇ ${value.branch}` : "Git 工作区";
+        branchEl.textContent = value.branch ? `⎇ ${value.branch}` : t("Git 工作区");
         branchEl.hidden = false;
       }
       return;
@@ -525,7 +528,7 @@ window.reviewUI = (() => {
     const runs = value.runs || [];
     if (metaRow) metaRow.hidden = isCodeMode() && !runs.length;
     if (!runs.length) {
-      const option = node("option", "暂无变更记录");
+      const option = node("option", t("暂无变更记录"));
       option.value = "";
       select.append(option);
       select.disabled = true;
@@ -533,7 +536,7 @@ window.reviewUI = (() => {
     }
     for (const run of runs) {
       const timeText = (run.started_at || "").replace("T", " ").slice(5, 16) || run.started_at || "";
-      const prefix = run.status === "active" ? "进行中" : isCodeMode() ? "编程" : "写作";
+      const prefix = run.status === "active" ? t("进行中") : isCodeMode() ? t("编程") : t("写作");
       const option = node("option", `${prefix} · ${timeText}`);
       option.value = run.id;
       option.selected = value.run?.id === run.id;
@@ -546,7 +549,7 @@ window.reviewUI = (() => {
     const list = el("review-documents");
     list.replaceChildren();
     if (!(value.files || []).length) {
-      list.append(node("p", isCodeMode() ? "项目文件夹里还没有可预览的源码文件。" : "项目文件夹里还没有可预览的文档。", "review-empty"));
+      list.append(node("p", isCodeMode() ? t("项目文件夹里还没有可预览的源码文件。") : t("项目文件夹里还没有可预览的文档。"), "review-empty"));
       return;
     }
     for (const file of value.files) {
@@ -569,8 +572,8 @@ window.reviewUI = (() => {
 
   function fileStatus(change) {
     const status = change?.status || "pending";
-    if (status === "git") return "未提交";
-    return status === "accepted" ? "已接受" : status === "rejected" ? "已拒绝" : "待审视";
+    if (status === "git") return t("未提交");
+    return status === "accepted" ? t("已接受") : status === "rejected" ? t("已拒绝") : t("待审视");
   }
 
   function renderChangeItem(change, value) {
@@ -584,7 +587,7 @@ window.reviewUI = (() => {
 
     const {name, dir} = splitPath(change.path);
     const marker = node("span", languageMark(change.path), `review-kind review-kind-${change.kind}`);
-    marker.title = kindLabel[change.kind] || change.kind;
+    marker.title = t(kindLabel[change.kind] || change.kind);
 
     const info = node("span", "", "review-issue-info");
     const nameEl = node("span", name || change.path, "review-issue-name");
@@ -598,11 +601,11 @@ window.reviewUI = (() => {
     } else if (!value.git && !value.busy && isPending(change)) {
       const quickActions = node("span", "", "review-issue-quick");
       const acc = button("✓", event => { event.stopPropagation(); api.acceptFile(change.path); }, "review-quick-accept");
-      acc.title = "接受此文件";
-      acc.setAttribute("aria-label", `接受 ${change.path}`);
+      acc.title = t("接受此文件");
+      acc.setAttribute("aria-label", t("接受 {path}", {path: change.path}));
       const rej = button("✕", event => { event.stopPropagation(); api.rejectFile(change.path); }, "review-quick-reject");
-      rej.title = "撤销此文件";
-      rej.setAttribute("aria-label", `撤销 ${change.path}`);
+      rej.title = t("撤销此文件");
+      rej.setAttribute("aria-label", t("撤销 {path}", {path: change.path}));
       quickActions.append(acc, rej);
       right.append(quickActions);
     }
@@ -633,8 +636,8 @@ window.reviewUI = (() => {
 
     if (!changes.length) {
       list.append(node("p", value.git
-        ? "Git 工作区暂无符合筛选条件的变更。"
-        : value.run ? "这次请求没有符合筛选条件的文件变更。" : isCodeMode() ? "还没有可审视的编程请求。" : "还没有可审视的写作请求。", "review-empty"));
+        ? t("Git 工作区暂无符合筛选条件的变更。")
+        : value.run ? t("这次请求没有符合筛选条件的文件变更。") : isCodeMode() ? t("还没有可审视的编程请求。") : t("还没有可审视的写作请求。"), "review-empty"));
       return;
     }
     for (const change of changes) list.append(renderChangeItem(change, value));
@@ -743,11 +746,11 @@ window.reviewUI = (() => {
     const card = node("div", "", "review-comment-card");
     card.dataset.commentId = comment.id;
     const head = node("div", "", "review-comment-card-head");
-    const loc = comment.line ? `第 ${comment.line} 行` : "文件意见";
-    head.append(node("span", `审视意见 · ${loc}`, "review-comment-badge"));
+    const loc = comment.line ? t("第 {line} 行", {line: comment.line}) : t("文件意见");
+    head.append(node("span", t("审视意见 · {loc}", {loc}), "review-comment-badge"));
     const actions = node("div", "", "review-comment-card-actions");
     actions.append(
-      button("编辑", () => openCommentComposer({
+      button(t("编辑"), () => openCommentComposer({
         path: comment.path,
         line: comment.line,
         side: comment.side,
@@ -755,7 +758,7 @@ window.reviewUI = (() => {
         editingId: comment.id,
         initialText: comment.text,
       }), "review-comment-action"),
-      button("删除", () => deleteComment(comment.id), "review-comment-action review-comment-delete"),
+      button(t("删除"), () => deleteComment(comment.id), "review-comment-action review-comment-delete"),
     );
     head.append(actions);
     const body = node("p", comment.text, "review-comment-text");
@@ -765,12 +768,12 @@ window.reviewUI = (() => {
 
   function renderCommentComposer(anchor) {
     const box = node("div", "", "review-comment-composer");
-    const loc = anchor.line ? `${anchor.path} · 第 ${anchor.line} 行` : anchor.path;
-    box.append(node("div", `添加审视意见 · ${loc}`, "review-comment-composer-head"));
+    const loc = anchor.line ? anchor.path + t(" · 第 {line} 行", {line: anchor.line}) : anchor.path;
+    box.append(node("div", t("添加审视意见 · {loc}", {loc}), "review-comment-composer-head"));
     const textarea = document.createElement("textarea");
     textarea.className = "review-comment-input";
     textarea.rows = 2;
-    textarea.placeholder = "输入修改建议或问题（Ctrl+Enter 添加）…";
+    textarea.placeholder = t("输入修改建议或问题（Ctrl+Enter 添加）…");
     textarea.value = anchor.initialText || "";
     textarea.onkeydown = event => {
       if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
@@ -783,11 +786,11 @@ window.reviewUI = (() => {
       }
     };
     const foot = node("div", "", "review-comment-composer-foot");
-    const cancel = button("取消", () => {
+    const cancel = button(t("取消"), () => {
       activeComposer = null;
       if (current) render(current);
     }, "review-comment-cancel");
-    const submit = button(anchor.editingId ? "保存修改" : "添加意见", () => saveComment(anchor, textarea.value), "review-comment-save");
+    const submit = button(anchor.editingId ? t("保存修改") : t("添加意见"), () => saveComment(anchor, textarea.value), "review-comment-save");
     foot.append(cancel, submit);
     box.append(textarea, foot);
     return box;
@@ -822,8 +825,8 @@ window.reviewUI = (() => {
             snippet: text,
           });
         }, "review-line-comment-btn");
-        commentBtn.title = "在此行添加审视意见";
-        commentBtn.setAttribute("aria-label", `在 ${filePath} 第 ${lineNum || 1} 行添加审视意见`);
+        commentBtn.title = t("在此行添加审视意见");
+        commentBtn.setAttribute("aria-label", t("在 {path} 第 {line} 行添加审视意见", {path: filePath, line: lineNum || 1}));
         numberCell.append(commentBtn);
       }
       row.append(numberCell);
@@ -848,8 +851,8 @@ window.reviewUI = (() => {
           snippet: text,
         });
       }, "review-line-comment-btn");
-      commentBtn.title = "在此行添加审视意见";
-      commentBtn.setAttribute("aria-label", `在 ${filePath} 第 ${lineNum || 1} 行添加审视意见`);
+      commentBtn.title = t("在此行添加审视意见");
+      commentBtn.setAttribute("aria-label", t("在 {path} 第 {line} 行添加审视意见", {path: filePath, line: lineNum || 1}));
       prefixCell.append(commentBtn);
     }
 
@@ -1009,7 +1012,7 @@ window.reviewUI = (() => {
       return block;
     }
     const wrap = node("div", "", "review-gap-expander");
-    const btn = button(`+${hiddenCount} 行未变更`, () => {
+    const btn = button(t("+{count} 行未变更", {count: hiddenCount}), () => {
       expandedGaps.add(gapKey);
       if (current) render(current);
     }, "review-gap-expand");
@@ -1034,31 +1037,31 @@ window.reviewUI = (() => {
 
     const header = node("header", "", "review-hunk-header");
     const labelText = isCodeMode()
-      ? `变更块 · ${stats({added_lines: lineCount(hunk.after), deleted_lines: lineCount(hunk.before)})}`
-      : `${kindLabel[hunk.kind] || "变更"} · 原文 ${hunk.before_start || "—"} 行 · 修改后 ${hunk.after_start || "—"} 行`;
+      ? t("变更块 · {stats}", {stats: stats({added_lines: lineCount(hunk.after), deleted_lines: lineCount(hunk.before)})})
+      : t("{kind} · 原文 {before} 行 · 修改后 {after} 行", {kind: t(kindLabel[hunk.kind] || "变更"), before: hunk.before_start || "—", after: hunk.after_start || "—"});
     header.append(node("h3", labelText));
 
     const actions = node("div", "", "review-hunk-actions");
     if (isCodeMode()) {
-      const commentBtn = button("+ 意见", () => openCommentComposer({
+      const commentBtn = button(t("+ 意见"), () => openCommentComposer({
         path: filePath,
         line: hunk.after_start || hunk.before_start || 1,
         side: hunk.kind === "deleted" ? "before" : "after",
         snippet: (hunk.after || hunk.before || "").split(/\r?\n/)[0] || "",
       }), "review-hunk-comment-btn");
-      commentBtn.title = "对此变更块添加审视意见";
+      commentBtn.title = t("对此变更块添加审视意见");
       actions.append(commentBtn);
     }
     if (!value.git) {
       const busy = Boolean(value.busy);
       if (hunk.hunk_rejectable === false) {
-        actions.append(node("span", "DOCX 请整份撤销", "review-hunk-hint"));
+        actions.append(node("span", t("DOCX 请整份撤销"), "review-hunk-hint"));
       }
-      const accept = button(hunk.status === "accepted" ? "已接受" : "接受", () => api.acceptHunk(filePath, index), "review-accept");
-      const reject = button("撤销", () => api.rejectHunk(filePath, index), "review-reject");
+      const accept = button(hunk.status === "accepted" ? t("已接受") : t("接受"), () => api.acceptHunk(filePath, index), "review-accept");
+      const reject = button(t("撤销"), () => api.rejectHunk(filePath, index), "review-reject");
       accept.disabled = busy || hunk.status === "accepted";
       reject.disabled = busy || hunk.status === "rejected" || hunk.hunk_rejectable === false;
-      if (hunk.hunk_rejectable === false) reject.title = "DOCX 请使用拒绝此文件恢复";
+      if (hunk.hunk_rejectable === false) reject.title = t("DOCX 请使用拒绝此文件恢复");
       actions.append(accept, reject);
     }
     header.append(actions);
@@ -1123,11 +1126,11 @@ window.reviewUI = (() => {
     const header = node("header", "", "review-hunk-header");
     header.append(node("h3", isCodeMode()
       ? `${hunkRangeHeader(hunk)} · ${stats({added_lines: lineCount(hunk.after), deleted_lines: lineCount(hunk.before)})}`
-      : `${kindLabel[hunk.kind] || "变更"} · ${stats({added_lines: lineCount(hunk.after), deleted_lines: lineCount(hunk.before)})}`));
+      : t("{kind} · {stats}", {kind: t(kindLabel[hunk.kind] || "变更"), stats: stats({added_lines: lineCount(hunk.after), deleted_lines: lineCount(hunk.before)})})));
 
     const actions = node("div", "", "review-hunk-actions");
     if (isCodeMode()) {
-      actions.append(button("+ 意见", () => openCommentComposer({
+      actions.append(button(t("+ 意见"), () => openCommentComposer({
         path: filePath,
         line: hunk.after_start || hunk.before_start || 1,
         side: hunk.kind === "deleted" ? "before" : "after",
@@ -1137,10 +1140,10 @@ window.reviewUI = (() => {
     if (!value.git) {
       const busy = Boolean(value.busy);
       if (hunk.hunk_rejectable === false) {
-        actions.append(node("span", "DOCX 请整份撤销", "review-hunk-hint"));
+        actions.append(node("span", t("DOCX 请整份撤销"), "review-hunk-hint"));
       }
-      const accept = button(hunk.status === "accepted" ? "已接受" : "接受", () => api.acceptHunk(filePath, index), "review-accept");
-      const reject = button("撤销", () => api.rejectHunk(filePath, index), "review-reject");
+      const accept = button(hunk.status === "accepted" ? t("已接受") : t("接受"), () => api.acceptHunk(filePath, index), "review-accept");
+      const reject = button(t("撤销"), () => api.rejectHunk(filePath, index), "review-reject");
       accept.disabled = busy || hunk.status === "accepted";
       reject.disabled = busy || hunk.status === "rejected" || hunk.hunk_rejectable === false;
       actions.append(accept, reject);
@@ -1151,8 +1154,8 @@ window.reviewUI = (() => {
     const grid = node("div", "", "review-split-grid");
     const left = node("div", "", "review-split-column review-before");
     const right = node("div", "", "review-split-column review-after");
-    left.append(node("h4", "修改前"));
-    right.append(node("h4", "修改后"));
+    left.append(node("h4", t("修改前")));
+    right.append(node("h4", t("修改后")));
     const before = splitLines(hunk.before);
     const after = splitLines(hunk.after);
     const rows = Math.max(before.length, after.length);
@@ -1226,24 +1229,24 @@ window.reviewUI = (() => {
 
     const actions = node("div", "", "review-file-card-actions");
     const commentCount = getComments().filter(c => c.path === change.path).length;
-    const commentBtn = button(commentCount ? `意见 ${commentCount}` : "+ 意见", event => {
+    const commentBtn = button(commentCount ? t("意见 {count}", {count: commentCount}) : t("+ 意见"), event => {
       event.stopPropagation();
       collapsedFiles.delete(change.path);
       openCommentComposer({path: change.path, line: 0, side: "after", snippet: ""});
     }, "review-card-comment-btn");
-    commentBtn.title = "为此文件添加审视意见";
+    commentBtn.title = t("为此文件添加审视意见");
     actions.append(commentBtn);
 
     if (!value.git) {
       if (change.status === "accepted") {
-        actions.append(node("span", "已接受", "review-status-pill review-status-accepted"));
+        actions.append(node("span", t("已接受"), "review-status-pill review-status-accepted"));
       }
-      const acceptBtn = button("接受", event => {
+      const acceptBtn = button(t("接受"), event => {
         event.stopPropagation();
         api.acceptFile(change.path);
       }, "review-accept");
       acceptBtn.disabled = Boolean(value.busy) || !isPending(change);
-      const rejectBtn = button("撤销", event => {
+      const rejectBtn = button(t("撤销"), event => {
         event.stopPropagation();
         api.rejectFile(change.path);
       }, "review-reject");
@@ -1262,7 +1265,7 @@ window.reviewUI = (() => {
 
       const hunks = change.hunks || [];
       if (!hunks.length) {
-        body.append(node("p", "检测到文件变化，但没有可展开的文本差异。", "review-empty"));
+        body.append(node("p", t("检测到文件变化，但没有可展开的文本差异。"), "review-empty"));
       } else {
         const windows = computeHunkWindows(change);
         const lineTotal = hunks.reduce((total, hunk) => total + lineCount(hunk.before) + lineCount(hunk.after), 0);
@@ -1284,7 +1287,7 @@ window.reviewUI = (() => {
           }
         });
         if (lazy) {
-          body.append(button(`显示剩余变更（${lineTotal} 行）`, () => {
+          body.append(button(t("显示剩余变更（{lines} 行）", {lines: lineTotal}), () => {
             expandedLargeFiles.add(change.path);
             const card = findFileCard(change.path);
             if (card && current) card.replaceWith(renderFileCard(change, current));
@@ -1303,13 +1306,13 @@ window.reviewUI = (() => {
     list.replaceChildren();
     details.hidden = !formats.length;
     if (!formats.length) return;
-    el("review-formats-summary").textContent = `格式变更 · ${formats.length} 处`;
+    el("review-formats-summary").textContent = t("格式变更 · {count} 处", {count: formats.length});
     for (const format of formats) {
       const row = node("div", "", "review-format-row");
       row.append(
-        node("strong", format.location || "格式调整"),
-        node("span", `修改前：${format.before || "—"}`),
-        node("span", `修改后：${format.after || "—"}`),
+        node("strong", format.location || t("格式调整")),
+        node("span", t("修改前：{before}", {before: format.before || "—"})),
+        node("span", t("修改后：{after}", {after: format.after || "—"})),
       );
       list.append(row);
     }
@@ -1321,14 +1324,14 @@ window.reviewUI = (() => {
     const toolbar = el("review-toolbar");
     if (toolbar) toolbar.hidden = false;
     el("review-title").textContent = path;
-    el("review-location").textContent = "项目文件预览";
+    el("review-location").textContent = t("项目文件预览");
     el("review-file-stats").textContent = "";
     el("review-formats").hidden = true;
     el("review-accept-file").disabled = true;
     el("review-reject-file").disabled = true;
     el("review-prev").disabled = true;
     el("review-next").disabled = true;
-    el("review-hunk-position").textContent = "预览";
+    el("review-hunk-position").textContent = t("预览");
     if (result.error) { sourceEl.append(node("p", result.error, "review-empty")); return; }
     if (result.kind === "image" && typeof result.data_url === "string" && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(result.data_url)) {
       const wrap = node("div", "", "review-image-preview");
@@ -1353,7 +1356,7 @@ window.reviewUI = (() => {
       pre.append(lineRow(null, index + 1, " ", line, "review-preview-row", null, "", path, false));
     });
     sourceEl.append(pre);
-    if (result.truncated) sourceEl.append(node("p", "文件较大，仅显示前 200000 个字符。", "review-empty"));
+    if (result.truncated) sourceEl.append(node("p", t("文件较大，仅显示前 200000 个字符。"), "review-empty"));
   }
 
   function syncSidebarSelection() {
@@ -1369,7 +1372,7 @@ window.reviewUI = (() => {
     api.readFilePreview(path, raw => {
       if (sequence !== previewRequest) return;
       let result;
-      try { result = JSON.parse(raw); } catch { result = {error: "无法读取文件预览。"}; }
+      try { result = JSON.parse(raw); } catch { result = {error: t("无法读取文件预览。")}; }
       renderPreview(path, result);
       requestAnimationFrame(() => {
         const target = el("review-source")?.querySelector(".review-preview");
@@ -1392,29 +1395,29 @@ window.reviewUI = (() => {
     box.append(icon);
     if (isCodeMode()) {
       if (value.git) {
-        const title = value.is_git === false ? "当前目录不是 Git 仓库" : "Git 工作区干净";
-        const desc = value.notice || "当前没有未提交的源码变更。";
+        const title = value.is_git === false ? t("当前目录不是 Git 仓库") : t("Git 工作区干净");
+        const desc = value.notice || t("当前没有未提交的源码变更。");
         box.append(node("h3", title), node("p", desc));
         const actions = node("div", "", "review-empty-actions");
-        actions.append(button("刷新检查", () => loadGit(), "review-empty-btn"));
+        actions.append(button(t("刷新检查"), () => loadGit(), "review-empty-btn"));
         if (lastRunCount > 0) {
-          actions.append(button(`查看本轮变更 (${lastRunCount})`, () => switchSource("run"), "review-empty-btn review-empty-btn-primary"));
+          actions.append(button(t("查看本轮变更 ({count})", {count: lastRunCount}), () => switchSource("run"), "review-empty-btn review-empty-btn-primary"));
         }
         box.append(actions);
       } else {
         box.append(
-          node("h3", "本轮请求暂无代码变更"),
-          node("p", "编程助手修改源码后，变更会自动以文件折叠卡片展示在这里，支持逐块接受、撤销与行内审视意见。"),
+          node("h3", t("本轮请求暂无代码变更")),
+          node("p", t("编程助手修改源码后，变更会自动以文件折叠卡片展示在这里，支持逐块接受、撤销与行内审视意见。")),
         );
         const actions = node("div", "", "review-empty-actions");
-        const gitLabel = lastGitCount > 0 ? `查看 Git 工作区 (${lastGitCount})` : "查看 Git 工作区";
+        const gitLabel = lastGitCount > 0 ? t("查看 Git 工作区 ({count})", {count: lastGitCount}) : t("查看 Git 工作区");
         actions.append(button(gitLabel, () => switchSource("git"), "review-empty-btn review-empty-btn-primary"));
         box.append(actions);
       }
     } else {
       box.append(
-        node("h3", "暂无文稿变更"),
-        node("p", "写作助手完成一次文件修改后，回到这里查看实际差异，或在左侧选择项目文件预览。"),
+        node("h3", t("暂无文稿变更")),
+        node("p", t("写作助手完成一次文件修改后，回到这里查看实际差异，或在左侧选择项目文件预览。")),
       );
     }
     sourceElement.replaceChildren(box);
@@ -1427,7 +1430,7 @@ window.reviewUI = (() => {
     btn.hidden = !show;
     if (!show) return;
     const allCollapsed = changes.every(c => collapsedFiles.has(c.path));
-    btn.title = allCollapsed ? "全部展开文件" : "全部折叠文件";
+    btn.title = allCollapsed ? t("全部展开文件") : t("全部折叠文件");
     btn.setAttribute("aria-label", btn.title);
     btn.dataset.collapsed = String(allCollapsed);
   }
@@ -1451,19 +1454,19 @@ window.reviewUI = (() => {
 
     if (progress) {
       if (value.git) {
-        progress.textContent = `${totalFiles} 个未提交文件${comments.length ? ` · ${comments.length} 条意见` : ""}`;
+        progress.textContent = t("{count} 个未提交文件", {count: totalFiles}) + (comments.length ? t(" · {count} 条意见", {count: comments.length}) : "");
       } else if (pendingFiles > 0) {
-        progress.textContent = `${pendingFiles} / ${totalFiles} 待审视`;
+        progress.textContent = t("{pending} / {total} 待审视", {pending: pendingFiles, total: totalFiles});
       } else if (totalFiles > 0) {
-        progress.textContent = `全部 ${totalFiles} 个文件已审视`;
+        progress.textContent = t("全部 {count} 个文件已审视", {count: totalFiles});
       } else {
-        progress.textContent = `${comments.length} 条待提交意见`;
+        progress.textContent = t("{count} 条待提交意见", {count: comments.length});
       }
     }
 
     if (submitBtn) {
       submitBtn.hidden = !isCodeMode() || comments.length === 0;
-      submitBtn.textContent = `发送 ${comments.length} 条审视意见`;
+      submitBtn.textContent = t("发送 {count} 条审视意见", {count: comments.length});
       submitBtn.disabled = Boolean(value.busy);
     }
 
@@ -1493,7 +1496,7 @@ window.reviewUI = (() => {
       deleted += counts.deleted;
     }
     badge.replaceChildren(
-      node("span", `${changes.length} 文件`, "review-summary-files"),
+      node("span", t("{count} 文件", {count: changes.length}), "review-summary-files"),
       node("span", `+${added}`, "review-stat-add"),
       node("span", `-${deleted}`, "review-stat-del"),
     );
@@ -1510,7 +1513,7 @@ window.reviewUI = (() => {
     if (!activeChange && selectedPath && !value.git && !changes.length) {
       // User clicked an unchanged project file to preview.
       el("review-title").textContent = selectedPath;
-      el("review-location").textContent = "项目文件预览加载中…";
+      el("review-location").textContent = t("项目文件预览加载中…");
       el("review-file-stats").textContent = "";
       if (toolbar) toolbar.hidden = false;
       previewFile(selectedPath);
@@ -1518,7 +1521,7 @@ window.reviewUI = (() => {
     }
 
     if (!changes.length) {
-      el("review-title").textContent = "变更审视";
+      el("review-title").textContent = t("变更审视");
       el("review-location").textContent = "";
       el("review-file-stats").textContent = "";
       el("review-formats").hidden = true;
@@ -1537,8 +1540,8 @@ window.reviewUI = (() => {
     selectedPath = focusChange.path;
     el("review-title").textContent = focusChange.path;
     el("review-location").textContent = value.git
-      ? `${kindLabel[focusChange.kind] || focusChange.kind} · Git 工作区${value.branch ? ` · ${value.branch}` : ""}`
-      : `${kindLabel[focusChange.kind] || focusChange.kind} · ${fileStatus(focusChange)}`;
+      ? t("{kind} · Git 工作区", {kind: t(kindLabel[focusChange.kind] || focusChange.kind)}) + (value.branch ? t(" · {branch}", {branch: value.branch}) : "")
+      : t("{kind} · {status}", {kind: t(kindLabel[focusChange.kind] || focusChange.kind), status: fileStatus(focusChange)});
     el("review-file-stats").textContent = stats(focusChange);
     el("review-accept-file").disabled = Boolean(value.git || value.busy) || !isPending(focusChange);
     el("review-reject-file").disabled = Boolean(value.git || value.busy);
@@ -1567,7 +1570,7 @@ window.reviewUI = (() => {
       el("review-next").disabled = totalHunks < 2;
     } else {
       const hunks = focusChange.hunks || [];
-      if (!hunks.length) sourceElement.append(node("p", "检测到文件变化，但没有可展开的文字差异。", "review-empty"));
+      if (!hunks.length) sourceElement.append(node("p", t("检测到文件变化，但没有可展开的文字差异。"), "review-empty"));
       const windows = computeHunkWindows(focusChange);
       windows.forEach((winSlice, index) => {
         sourceElement.append(view === "split"
@@ -1600,7 +1603,7 @@ window.reviewUI = (() => {
     window.fireflyReviewState = value;
     const noticeText = value.git
       ? (value.is_git === false ? (value.notice || "") : "")
-      : (value.notice && !value.notice.startsWith("本次编程请求已完成，记录 0 个") ? value.notice : "");
+      : (value.notice && !value.notice.startsWith("本次编程请求已完成，记录 0 个") ? value.notice : ""); // i18n: keep (backend notice prefix)
     el("review-notice").textContent = noticeText;
     el("review-import").disabled = Boolean(value.busy);
 
@@ -1643,12 +1646,12 @@ window.reviewUI = (() => {
   function submitReviewComments() {
     const list = getComments();
     if (!list.length) return;
-    const lines = ["请根据以下审视意见修改代码：", ""];
+    const lines = ["请根据以下审视意见修改代码：", ""]; // i18n: keep (model prompt)
     list.forEach((item, index) => {
-      const loc = item.line ? `第 ${item.line} 行` : "文件整体";
+      const loc = item.line ? `第 ${item.line} 行` : "文件整体"; // i18n: keep (model prompt)
       lines.push(`${index + 1}. \`${item.path}\` (${loc})`);
       if (item.snippet) lines.push(`   > ${item.snippet}`);
-      lines.push(`   意见：${item.text}`);
+      lines.push(`   意见：${item.text}`); // i18n: keep (model prompt)
     });
     const message = lines.join("\n");
     const input = el("input");

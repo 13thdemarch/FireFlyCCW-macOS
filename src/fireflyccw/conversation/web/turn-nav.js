@@ -1,6 +1,9 @@
 ﻿"use strict";
 
 window.turnNavUI = (() => {
+  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
+    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
+  const t = window.FlyI18n.t;
   const $ = id => document.getElementById(id);
   let lastSignature = "";
   let turns = [];
@@ -26,12 +29,12 @@ window.turnNavUI = (() => {
     const text = cleanText(item.content);
     if (text) return text.length > limit ? `${text.slice(0, limit)}…` : text;
     if (item.attachments?.length) {
-      const first = item.attachments[0]?.name || "附件";
+      const first = item.attachments[0]?.name || t("附件");
       return item.attachments.length > 1
-        ? `[附件] ${first} 等 ${item.attachments.length} 项`
-        : `[附件] ${first}`;
+        ? t("[附件] {first} 等 {count} 项", {first, count: item.attachments.length})
+        : t("[附件] {name}", {name: first});
     }
-    return "空白消息";
+    return t("空白消息");
   }
 
   function formatTime(value) {
@@ -233,7 +236,7 @@ window.turnNavUI = (() => {
         dot.type = "button";
         dot.className = "turn-nav-dot";
         dot.dataset.turnId = turn.id;
-        dot.setAttribute("aria-label", `跳转到第 ${turn.index} 轮：${turn.title}`);
+        dot.setAttribute("aria-label", t("跳转到第 {index} 轮：{title}", {index: turn.index, title: turn.title}));
         dot.addEventListener("mouseenter", () => showPopover(turn.id, dot));
         dot.addEventListener("mouseleave", scheduleHide);
         dot.addEventListener("focus", () => showPopover(turn.id, dot));

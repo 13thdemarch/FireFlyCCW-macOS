@@ -1,16 +1,19 @@
 "use strict";
 
 window.FireflyReading = (() => {
+  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
+    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
+  const t = window.FlyI18n.t;
   const $ = id => document.getElementById(id);
-  const speciesNames = {method: "方法工程", mechanism: "机理实证", hybrid: "混合研究", survey: "综述"};
-  const stageNames = {triaged: "已初筛", deconstructed: "已拆解", critiqued: "已审读"};
-  const fieldNames = {
-    term: "术语", plain: "通俗释义", definition: "定义", name: "名称",
-    from: "起点", to: "演进", why: "动机", metric: "指标", baseline: "基线",
-    order: "顺序", paper: "文献", reason: "理由", page: "页码", quote: "摘录",
-    cost_transfer: "代价转移", missing_exp: "缺失实验", mechanism_check: "机理核查",
-    ablation: "消融分析", confounders: "混杂因子", innovation: "创新切口",
-  };
+  const speciesNames = {method: "方法工程", mechanism: "机理实证", hybrid: "混合研究", survey: "综述"}; // i18n: keep (catalog key; translated at use site)
+  const stageNames = {triaged: "已初筛", deconstructed: "已拆解", critiqued: "已审读"}; // i18n: keep (catalog key; translated at use site)
+  const fieldNames = { // i18n: keep (catalog key; translated when rendered)
+    term: "术语", plain: "通俗释义", definition: "定义", name: "名称", // i18n: keep (catalog key; translated when rendered)
+    from: "起点", to: "演进", why: "动机", metric: "指标", baseline: "基线", // i18n: keep (catalog key; translated when rendered)
+    order: "顺序", paper: "文献", reason: "理由", page: "页码", quote: "摘录", // i18n: keep (catalog key; translated when rendered)
+    cost_transfer: "代价转移", missing_exp: "缺失实验", mechanism_check: "机理核查", // i18n: keep (catalog key; translated when rendered)
+    ablation: "消融分析", confounders: "混杂因子", innovation: "创新切口", // i18n: keep (catalog key; translated when rendered)
+  }; // i18n: keep (catalog keys; translated when rendered)
   let reading, chat, result = null, open = false, tab = "papers", species = "all";
   let generation = 0, request = 0;
 
@@ -32,16 +35,16 @@ window.FireflyReading = (() => {
   }
   function call(name, args, done) {
     if (typeof reading?.[name] !== "function") {
-      done({ok: false, error: "文献桥接不可用，请重新打开窗口。"});
+      done({ok: false, error: t("文献桥接不可用，请重新打开窗口。")});
       return;
     }
     const receive = raw => {
       let value;
       try { value = JSON.parse(raw); } catch { value = null; }
-      done(value && typeof value === "object" ? value : {ok: false, error: "无法读取文献数据，请刷新重试。"});
+      done(value && typeof value === "object" ? value : {ok: false, error: t("无法读取文献数据，请刷新重试。")});
     };
     try { reading[name](...args, receive); }
-    catch (error) { done({ok: false, error: error.message || "文献操作失败。"}); }
+    catch (error) { done({ok: false, error: error.message || t("文献操作失败。")}); }
   }
   function hasValue(value) {
     if (value && typeof value === "object") return Object.values(value).some(hasValue);
@@ -63,7 +66,7 @@ window.FireflyReading = (() => {
         if (!hasValue(item)) continue;
         const description = node("dd");
         description.append(content(item));
-        list.append(node("dt", fieldNames[key] || key), description);
+        list.append(node("dt", t(fieldNames[key] || key)), description);
       }
       return list;
     }
@@ -96,8 +99,8 @@ window.FireflyReading = (() => {
     const box = node("div", "", "reading-empty");
     const actions = node("div", "", "reading-empty-actions");
     actions.append(
-      button("开始建图", () => start("map"), "secondary-button"),
-      button("拆解单篇", () => start("deconstruct"), "secondary-button")
+      button(t("开始建图"), () => start("map"), "secondary-button"),
+      button(t("拆解单篇"), () => start("deconstruct"), "secondary-button")
     );
     box.append(node("p", message), actions);
     target.append(box);
@@ -109,7 +112,7 @@ window.FireflyReading = (() => {
       control.disabled = false;
       if (epoch !== generation || (value.project_id !== undefined && value.project_id !== chat.active_project)) return;
       if (!value.ok || !(name === "promotePaperNote" ? value.promoted : value.deleted)) {
-        status(value.error || "操作未完成，笔记可能已被删除，请刷新重试。", true);
+        status(value.error || t("操作未完成，笔记可能已被删除，请刷新重试。"), true);
         return;
       }
       if (name !== "promotePaperNote") refresh();
@@ -117,9 +120,9 @@ window.FireflyReading = (() => {
     });
   }
   function deleteButton(epoch, name, key) {
-    const control = button("", value => mutate(value, epoch, name, [key], "已删除笔记。"), "explorer-icon-btn reading-delete");
-    control.title = "删除笔记";
-    control.setAttribute("aria-label", "删除笔记");
+    const control = button("", value => mutate(value, epoch, name, [key], t("已删除笔记。")), "explorer-icon-btn reading-delete");
+    control.title = t("删除笔记");
+    control.setAttribute("aria-label", t("删除笔记"));
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("aria-hidden", "true");
@@ -134,39 +137,39 @@ window.FireflyReading = (() => {
     card.append(node("h3", paper.title || paper.paper_key),
       node("p", [paper.authors, paper.year, paper.venue].filter(Boolean).join(" · "), "reading-meta"));
     const chips = node("div", "", "reading-chips");
-    chips.append(node("span", speciesNames[paper.species] || paper.species, "reading-chip"),
-      node("span", stageNames[paper.reading_stage] || paper.reading_stage, "reading-chip"));
+    chips.append(node("span", t(speciesNames[paper.species] || paper.species), "reading-chip"),
+      node("span", t(stageNames[paper.reading_stage] || paper.reading_stage), "reading-chip"));
     card.append(chips, fields([
-      ["痛点", paper.problem_solved || "尚待拆解"], ["切入点", paper.author_insight || "尚待拆解"],
-      ["实测水位", paper.achieved_level || "尚待核实"],
-    ]), details("方法机制与实验", [
-      ["领域定位", paper.position_in_field], ["方法机制", paper.method_mechanics || "尚待拆解"],
-      ["实验设置", paper.experiment_setup], ["局限与启发", paper.limitations_and_takeaways],
-      ["证据出处", paper.evidence_anchors],
+      [t("痛点"), paper.problem_solved || t("尚待拆解")], [t("切入点"), paper.author_insight || t("尚待拆解")],
+      [t("实测水位"), paper.achieved_level || t("尚待核实")],
+    ]), details(t("方法机制与实验"), [
+      [t("领域定位"), paper.position_in_field], [t("方法机制"), paper.method_mechanics || t("尚待拆解")],
+      [t("实验设置"), paper.experiment_setup], [t("局限与启发"), paper.limitations_and_takeaways],
+      [t("证据出处"), paper.evidence_anchors],
     ]));
-    if (hasValue(paper.critique)) card.append(details("审读要点", [["审稿人深挖", paper.critique]]));
+    if (hasValue(paper.critique)) card.append(details(t("审读要点"), [[t("审稿人深挖"), paper.critique]]));
     const actions = node("div", "", "reading-card-actions");
-    actions.append(button("继续审读", () => {
+    actions.append(button(t("继续审读"), () => {
       if (epoch !== generation) return;
-      start("critique", `请继续审读《${paper.title || paper.paper_key}》（paper_key: ${paper.paper_key}），重点核查消融动机、代价转移、混杂因子与创新切口，并更新文献卡片。`);
+      start("critique", `请继续审读《${paper.title || paper.paper_key}》（paper_key: ${paper.paper_key}），重点核查消融动机、代价转移、混杂因子与创新切口，并更新文献卡片。`); // i18n: keep (model prompt)
     }), deleteButton(epoch, "deletePaperNote", paper.paper_key));
     const promote = node("details", "", "reading-promote");
     const choices = node("div");
-    for (const [type, label] of [["term", "术语"], ["fact", "数值"], ["claim", "主张"], ["gap", "缺口"]]) {
-      choices.append(button(label, value => mutate(value, epoch, "promotePaperNote", [paper.paper_key, type, "{}"], `已将${label}写入项目记忆。`)));
+    for (const [type, label] of [["term", "术语"], ["fact", "数值"], ["claim", "主张"], ["gap", "缺口"]]) { // i18n: keep (catalog keys; translated when rendered)
+      choices.append(button(t(label), value => mutate(value, epoch, "promotePaperNote", [paper.paper_key, type, "{}"], t("已将{label}写入项目记忆。", {label: t(label)}))));
     }
-    promote.append(node("summary", "写入记忆"), choices);
+    promote.append(node("summary", t("写入记忆")), choices);
     card.append(actions, promote);
     return card;
   }
   function mapCard(map) {
     const card = node("article", "", "reading-card");
     card.dataset.mapId = String(map.id);
-    card.append(node("h3", map.topic), node("p", map.overview || "领域概览尚待补充。"));
+    card.append(node("h3", map.topic), node("p", map.overview || t("领域概览尚待补充。")));
     for (const [label, value] of [
-      ["问题版图", map.subproblems], ["高频术语表", map.glossary], ["演进脉络", map.evolution],
-      ["实验行规", map.experiment_norms], ["前沿水位", map.frontier_summary], ["精读路线图", map.reading_roadmap],
-    ]) card.append(details(label, [["内容", hasValue(value) ? value : "尚待补充"]]));
+      [t("问题版图"), map.subproblems], [t("高频术语表"), map.glossary], [t("演进脉络"), map.evolution],
+      [t("实验行规"), map.experiment_norms], [t("前沿水位"), map.frontier_summary], [t("精读路线图"), map.reading_roadmap],
+    ]) card.append(details(label, [[t("内容"), hasValue(value) ? value : t("尚待补充")]]));
     const actions = node("div", "", "reading-card-actions");
     actions.append(deleteButton(generation, "deleteDomainMap", map.id));
     card.append(actions);
@@ -176,22 +179,22 @@ window.FireflyReading = (() => {
     const state = result?.state;
     const papers = Array.isArray(state?.paper_notes) ? state.paper_notes : [];
     const maps = Array.isArray(state?.domain_maps) ? state.domain_maps : [];
-    $("writing-reading-project").textContent = result?.project_name || "尚未选择项目";
+    $("writing-reading-project").textContent = result?.project_name || t("尚未选择项目");
     const count = papers.length + maps.length, badge = $("writing-reading-badge");
     badge.textContent = count > 99 ? "99+" : count ? String(count) : "";
     badge.hidden = !count;
-    badge.title = `${papers.length} 篇文献 · ${maps.length} 张领域地图`;
+    badge.title = t("{papers} 篇文献 · {maps} 张领域地图", {papers: papers.length, maps: maps.length});
     const paperList = $("writing-reading-paper-list"), mapList = $("writing-reading-map-list");
     paperList.replaceChildren(); mapList.replaceChildren();
     papers.filter(paper => species === "all" || paper.species === species).forEach(paper => paperList.append(paperCard(paper)));
     maps.forEach(map => mapList.append(mapCard(map)));
     const missingProject = !chat?.active_project;
     if (!paperList.children.length) empty(paperList, missingProject
-      ? "选择一个写作项目，让文献笔记随项目沉淀。"
-      : papers.length ? "当前物种下还没有文献，试试切换筛选或拆解一篇。" : "还没有文献卡片。从一篇论文开始，逐步积累自己的判断。");
+      ? t("选择一个写作项目，让文献笔记随项目沉淀。")
+      : papers.length ? t("当前物种下还没有文献，试试切换筛选或拆解一篇。") : t("还没有文献卡片。从一篇论文开始，逐步积累自己的判断。"));
     if (!mapList.children.length) empty(mapList, missingProject
-      ? "选择一个写作项目，开始建立领域地图。"
-      : "还没有领域地图。输入想入门的方向，把问题、术语与精读路线串起来。");
+      ? t("选择一个写作项目，开始建立领域地图。")
+      : t("还没有领域地图。输入想入门的方向，把问题、术语与精读路线串起来。"));
     document.querySelectorAll("[data-reading-species]").forEach(control =>
       control.setAttribute("aria-pressed", String(control.dataset.readingSpecies === species)));
     window.FireflyWritingPane?.sync();
@@ -201,13 +204,13 @@ window.FireflyReading = (() => {
     if (chat?.mode !== "writing" || !chat.active_project) {
       result = null; render(); return;
     }
-    status("正在读取文献笔记…");
+    status(t("正在读取文献笔记…"));
     call("readingState", [], value => {
       if (current !== request || epoch !== generation) return;
       if (value.project_id !== undefined && value.project_id !== chat.active_project) return;
       result = value.ok ? value : null;
       render();
-      status(value.ok ? "" : value.error || "读取文献笔记失败。", !value.ok);
+      status(value.ok ? "" : value.error || t("读取文献笔记失败。"), !value.ok);
     });
   }
   function setReadingOpen(next) {

@@ -1,5 +1,8 @@
 /* Local ledger UI. Names are always text nodes, never HTML. */
 (() => {
+  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
+    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
+  const t = window.FlyI18n.t;
   const $ = id => document.getElementById(id);
   let bridge, year, month, selected = "", monthRequest = 0, dayRequest = 0;
   const full = value => Number(value).toLocaleString("zh-CN");
@@ -24,9 +27,9 @@
     try {
       const value = JSON.parse(raw);
       if (value.ok) return value;
-      status(value.error || "无法读取 Token 统计。");
+      status(value.error || t("无法读取 Token 统计。"));
     } catch {
-      status("无法读取 Token 统计，请重新打开此页面。");
+      status(t("无法读取 Token 统计，请重新打开此页面。"));
     }
     return null;
   }
@@ -37,10 +40,10 @@
   }
   function overview(value) {
     return [
-      metric("总 Token", value.total_tokens),
-      metric("输入 Token", value.input_tokens),
-      metric("输出 Token", value.output_tokens),
-      metric("调用次数", value.calls),
+      metric(t("总 Token"), value.total_tokens),
+      metric(t("输入 Token"), value.input_tokens),
+      metric(t("输出 Token"), value.output_tokens),
+      metric(t("调用次数"), value.calls),
     ];
   }
   function selectDay(stamp) {
@@ -64,21 +67,21 @@
       if (!value) return;
       $("usage-day-summary").replaceChildren(...overview(value));
       $("usage-estimated").hidden = !value.estimated_calls;
-      $("usage-estimated").textContent = `含 ${full(value.estimated_calls)} 次本地估算`;
+      $("usage-estimated").textContent = t("含 {count} 次本地估算", {count: full(value.estimated_calls)});
       $("usage-empty").hidden = Boolean(value.calls);
       $("usage-breakdown").hidden = !value.calls;
       $("usage-periods").replaceChildren(...value.periods.map(period => {
         const item = node("div", "", "usage-period");
         item.append(node("span", period.label), number(period.total_tokens),
-          node("small", `${period.share}% · ${full(period.calls)} 次`));
-        item.title = `输入 ${full(period.input_tokens)} / 输出 ${full(period.output_tokens)}`;
+          node("small", t("{share}% · {count} 次", {share: period.share, count: full(period.calls)})));
+        item.title = t("输入 {input} / 输出 {output}", {input: full(period.input_tokens), output: full(period.output_tokens)});
         return item;
       }));
       const peak = Math.max(...value.hourly.map(hour => hour.total_tokens));
       $("usage-hourly").replaceChildren(...value.hourly.map(hour => {
         const item = node("div", "", "usage-hour");
         item.tabIndex = 0;
-        item.title = `${hour.label}–${String(hour.hour + 1).padStart(2, "0")}:00 · ${full(hour.total_tokens)} Token · ${full(hour.calls)} 次`;
+        item.title = t("{label}–{hour}:00 · {tokens} Token · {count} 次", {label: hour.label, hour: String(hour.hour + 1).padStart(2, "0"), tokens: full(hour.total_tokens), count: full(hour.calls)});
         item.setAttribute("aria-label", item.title);
         const track = node("div", "", "usage-hour-track");
         const bar = node("div", "", "usage-hour-bar");
@@ -90,18 +93,18 @@
         return item;
       }));
       renderGroups("usage-models", value.by_model, item => item.model,
-        item => `${item.provider ? `${item.provider} · ` : ""}输入 ${full(item.input_tokens)} / 输出 ${full(item.output_tokens)} · ${full(item.calls)} 次`);
+        item => `${item.provider ? `${item.provider} · ` : ""}${t("输入 {input} / 输出 {output} · {count} 次", {input: full(item.input_tokens), output: full(item.output_tokens), count: full(item.calls)})}`);
       renderGroups("usage-locations", value.by_location, item => item.label,
-        item => `输入 ${full(item.input_tokens)} / 输出 ${full(item.output_tokens)} · ${full(item.calls)} 次`);
+        item => t("输入 {input} / 输出 {output} · {count} 次", {input: full(item.input_tokens), output: full(item.output_tokens), count: full(item.calls)}));
       $("usage-truncated").hidden = !value.records_truncated;
       $("usage-records").replaceChildren(...value.records.map(record => {
         const row = node("div", "", "usage-record");
         const heading = node("div", "", "usage-record-heading");
         heading.append(node("time", record.time), node("strong", record.model));
-        heading.append(node("span", record.estimated ? "本地估算" : "API 实报",
+        heading.append(node("span", record.estimated ? t("本地估算") : t("API 实报"),
           record.estimated ? "usage-badge" : "usage-note"));
         row.append(heading, node("div", record.location, "usage-note"),
-          node("div", `输入 ${full(record.input_tokens)} / 输出 ${full(record.output_tokens)} / 总计 ${full(record.total_tokens)}`, "usage-record-tokens"));
+          node("div", t("输入 {input} / 输出 {output} / 总计 {total}", {input: full(record.input_tokens), output: full(record.output_tokens), total: full(record.total_tokens)}), "usage-record-tokens"));
         return row;
       }));
     });
@@ -114,7 +117,7 @@
       const progress = document.createElement("progress");
       progress.max = 100;
       progress.value = item.share;
-      progress.setAttribute("aria-label", `${label(item)} 占 ${item.share}%`);
+      progress.setAttribute("aria-label", t("{label}：{share}%", {label: label(item), share: item.share}));
       row.append(heading, progress, node("small", `${note(item)} · ${item.share}%`));
       return row;
     }));
@@ -125,7 +128,7 @@
     ++dayRequest;
     $("usage-day-detail").setAttribute("aria-busy", "true");
     status();
-    $("usage-month-label").textContent = `${year} 年 ${month} 月`;
+    $("usage-month-label").textContent = t("{year} 年 {month} 月", {year, month});
     $("usage-prev").disabled = year === 1970 && month === 1;
     $("usage-next").disabled = year === 2100 && month === 12;
     bridge.monthSummary(year, month, raw => {
@@ -142,13 +145,13 @@
         $("usage-day-detail").setAttribute("aria-busy", "false");
         return;
       }
-      const inputOutput = metric("输入 / 输出", value.input_tokens, "");
+      const inputOutput = metric(t("输入 / 输出"), value.input_tokens, "");
       inputOutput.querySelector("strong").append(node("span", " / "), number(value.output_tokens, "span"));
       $("usage-summary").replaceChildren(
-        metric("本月总用量", value.total_tokens, value.estimated_calls ? `含 ${full(value.estimated_calls)} 次估算` : "Token"),
-        inputOutput, metric("调用次数", value.calls, "模型调用"),
-        metric("活跃天数", value.active_days, value.peak_tokens
-          ? `峰值 ${value.peak_date.slice(5)} · ${short(value.peak_tokens)}` : "本月暂无记录"),
+        metric(t("本月总用量"), value.total_tokens, value.estimated_calls ? t("含 {count} 次估算", {count: full(value.estimated_calls)}) : "Token"),
+        inputOutput, metric(t("调用次数"), value.calls, t("模型调用")),
+        metric(t("活跃天数"), value.active_days, value.peak_tokens
+          ? t("峰值 {date} · {tokens}", {date: value.peak_date.slice(5), tokens: short(value.peak_tokens)}) : t("本月暂无记录")),
       );
       const cells = [];
       const now = new Date();
@@ -164,7 +167,7 @@
         if (day.date === today) button.setAttribute("aria-current", "date");
         button.type = "button";
         button.dataset.date = day.date;
-        button.title = `${day.date} · ${full(day.total_tokens)} Token · ${full(day.calls)} 次调用`;
+        button.title = t("{date} · {tokens} Token · {count} 次调用", {date: day.date, tokens: full(day.total_tokens), count: full(day.calls)});
         button.setAttribute("aria-label", button.title);
         button.append(node("span", String(day.day)));
         if (day.total_tokens > 0) button.append(number(day.total_tokens, "small"));

@@ -20,7 +20,21 @@ WEB = ROOT / "src" / "fireflyccw" / "conversation" / "web"
 CATALOG = ROOT / "src" / "fireflyccw" / "i18n" / "en-US.json"
 
 # Task 6 sweeps the chat surface; Tasks 7 and 8 extend this tuple.
-SWEPT = ("app.js",)
+SWEPT = (
+    "app.js",
+    "turn-nav.js",
+    "ui-controls.js",
+    "markdown.js",
+    "model-picker.js",
+    "usage.js",
+    "ui-widgets.js",
+    "memory.js",
+    "reading.js",
+    "novel.js",
+    "code.js",
+    "review.js",
+    "workspace.js",
+)
 
 # Product identifiers (model ids, tool names) that must never be translated.
 ALLOWLIST = frozenset()

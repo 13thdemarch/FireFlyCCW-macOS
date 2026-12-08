@@ -1,10 +1,13 @@
 (() => {
   "use strict";
+  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
+    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
+  const t = window.FlyI18n.t;
   const SVG = "http://www.w3.org/2000/svg";
   let sequence = 0;
   const titles = {
-    weather: "天气", metrics: "数据概览", callout: "提示", cards: "推荐",
-    timeline: "时间线", checklist: "待办清单", chart: "数据趋势", kv: "信息摘要", tabs: "详情",
+    weather: "天气", metrics: "数据概览", callout: "提示", cards: "推荐", // i18n: keep (catalog key; translated at use site)
+    timeline: "时间线", checklist: "待办清单", chart: "数据趋势", kv: "信息摘要", tabs: "详情", // i18n: keep (catalog key; translated at use site)
   };
 
   function text(value) {
@@ -51,7 +54,7 @@
 
   function section(type, title) {
     const node = el("section", `ff-widget ff-${type}`);
-    node.setAttribute("aria-label", text(title) || titles[type]);
+    node.setAttribute("aria-label", text(title) || t(titles[type]));
     if (title) node.append(el("h3", "ff-title", title));
     return node;
   }
@@ -137,18 +140,18 @@
     const low = currentData.low ?? data.low ?? forecast[0]?.low;
     const hero = el("div", `ff-weather-hero ff-sky-${weatherKind(conditionValue)}`);
     const heading = el("div", "ff-weather-heading");
-    heading.append(el("h3", "ff-title", data.location || "天气"));
+    heading.append(el("h3", "ff-title", data.location || t("天气")));
     if (data.updated || data.source) heading.append(el("div", "ff-caption", [text(data.updated), text(data.source)].filter(Boolean).join(" · ")));
     const current = el("div", "ff-weather-current");
     const degrees = el("div", "ff-temperature", temperature(temperatureValue));
     degrees.append(el("span", "ff-temperature-unit", "C"));
     const summary = el("div", "ff-weather-summary");
-    summary.append(el("div", "ff-weather-condition", conditionValue || "天气状况待确认"));
-    summary.append(el("div", "ff-caption", `最低 ${temperature(low)} / 最高 ${temperature(high)}`));
+    summary.append(el("div", "ff-weather-condition", conditionValue || t("天气状况待确认")));
+    summary.append(el("div", "ff-caption", t("最低 {low} / 最高 {high}", {low: temperature(low), high: temperature(high)})));
     current.append(degrees, summary, weatherIcon(conditionValue));
     const live = el("div", "ff-weather-live");
     for (const [key, label, unit] of [
-      ["feels_like", "体感", "°C"], ["wind", "风速", " km/h"], ["humidity", "湿度", "%"], ["air_quality", "空气质量", ""],
+      ["feels_like", t("体感"), "°C"], ["wind", t("风速"), " km/h"], ["humidity", t("湿度"), "%"], ["air_quality", t("空气质量"), ""],
     ]) {
       const value = {feels_like: feelsLike, wind, humidity, air_quality: data.air_quality}[key];
       if (value != null) {
@@ -177,10 +180,10 @@
         const row = el("div", "ff-forecast-row");
         row.append(el("span", "ff-forecast-date", day.date));
         const condition = el("span", "ff-forecast-condition");
-        condition.append(weatherIcon(day.condition), el("span", "", day.condition || "待确认"));
+        condition.append(weatherIcon(day.condition), el("span", "", day.condition || t("待确认")));
         const rain = number(day.precipitation);
         const probability = el("span", `ff-precipitation${rain != null && rain >= 60 ? " ff-rain-high" : ""}`, rain == null ? "—" : `${rain}%`);
-        probability.setAttribute("aria-label", rain == null ? "降水概率未知" : `降水概率 ${rain}%`);
+        probability.setAttribute("aria-label", rain == null ? t("降水概率未知") : t("降水概率 {probability}%", {probability: rain}));
         const track = el("span", "ff-temperature-track");
         const low = number(day.low), high = number(day.high);
         if (low != null && high != null && high >= low) {
@@ -234,14 +237,14 @@
   }
 
   function callout(data) {
-    const labels = {note: "说明", tip: "建议", important: "重要", warning: "提醒", caution: "警告"};
+    const labels = {note: "说明", tip: "建议", important: "重要", warning: "提醒", caution: "警告"}; // i18n: keep (catalog key; translated at use site)
     const aliases = {warn: "warning", info: "note", danger: "caution"};
     const requested = data.variant ?? data.tone ?? data.level;
     const kind = aliases[requested] || (Object.hasOwn(labels, requested) ? requested : "note");
     const node = section("callout", "");
     node.classList.add(`ff-callout-${kind}`);
     const header = el("div", "ff-callout-heading");
-    header.append(statusIcon(kind), el("h3", "ff-title", data.title || labels[kind]));
+    header.append(statusIcon(kind), el("h3", "ff-title", data.title || t(labels[kind])));
     node.append(header);
     if (data.contentNode) node.append(data.contentNode);
     else if (data.body) node.append(el("p", "ff-body", data.body));
@@ -281,7 +284,7 @@
       record(item);
       const status = ["done", "active", "warn"].includes(item.status) ? item.status : "upcoming";
       const row = el("li", `ff-timeline-item ff-state-${status}`);
-      row.setAttribute("aria-label", {done: "已完成", active: "进行中", warn: "需注意", upcoming: "待开始"}[status]);
+      row.setAttribute("aria-label", t({done: "已完成", active: "进行中", warn: "需注意", upcoming: "待开始"}[status])); // i18n: keep (catalog keys)
       const time = item.time ?? item.step ?? item.date;
       if (time) row.append(el("span", "ff-step", time));
       row.append(el("h4", "ff-title", item.title));
@@ -294,12 +297,12 @@
   }
 
   function checklist(data) {
-    const node = section("checklist", data.title || titles.checklist);
+    const node = section("checklist", data.title || t(titles.checklist));
     const count = el("div", "ff-check-count");
     count.setAttribute("aria-live", "polite");
     const progress = el("div", "ff-progress");
     progress.setAttribute("role", "progressbar");
-    progress.setAttribute("aria-label", "清单完成进度");
+    progress.setAttribute("aria-label", t("清单完成进度"));
     progress.setAttribute("aria-valuemin", "0");
     progress.setAttribute("aria-valuemax", "100");
     progress.append(el("span", "ff-progress-fill"));
@@ -365,7 +368,7 @@
     } else {
       const width = Math.max(480, points.length * 72);
       const plot = svgNode("svg", {viewBox: `0 0 ${width} 240`, class: "ff-line-chart", role: "img"});
-      plot.append(svgNode("title", {}, data.title || titles.chart));
+      plot.append(svgNode("title", {}, data.title || t(titles.chart)));
       plot.append(svgNode("desc", {}, points.map(point => `${text(point.label)}: ${valueLabel(point)}`).join("；")));
       const gradientId = `ff-chart-gradient-${++sequence}`;
       const defs = svgNode("defs");
@@ -411,7 +414,7 @@
     const node = section("tabs", data.title);
     const list = el("div", "ff-tab-list");
     list.setAttribute("role", "tablist");
-    list.setAttribute("aria-label", text(data.title) || titles.tabs);
+    list.setAttribute("aria-label", text(data.title) || t(titles.tabs));
     const panels = [], buttons = [];
     const entries = items(data.items ?? data.tabs).map(item => {
       record(item);
@@ -522,11 +525,13 @@
 
   function renderStreamingPlaceholder(raw) {
     const type = /"type"\s*:\s*"([^"]+)"/.exec(raw)?.[1];
-    const label = Object.hasOwn(titles, type) ? titles[type] : "信息";
+    const label = Object.hasOwn(titles, type) ? t(titles[type]) : t("信息");
     const node = el("div", "ff-widget ff-loading");
     node.setAttribute("role", "status");
     node.setAttribute("aria-busy", "true");
-    node.append(statusIcon("note"), el("span", "", `正在${type === "weather" ? "绘制" : "排版"}${label}卡片…`));
+    node.append(statusIcon("note"), el("span", "", type === "weather"
+      ? t("正在绘制{label}卡片…", {label})
+      : t("正在排版{label}卡片…", {label})));
     return node;
   }
 

@@ -1,5 +1,8 @@
 "use strict";
 (() => {
+  window.FlyI18n = window.FlyI18n || {t: (text, params) => String(text).replace(
+    /\{([A-Za-z_]\w*)\}/g, (match, key) => params && key in params ? params[key] : match)};
+  const t = window.FlyI18n.t;
   const SAFE_URL = /^https?:\/\/[^\s<>"]+$/i;
   const FIGURE_URL = /^firefly-figure:\/\/([0-9a-f]{32}\.png)$/;
   function isStandaloneFigure(line) {
@@ -264,9 +267,9 @@
     const img = document.createElement("img");
     img.className = "md-figure-img";
     img.dataset.figureId = match[1];
-    img.alt = alt || "论文图表";
+    img.alt = alt || t("论文图表");
     img.loading = "lazy";
-    img.title = "点击放大查看";
+    img.title = t("点击放大查看");
     img.tabIndex = 0;
     img.setAttribute("role", "button");
     return img;
@@ -615,20 +618,20 @@
     header.className = "md-code-header";
     const lang = document.createElement("span");
     lang.className = "md-code-lang";
-    lang.textContent = language || "代码";
+    lang.textContent = language || t("代码");
 
     const copy = document.createElement("button");
     copy.type = "button";
     copy.className = "md-code-copy";
-    copy.textContent = "复制";
+    copy.textContent = t("复制");
     let resetTimer = null;
     copy.onclick = () => {
       copyText(content).then(ok => {
         if (!ok) return;
-        copy.textContent = "已复制";
+        copy.textContent = t("已复制");
         if (resetTimer) clearTimeout(resetTimer);
         resetTimer = setTimeout(() => {
-          copy.textContent = "复制";
+          copy.textContent = t("复制");
           resetTimer = null;
         }, 1400);
       });
