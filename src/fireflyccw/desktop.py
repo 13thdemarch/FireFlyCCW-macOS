@@ -782,7 +782,7 @@ class _BubbleCanvas(QWidget):
         painter.end()
 
 
-def _darwin_pet_flags(*, always_on_top: bool = True) -> Qt.WindowType:
+def _darwin_pet_flags(*, always_on_top: bool = True) -> Qt.WindowFlags:
     """Window flags for the pet on macOS.
 
     ``Qt.Tool`` must not be used: AppKit hides tool windows as soon as the
@@ -1012,7 +1012,7 @@ class FireflySpeechBubble(QWidget):
         if sys.platform == "darwin":
             # A borderless window (without Qt.Tool) can still become key and take
             # keystrokes; only the non-focusable state opts out of focus.
-            flags = Qt.WindowType.FramelessWindowHint
+            flags = Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
             if not accepts_focus:
                 flags |= Qt.WindowType.WindowDoesNotAcceptFocus
         else:
