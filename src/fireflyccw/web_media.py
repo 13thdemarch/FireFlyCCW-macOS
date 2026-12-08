@@ -50,10 +50,12 @@ BING_IMAGE_SEARCH_URL = "https://www.bing.com/images/search?q={query}&form=HDRSC
 WIKIMEDIA_API_URL = "https://commons.wikimedia.org/w/api.php"
 TAVILY_SEARCH_URL = "https://api.tavily.com/search"
 
+# i18n: not-user-visible — prompt/tool-layer text.
 _LOGO_QUERY_RE = re.compile(
     r"(?:\blogo\b|\bicon\b|\bsvg\b|\bfavicon\b|\bbrand\b|图标|标志|徽标|商标|标识|官方)",
     re.IGNORECASE,
 )
+# i18n: not-user-visible — prompt/tool-layer text.
 _CJK_FILLER_RE = re.compile(
     r"(?:请|帮我|给我|找一张|找一个|找一下|下载|获取|一张|一个|的|官方|原图|高清|无背景|透明|图片|图标|标志|徽标|商标|标识)",
 )
@@ -94,6 +96,7 @@ def _is_svg_bytes(raw: bytes) -> bool:
     return bool(_SVG_TAG_RE.search(head))
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _rasterize_svg_to_png(raw: bytes) -> tuple[bytes, dict]:
     if len(raw) > MAX_SVG_BYTES:
         raise WebMediaError("SVG 图像体积超过 5 MB 上限。")
@@ -200,6 +203,7 @@ def _select_best_ico_png(raw: bytes) -> tuple[bytes, dict] | None:
         buf.close()
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def image_bytes_to_png(raw: bytes) -> tuple[bytes, dict]:
     """Validate and convert raster (PNG/JPG/WebP/GIF/BMP/ICO) or SVG bytes to PNG + metadata."""
     if not isinstance(raw, (bytes, bytearray)) or not raw:
@@ -253,6 +257,7 @@ def _is_wikimedia_host(url: str) -> bool:
     return host == "wikimedia.org" or host.endswith(".wikimedia.org") or host.endswith(".wikipedia.org")
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def download_web_image_bytes(
     url: str,
     *,
@@ -490,6 +495,7 @@ def _search_tavily_images(
     return results
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def search_web_image_candidates(
     query: str,
     *,
@@ -589,6 +595,7 @@ def search_web_image_candidates(
     }
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _save_original_bytes_in_workspace(workspace_root: Path, save_path: str, raw: bytes, detected_format: str) -> str:
     cleaned = str(save_path or "").strip()
     if not cleaned:
@@ -617,6 +624,7 @@ def _save_original_bytes_in_workspace(workspace_root: Path, save_path: str, raw:
     return target.relative_to(resolve_path(workspace_root)).as_posix()
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def web_media_tools(
     *,
     figures_dir: Path,
@@ -698,6 +706,7 @@ def web_media_tools(
     return [search_web_images, fetch_web_image]
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def workspace_image_tool(workspace_root: Path, *, figures_dir: Path):
     """Create a read-only tool that renders an in-workspace image or SVG inline in chat."""
     root = Path(workspace_root)

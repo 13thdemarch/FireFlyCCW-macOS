@@ -34,6 +34,7 @@ from fireflyccw.storage_cache import (
     storage_stats,
 )
 from fireflyccw import i18n, updater
+from .i18n import tr
 
 
 DEFAULT_FONT_SIZE = 15
@@ -200,7 +201,7 @@ class _UpdateWorker(QThread):
             self.completed.emit(json.dumps({
                 "ok": False,
                 "operation": self.operation,
-                "message": str(error)[:500] or "更新操作失败。",
+                "message": str(error)[:500] or tr("更新操作失败。"),
             }, ensure_ascii=False))
 
 
@@ -360,28 +361,28 @@ class PreferencesBridge(QObject):
         if name == "font_size":
             parsed = _parse_font_size(value)
             if parsed is None:
-                return self.result(False, f"字体大小应在 {MIN_FONT_SIZE}–{MAX_FONT_SIZE} 像素之间。")
+                return self.result(False, tr("字体大小应在 {MIN_FONT_SIZE}–{MAX_FONT_SIZE} 像素之间。", MIN_FONT_SIZE=MIN_FONT_SIZE, MAX_FONT_SIZE=MAX_FONT_SIZE))
             stored = parsed
         elif name == "ui_language":
             if not isinstance(value, str) or value not in UI_LANGUAGES:
-                return self.result(False, i18n.tr("界面语言无效。"))
+                return self.result(False, tr("界面语言无效。"))
             stored = value
         elif name == "paper_cache_limit_mb":
             parsed = _parse_cache_limit(value)
             if parsed is None:
-                return self.result(False, "在线文献缓存上限无效。")
+                return self.result(False, tr("在线文献缓存上限无效。"))
             stored = parsed
         elif name == "color_preset":
             stored = _parse_color_preset(value)
             if stored is None:
-                return self.result(False, "配色预设无效。")
+                return self.result(False, tr("配色预设无效。"))
         elif name == "code_default_mode":
             if not isinstance(value, str) or value not in CODE_DEFAULT_MODES:
-                return self.result(False, "编程默认模式无效。")
+                return self.result(False, tr("编程默认模式无效。"))
             stored = value
         elif name == "code_permission_mode":
             if not isinstance(value, str) or value not in {"request_review", "turbo"}:
-                return self.result(False, "设置值无效。")
+                return self.result(False, tr("设置值无效。"))
             stored = value
         elif name in {
             "code_default_web_search", "code_protect_sensitive_files",
@@ -390,7 +391,7 @@ class PreferencesBridge(QObject):
         }:
             stored = _parse_code_bool(value)
             if stored is None:
-                return self.result(False, "设置值无效。")
+                return self.result(False, tr("设置值无效。"))
         else:
             allowed = {
                 "start_mode": {"chat", "writing", "code"},
@@ -400,7 +401,7 @@ class PreferencesBridge(QObject):
             }
             if (name not in allowed or not isinstance(value, str)
                     or value not in allowed[name]):
-                return self.result(False, "设置值无效。")
+                return self.result(False, tr("设置值无效。"))
             stored = value
         old = self.settings.value(name)
         self.settings.setValue(name, stored)
@@ -410,7 +411,7 @@ class PreferencesBridge(QObject):
                 self.settings.remove(name)
             else:
                 self.settings.setValue(name, old)
-            return self.result(False, "设置未能保存，请检查本地目录是否可写。")
+            return self.result(False, tr("设置未能保存，请检查本地目录是否可写。"))
         if name == "ui_language":
             i18n.set_language(stored)
         if name == "theme":
@@ -427,7 +428,7 @@ class PreferencesBridge(QObject):
         self.changed.emit(snapshot)
         return self.result(
             True,
-            "已保存。下次启动生效。" if name == "start_mode" else "已保存并生效。",
+            tr("已保存。下次启动生效。") if name == "start_mode" else tr("已保存并生效。"),
             preferences=current,
         )
 
@@ -440,9 +441,9 @@ class PreferencesBridge(QObject):
         try:
             payload = json.loads(payload_json)
         except (TypeError, ValueError):
-            return self.result(False, "编程模式设置无效。")
+            return self.result(False, tr("编程模式设置无效。"))
         if not isinstance(payload, dict):
-            return self.result(False, "编程模式设置无效。")
+            return self.result(False, tr("编程模式设置无效。"))
         current = self.current()
         updates = {}
         for name, default in CODE_SETTING_DEFAULTS.items():
@@ -452,16 +453,16 @@ class PreferencesBridge(QObject):
             value = payload[name]
             if name == "code_default_mode":
                 if not isinstance(value, str) or value not in CODE_DEFAULT_MODES:
-                    return self.result(False, "编程默认模式无效。")
+                    return self.result(False, tr("编程默认模式无效。"))
                 updates[name] = value
             elif name == "code_permission_mode":
                 if not isinstance(value, str) or value not in {"request_review", "turbo"}:
-                    return self.result(False, "设置值无效。")
+                    return self.result(False, tr("设置值无效。"))
                 updates[name] = value
             else:
                 parsed = _parse_code_bool(value)
                 if parsed is None:
-                    return self.result(False, "设置值无效。")
+                    return self.result(False, tr("设置值无效。"))
                 updates[name] = parsed
         old = {key: self.settings.value(key) for key in updates}
         for key, value in updates.items():
@@ -474,25 +475,25 @@ class PreferencesBridge(QObject):
                 else:
                     self.settings.setValue(key, value)
             self.settings.sync()
-            return self.result(False, "设置未能保存，请检查本地目录是否可写。")
+            return self.result(False, tr("设置未能保存，请检查本地目录是否可写。"))
         snap = self.current()
         self.changed.emit(json.dumps(snap, ensure_ascii=False))
-        return self.result(True, "编程模式设置已保存并生效。", preferences=snap)
+        return self.result(True, tr("编程模式设置已保存并生效。"), preferences=snap)
 
     @Slot(str, result=str)
     def setThemeColors(self, payload_json: str):
         try:
             payload = json.loads(payload_json)
         except (TypeError, ValueError):
-            return self.result(False, "配色数据无效。")
+            return self.result(False, tr("配色数据无效。"))
         if not isinstance(payload, dict):
-            return self.result(False, "配色数据无效。")
+            return self.result(False, tr("配色数据无效。"))
         current = self.current()
         values = {key: payload.get(key, current[key]) for key in ("color_preset", "custom_accent", "custom_code", "custom_bg")}
         preset = _parse_color_preset(values["color_preset"])
         colors = {key: _parse_color(values[key]) for key in ("custom_accent", "custom_code", "custom_bg")}
         if preset is None or any(value is None for value in colors.values()):
-            return self.result(False, "配色值无效。")
+            return self.result(False, tr("配色值无效。"))
         old = {key: self.settings.value(key) for key in values}
         for key, value in (("color_preset", preset), *colors.items()):
             self.settings.setValue(key, value)
@@ -503,12 +504,12 @@ class PreferencesBridge(QObject):
                     self.settings.remove(key)
                 else:
                     self.settings.setValue(key, value)
-            return self.result(False, "设置未能保存，请检查本地目录是否可写。")
+            return self.result(False, tr("设置未能保存，请检查本地目录是否可写。"))
         current = self.current()
         snapshot = json.dumps(current, ensure_ascii=False)
         self.paletteChanged.emit(json.dumps(_active_palette(current), ensure_ascii=False))
         self.changed.emit(snapshot)
-        return self.result(True, "配色已保存并生效。", preferences=current)
+        return self.result(True, tr("配色已保存并生效。"), preferences=current)
 
     @Slot(result=str)
     def resetThemeColors(self):
@@ -518,7 +519,7 @@ class PreferencesBridge(QObject):
             "custom_code": "",
             "custom_bg": "",
         })))
-        result["message"] = "已恢复默认配色。"
+        result["message"] = tr("已恢复默认配色。")
         return json.dumps(result, ensure_ascii=False)
 
     @Slot(bool, result=str)
@@ -531,7 +532,7 @@ class PreferencesBridge(QObject):
                 self.settings.remove("auto_clean_cache")
             else:
                 self.settings.setValue("auto_clean_cache", old)
-            return self.result(False, "设置未能保存，请检查本地目录是否可写。")
+            return self.result(False, tr("设置未能保存，请检查本地目录是否可写。"))
         if enabled:
             try:
                 prune_paper_cache(self.root)
@@ -539,7 +540,7 @@ class PreferencesBridge(QObject):
             except Exception:
                 pass
         self.changed.emit(self.snapshot())
-        return self.result(True, "已保存并生效。")
+        return self.result(True, tr("已保存并生效。"))
 
     @Slot(bool, result=str)
     def setLaunchAtStartup(self, enabled):
@@ -556,7 +557,7 @@ class PreferencesBridge(QObject):
 
     def _start_update(self, operation, *, manifest=None):
         if self._update_busy():
-            return self.result(False, "更新操作正在进行中，请稍候。")
+            return self.result(False, tr("更新操作正在进行中，请稍候。"))
         self._update_installing = operation == "apply"
         self._update_worker = _UpdateWorker(
             operation=operation,
@@ -578,7 +579,7 @@ class PreferencesBridge(QObject):
             Qt.ConnectionType.QueuedConnection,
         )
         self._update_worker.start()
-        return self.result(True, "正在检查更新。" if operation == "check" else "正在准备热更新。")
+        return self.result(True, tr("正在检查更新。") if operation == "check" else tr("正在准备热更新。"))
 
     @Slot(result=str)
     def checkForUpdates(self):
@@ -588,7 +589,7 @@ class PreferencesBridge(QObject):
     def applyHotUpdate(self, manifest_json=""):
         manifest = self._update_manifest
         if not isinstance(manifest, dict):
-            return self.result(False, "请先点击检查更新后再执行热更新。")
+            return self.result(False, tr("请先点击检查更新后再执行热更新。"))
         return self._start_update("apply", manifest=manifest)
 
     @Slot(str, result=str)
@@ -610,9 +611,9 @@ class PreferencesBridge(QObject):
                 self.settings.remove("update_feed_url")
             else:
                 self.settings.setValue("update_feed_url", old)
-            return self.result(False, "更新源设置保存失败。")
+            return self.result(False, tr("更新源设置保存失败。"))
         self.changed.emit(self.snapshot())
-        return self.result(True, "更新源已保存。" if value else "已恢复默认更新源。")
+        return self.result(True, tr("更新源已保存。") if value else tr("已恢复默认更新源。"))
 
     @Slot(str, result=str)
     def skipUpdateVersion(self, version):
@@ -623,9 +624,9 @@ class PreferencesBridge(QObject):
             self.settings.remove("skipped_update_version")
         self.settings.sync()
         if self.settings.status() != QSettings.Status.NoError:
-            return self.result(False, "保存忽略版本失败。")
+            return self.result(False, tr("保存忽略版本失败。"))
         self.changed.emit(self.snapshot())
-        return self.result(True, f"已忽略 v{cleaned} 更新提示。" if cleaned else "已恢复更新提示。")
+        return self.result(True, tr("已忽略 v{cleaned} 更新提示。", cleaned=cleaned) if cleaned else tr("已恢复更新提示。"))
 
     @Slot(str, result=str)
     def openUpdateRelease(self, url):
@@ -634,7 +635,7 @@ class PreferencesBridge(QObject):
         except updater.UpdateError as error:
             return self.result(False, str(error))
         opened = QDesktopServices.openUrl(QUrl(url))
-        return self.result(opened, "已打开发布页。" if opened else "无法打开发布页。")
+        return self.result(opened, tr("已打开发布页。") if opened else tr("无法打开发布页。"))
 
     @Slot(result=str)
     def restartApplication(self):
@@ -648,12 +649,12 @@ class PreferencesBridge(QObject):
             )
         )
         if self.is_update_in_progress() or busy:
-            return self.result(False, "当前有更新或请求正在进行，请等待完成后再重启。")
+            return self.result(False, tr("当前有更新或请求正在进行，请等待完成后再重启。"))
         if self.desktop is not None:
             QTimer.singleShot(0, self.desktop.restart)
         else:
             if parent is None:
-                return self.result(False, "当前窗口无法重启。")
+                return self.result(False, tr("当前窗口无法重启。"))
             parent.restart_requested = True
 
             def close_parent():
@@ -661,7 +662,7 @@ class PreferencesBridge(QObject):
                     parent.restart_requested = False
 
             QTimer.singleShot(0, close_parent)
-        return self.result(True, "正在重启 FireFlyCCW。")
+        return self.result(True, tr("正在重启 FireFlyCCW。"))
 
     @Slot(str)
     def _emit_update_progress(self, raw):
@@ -672,7 +673,7 @@ class PreferencesBridge(QObject):
         try:
             result = json.loads(raw)
         except (TypeError, ValueError):
-            result = {"ok": False, "message": "更新操作返回数据无效。"}
+            result = {"ok": False, "message": tr("更新操作返回数据无效。")}
         try:
             if result.get("operation") == "check" and result.get("ok"):
                 self._update_manifest = result.get("manifest")
@@ -718,9 +719,9 @@ class PreferencesBridge(QObject):
         result = clear_paper_cache(self.root)
         self.changed.emit(self.snapshot())
         if not result["deleted_files"]:
-            message = "当前没有在线文献缓存需要清理。"
+            message = tr("当前没有在线文献缓存需要清理。")
         else:
-            message = f"已清理 {result['deleted_papers']} 篇在线文献缓存，释放 {format_bytes(result['freed_bytes'])}。"
+            message = tr("已清理 {value1} 篇在线文献缓存，释放 {value2}。", value1=result['deleted_papers'], value2=format_bytes(result['freed_bytes']))
         return self.result(True, message)
 
     @Slot(bool, result=str)
@@ -731,11 +732,11 @@ class PreferencesBridge(QObject):
             return self.result(False, str(error))
         self.changed.emit(self.snapshot())
         if not result["deleted_files"]:
-            message = "当前没有论文配图缓存需要清理。"
+            message = tr("当前没有论文配图缓存需要清理。")
         elif unreferenced_only:
-            message = f"已清理 {result['deleted_files']} 张未引用配图，释放 {format_bytes(result['freed_bytes'])}。"
+            message = tr("已清理 {value1} 张未引用配图，释放 {value2}。", value1=result['deleted_files'], value2=format_bytes(result['freed_bytes']))
         else:
-            message = f"已清空 {result['deleted_files']} 张论文配图缓存，释放 {format_bytes(result['freed_bytes'])}。"
+            message = tr("已清空 {value1} 张论文配图缓存，释放 {value2}。", value1=result['deleted_files'], value2=format_bytes(result['freed_bytes']))
         return self.result(True, message)
 
     @Slot(result=str)
@@ -746,9 +747,9 @@ class PreferencesBridge(QObject):
     def openPaperCacheItem(self, project_id, digest):
         target = resolve_paper_cache_target(self.root, project_id, digest)
         if target is None:
-            return self.result(False, "找不到对应的在线文献缓存。")
+            return self.result(False, tr("找不到对应的在线文献缓存。"))
         opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
-        return self.result(opened, "已打开缓存文件。" if opened else "无法打开缓存文件。")
+        return self.result(opened, tr("已打开缓存文件。") if opened else tr("无法打开缓存文件。"))
 
     @Slot(str, str, result=str)
     def deletePaperCacheItem(self, project_id, digest):
@@ -758,9 +759,9 @@ class PreferencesBridge(QObject):
             return self.result(False, str(error))
         self.changed.emit(self.snapshot())
         if result["deleted_files"]:
-            message = f"已删除 {result['deleted_files']} 个缓存文件，释放 {format_bytes(result['freed_bytes'])}。"
+            message = tr("已删除 {value1} 个缓存文件，释放 {value2}。", value1=result['deleted_files'], value2=format_bytes(result['freed_bytes']))
         else:
-            message = "对应的在线文献缓存不存在。"
+            message = tr("对应的在线文献缓存不存在。")
         return self.result(True, message)
 
     @Slot(result=str)
@@ -777,15 +778,15 @@ class PreferencesBridge(QObject):
                     pass
             target = writing if _safe_directory(writing) else self.root
         if not _safe_directory(target):
-            return self.result(False, "缓存目录不存在或路径不安全。")
+            return self.result(False, tr("缓存目录不存在或路径不安全。"))
         opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(target.absolute())))
-        return self.result(opened, "已打开文献缓存目录。" if opened else "无法打开文献缓存目录。")
+        return self.result(opened, tr("已打开文献缓存目录。") if opened else tr("无法打开文献缓存目录。"))
 
     @Slot(result=str)
     def openFiguresFolder(self):
         target = self.root / "figures"
         if not _safe_directory(self.root):
-            return self.result(False, "数据目录不存在或路径不安全。")
+            return self.result(False, tr("数据目录不存在或路径不安全。"))
         if target.exists() and _is_link(target):
             target = self.root
         elif not target.exists():
@@ -796,7 +797,7 @@ class PreferencesBridge(QObject):
         if not _safe_directory(target):
             target = self.root
         opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(target.absolute())))
-        return self.result(opened, "已打开论文配图目录。" if opened else "无法打开论文配图目录。")
+        return self.result(opened, tr("已打开论文配图目录。") if opened else tr("无法打开论文配图目录。"))
 
     @Slot(result=str)
     def listFigures(self):
@@ -810,41 +811,41 @@ class PreferencesBridge(QObject):
             return self.result(False, str(error))
         self.changed.emit(self.snapshot())
         if result["deleted_files"]:
-            message = f"已删除配图缓存，释放 {format_bytes(result['freed_bytes'])}。"
+            message = tr("已删除配图缓存，释放 {value1}。", value1=format_bytes(result['freed_bytes']))
         else:
-            message = "对应的配图缓存不存在。"
+            message = tr("对应的配图缓存不存在。")
         return self.result(True, message)
 
     @Slot(int, result=str)
     def resizeAvatar(self, width):
         if self.desktop is None:
-            return self.result(False, "桌面角色尚未启动。")
+            return self.result(False, tr("桌面角色尚未启动。"))
         if not 240 <= width <= 900:
-            return self.result(False, "角色宽度应在 240–900 像素之间。")
+            return self.result(False, tr("角色宽度应在 240–900 像素之间。"))
         self.desktop.set_width(width)
         return self.desktop_result()
 
     @Slot(bool, result=str)
     def setAvatarOnTop(self, enabled):
         if self.desktop is None:
-            return self.result(False, "桌面角色尚未启动。")
+            return self.result(False, tr("桌面角色尚未启动。"))
         self.desktop.set_always_on_top(enabled)
         return self.desktop_result()
 
     @Slot(str, result=str)
     def setAvatarMirrorMode(self, mode):
         if self.desktop is None:
-            return self.result(False, "桌面角色尚未启动。")
+            return self.result(False, tr("桌面角色尚未启动。"))
         normalized = str(mode or "").strip()
         if normalized not in {"auto", "normal", "mirrored"}:
-            return self.result(False, "角色朝向模式无效。")
+            return self.result(False, tr("角色朝向模式无效。"))
         self.desktop.set_mirror_mode(normalized)
         return self.desktop_result()
 
     @Slot(result=str)
     def resetAvatarPosition(self):
         if self.desktop is None:
-            return self.result(False, "桌面角色尚未启动。")
+            return self.result(False, tr("桌面角色尚未启动。"))
         self.desktop.reset_position()
         return self.desktop_result()
 
@@ -853,9 +854,9 @@ class PreferencesBridge(QObject):
         try:
             payload = json.loads(payload_json)
         except (TypeError, ValueError):
-            return self.result(False, "屏幕陪伴设置无效。")
+            return self.result(False, tr("屏幕陪伴设置无效。"))
         if not isinstance(payload, dict):
-            return self.result(False, "屏幕陪伴设置无效。")
+            return self.result(False, tr("屏幕陪伴设置无效。"))
         current = self.current()
         enabled = _parse_bool(
             payload.get("enabled", current["screen_companion_enabled"]),
@@ -863,22 +864,22 @@ class PreferencesBridge(QObject):
         )
         mode = str(payload.get("mode", current["screen_companion_mode"]) or "smart").strip()
         if mode not in SCREEN_COMPANION_MODES:
-            return self.result(False, "互动触发方式无效。")
+            return self.result(False, tr("互动触发方式无效。"))
         memory_mode = payload.get("memory_mode", current["screen_companion_memory_mode"])
         if not isinstance(memory_mode, str) or memory_mode not in SCREEN_COMPANION_MEMORY_MODES:
-            return self.result(False, "陪伴记忆写入模式无效。")
+            return self.result(False, tr("陪伴记忆写入模式无效。"))
         interval = _parse_screen_interval(payload.get("interval", current["screen_companion_interval"]))
         if interval is None:
-            return self.result(False, f"互动间隔应在 {MIN_SCREEN_INTERVAL}–{MAX_SCREEN_INTERVAL} 秒之间。")
+            return self.result(False, tr("互动间隔应在 {MIN_SCREEN_INTERVAL}–{MAX_SCREEN_INTERVAL} 秒之间。", MIN_SCREEN_INTERVAL=MIN_SCREEN_INTERVAL, MAX_SCREEN_INTERVAL=MAX_SCREEN_INTERVAL))
         style = payload.get("style", current["screen_companion_style"])
         if not isinstance(style, str) or style not in SCREEN_COMPANION_STYLES:
-            return self.result(False, "回复风格无效。")
+            return self.result(False, tr("回复风格无效。"))
         bubble_duration = _parse_strict_int(
             payload.get("bubble_duration", current["screen_companion_bubble_duration"]),
             MIN_BUBBLE_DURATION, MAX_BUBBLE_DURATION,
         )
         if bubble_duration is None:
-            return self.result(False, f"气泡停留时间应为 {MIN_BUBBLE_DURATION}–{MAX_BUBBLE_DURATION} 秒的整数。")
+            return self.result(False, tr("气泡停留时间应为 {MIN_BUBBLE_DURATION}–{MAX_BUBBLE_DURATION} 秒的整数。", MIN_BUBBLE_DURATION=MIN_BUBBLE_DURATION, MAX_BUBBLE_DURATION=MAX_BUBBLE_DURATION))
         random_interval = _parse_bool(
             payload.get("random_interval", current["screen_companion_random_interval"]),
             default=current["screen_companion_random_interval"],
@@ -888,22 +889,22 @@ class PreferencesBridge(QObject):
             MIN_SCREEN_INTERVAL, MAX_SCREEN_INTERVAL,
         )
         if interval_min is None:
-            return self.result(False, f"随机互动间隔的最短时间应为 {MIN_SCREEN_INTERVAL}–{MAX_SCREEN_INTERVAL} 秒的整数。")
+            return self.result(False, tr("随机互动间隔的最短时间应为 {MIN_SCREEN_INTERVAL}–{MAX_SCREEN_INTERVAL} 秒的整数。", MIN_SCREEN_INTERVAL=MIN_SCREEN_INTERVAL, MAX_SCREEN_INTERVAL=MAX_SCREEN_INTERVAL))
         interval_max = _parse_strict_int(
             payload.get("interval_max", current["screen_companion_interval_max"]),
             MIN_SCREEN_INTERVAL, MAX_SCREEN_INTERVAL,
         )
         if interval_max is None:
-            return self.result(False, f"随机互动间隔的最长时间应为 {MIN_SCREEN_INTERVAL}–{MAX_SCREEN_INTERVAL} 秒的整数。")
+            return self.result(False, tr("随机互动间隔的最长时间应为 {MIN_SCREEN_INTERVAL}–{MAX_SCREEN_INTERVAL} 秒的整数。", MIN_SCREEN_INTERVAL=MIN_SCREEN_INTERVAL, MAX_SCREEN_INTERVAL=MAX_SCREEN_INTERVAL))
         if interval_min > interval_max:
-            return self.result(False, "随机互动间隔的最短时间不能大于最长时间。")
+            return self.result(False, tr("随机互动间隔的最短时间不能大于最长时间。"))
         skip_fullscreen = _parse_bool(
             payload.get("skip_fullscreen", current["screen_companion_skip_fullscreen"]),
             default=current["screen_companion_skip_fullscreen"],
         )
         ignore = payload.get("ignore", current["screen_companion_ignore"])
         if not isinstance(ignore, str) or len(ignore) > 500 or any(ord(c) < 32 and c not in "\t\n\r" for c in ignore):
-            return self.result(False, "隐私屏蔽关键词格式无效。")
+            return self.result(False, tr("隐私屏蔽关键词格式无效。"))
         ignore = ignore.strip()
         updates = {
             "screen_companion_enabled": enabled,
@@ -928,32 +929,32 @@ class PreferencesBridge(QObject):
                     self.settings.remove(key)
                 else:
                     self.settings.setValue(key, value)
-            return self.result(False, "设置未能保存，请检查本地目录是否可写。")
+            return self.result(False, tr("设置未能保存，请检查本地目录是否可写。"))
         current = self.current()
         snap = json.dumps(current, ensure_ascii=False)
         self.screenCompanionChanged.emit(snap)
         self.changed.emit(snap)
-        return self.result(True, "屏幕陪伴设置已保存并生效。", preferences=current)
+        return self.result(True, tr("屏幕陪伴设置已保存并生效。"), preferences=current)
 
     @Slot(result=str)
     def triggerScreenCompanionNow(self):
         if self.desktop is None:
-            return self.result(False, "桌面角色尚未启动，请启动桌面应用后体验。")
+            return self.result(False, tr("桌面角色尚未启动，请启动桌面应用后体验。"))
         started = bool(self.desktop.trigger_screen_companion_now())
         if started:
-            return self.result(True, "流萤正在看你的屏幕，马上在桌面气泡里回复你…")
-        return self.result(False, "当前未能触发看屏互动（可能正在处理或命中隐私窗口）。")
+            return self.result(True, tr("流萤正在看你的屏幕，马上在桌面气泡里回复你…"))
+        return self.result(False, tr("当前未能触发看屏互动（可能正在处理或命中隐私窗口）。"))
 
     def desktop_result(self):
         if self.desktop.settings.status() != QSettings.Status.NoError:
-            return self.result(False, "当前已生效，但未能保存桌面角色设置。")
+            return self.result(False, tr("当前已生效，但未能保存桌面角色设置。"))
         self.changed.emit(self.snapshot())
-        return self.result(True, "已保存并生效。")
+        return self.result(True, tr("已保存并生效。"))
 
     @Slot(result=str)
     def openDataFolder(self):
         opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.root.resolve())))
-        return self.result(opened, "已打开数据目录。" if opened else "无法打开数据目录。")
+        return self.result(opened, tr("已打开数据目录。") if opened else tr("无法打开数据目录。"))
 
     def result(self, ok, message, *, preferences=None):
         return json.dumps({

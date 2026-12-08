@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from fireflyccw.api_profiles import DATA_ROOT, data_paths
+from .i18n import tr
 
 SEARCH_SETTINGS_PATH = DATA_ROOT / "search-settings.json"
 STRATEGIES = {"auto", "keenable", "tavily", "bing"}
@@ -27,7 +28,7 @@ OPTIONS = {
 def validate_key(value):
     if (not isinstance(value, str) or len(value) > 8192
             or any(ord(char) < 32 for char in value)):
-        raise ValueError("搜索密钥必须为文本，最多 8192 字符，且不能包含控制字符。")
+        raise ValueError(tr("搜索密钥必须为文本，最多 8192 字符，且不能包含控制字符。"))
     return value.strip()
 
 
@@ -41,7 +42,7 @@ class SearchSettings:
                 data = json.loads(self.path.read_text(encoding="utf-8"))
                 self.data = self.updated(DEFAULTS, data)
             except (ValueError, TypeError):
-                raise ValueError("本地搜索配置无法读取，请检查 search-settings.json。") from None
+                raise ValueError(tr("本地搜索配置无法读取，请检查 search-settings.json。")) from None
         else:
             strategy = self.environ.get("FIREFLY_SEARCH_PROVIDER")
             if isinstance(strategy, str) and strategy.strip().lower() in STRATEGIES:
@@ -50,34 +51,34 @@ class SearchSettings:
     @staticmethod
     def updated(existing, payload):
         if not isinstance(payload, dict):
-            raise ValueError("搜索设置数据无效。")
+            raise ValueError(tr("搜索设置数据无效。"))
         data = copy.deepcopy(existing)
         if "version" in payload and (
             type(payload["version"]) is not int or payload["version"] != 1
         ):
-            raise ValueError("搜索配置版本无效。")
+            raise ValueError(tr("搜索配置版本无效。"))
         for field in ("enabled", "fallback_bing"):
             if field in payload:
                 if type(payload[field]) is not bool:
-                    raise ValueError("搜索开关必须为布尔值。")
+                    raise ValueError(tr("搜索开关必须为布尔值。"))
                 data[field] = payload[field]
         if "strategy" in payload:
             if not isinstance(payload["strategy"], str) or payload["strategy"] not in STRATEGIES:
-                raise ValueError("搜索策略无效。")
+                raise ValueError(tr("搜索策略无效。"))
             data["strategy"] = payload["strategy"]
         for provider, (option, allowed) in OPTIONS.items():
             if provider not in payload:
                 continue
             form = payload[provider]
             if not isinstance(form, dict):
-                raise ValueError("搜索服务配置无效。")
+                raise ValueError(tr("搜索服务配置无效。"))
             if option in form:
                 if not isinstance(form[option], str) or form[option] not in allowed:
-                    raise ValueError("搜索模式无效。")
+                    raise ValueError(tr("搜索模式无效。"))
                 data[provider][option] = form[option]
             clear = form.get("clear_key", False)
             if type(clear) is not bool:
-                raise ValueError("清除密钥标记必须为布尔值。")
+                raise ValueError(tr("清除密钥标记必须为布尔值。"))
             key = validate_key(form.get("api_key", ""))
             if clear or key:
                 data[provider]["api_key"] = "" if clear else key

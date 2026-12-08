@@ -9,6 +9,7 @@ from PySide6.QtCore import Q_ARG, QMetaObject, QObject, QThread, Qt, Signal, Slo
 from shiboken6 import isValid
 
 from .novel_store import open_novel_store
+from ..i18n import tr
 
 
 class NovelBridge(QObject):
@@ -38,7 +39,7 @@ class NovelBridge(QObject):
             project_id = getattr(self.owner, "active_project", None)
             if getattr(self.owner, "mode", None) != "writing" or not project_id:
                 if mutation:
-                    raise ValueError("请先选择写作项目。")
+                    raise ValueError(tr("请先选择写作项目。"))
                 result = {"ok": True, "project_id": "", "project_name": "", "state": None}
             else:
                 project = self.owner.store.get_project(project_id)
@@ -55,7 +56,7 @@ class NovelBridge(QObject):
     def _payload(payload_json):
         payload = json.loads(payload_json)
         if not isinstance(payload, dict):
-            raise ValueError("payload 必须为 JSON 对象。")
+            raise ValueError(tr("payload 必须为 JSON 对象。"))
         return payload
 
     @Slot(result=str)

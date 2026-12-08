@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from functools import total_ordering
 from pathlib import Path
 from typing import Callable
+from .i18n import tr
 
 
 DEFAULT_MANIFEST_URL = (
@@ -86,15 +87,15 @@ class ParsedVersion:
 
 def parse_version(value: str) -> ParsedVersion:
     if not isinstance(value, str):
-        raise ValueError("版本号必须是文本。")
+        raise ValueError(tr("版本号必须是文本。"))
     match = _VERSION_RE.fullmatch(value.strip())
     if not match:
-        raise ValueError(f"版本号格式无效：{value[:80]}")
+        raise ValueError(tr("版本号格式无效：{value1}", value1=value[:80]))
     release = tuple(int(part) for part in match.group(1).split("."))
     prerelease = []
     for part in (match.group(2).split(".") if match.group(2) else ()):
         if not part:
-            raise ValueError("版本号预发布标签无效。")
+            raise ValueError(tr("版本号预发布标签无效。"))
         if part.isdigit():
             prerelease.append((0, int(part)))
         else:
@@ -121,20 +122,20 @@ def current_app_version() -> str:
 
 def validate_update_url(url: str) -> str:
     if not isinstance(url, str):
-        raise UpdateError("更新地址无效。")
+        raise UpdateError(tr("更新地址无效。"))
     candidate = url.strip()
     if any(char in candidate for char in ("\r", "\n", "\x00")):
-        raise UpdateError("更新地址无效。")
+        raise UpdateError(tr("更新地址无效。"))
     parsed = urllib.parse.urlparse(candidate)
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
-        raise UpdateError("更新地址只允许使用 http:// 或 https://。")
+        raise UpdateError(tr("更新地址只允许使用 http:// 或 https://。"))
     return candidate
 
 
 def _safe_url(value, *, required=False):
     if not value:
         if required:
-            raise UpdateError("更新清单缺少下载地址。")
+            raise UpdateError(tr("更新清单缺少下载地址。"))
         return ""
     return validate_update_url(str(value))
 
@@ -149,23 +150,23 @@ def _fetch_bytes(url: str, *, timeout: int) -> bytes:
             final_url = response.geturl() if hasattr(response, "geturl") else url
             validate_update_url(final_url)
             if urllib.parse.urlsplit(url).scheme.lower() == "https" and urllib.parse.urlsplit(final_url).scheme.lower() != "https":
-                raise UpdateError("更新地址禁止从 HTTPS 降级到 HTTP。")
+                raise UpdateError(tr("更新地址禁止从 HTTPS 降级到 HTTP。"))
             return response.read()
     except urllib.error.HTTPError as error:
-        failure = UpdateError(f"更新服务器返回 HTTP {error.code}。")
+        failure = UpdateError(tr("更新服务器返回 HTTP {value1}。", value1=error.code))
         failure.status_code = error.code
         raise failure from None
     except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException, UnicodeDecodeError, ValueError):
-        raise UpdateError("无法连接更新服务器，请检查网络后重试。") from None
+        raise UpdateError(tr("无法连接更新服务器，请检查网络后重试。")) from None
 
 
 def _fetch_json(url: str) -> dict:
     try:
         payload = json.loads(_fetch_bytes(url, timeout=15).decode("utf-8"))
     except json.JSONDecodeError:
-        raise UpdateError("更新清单格式无效。") from None
+        raise UpdateError(tr("更新清单格式无效。")) from None
     if not isinstance(payload, dict):
-        raise UpdateError("更新清单格式无效。")
+        raise UpdateError(tr("更新清单格式无效。"))
     return payload
 
 
@@ -221,7 +222,7 @@ def _normalize_manifest(manifest: dict, *, require_wheel: bool = False) -> dict:
         version = str(manifest["version"]).strip().lstrip("vV")
         parse_version(version)
     except (KeyError, TypeError, ValueError):
-        raise UpdateError("更新清单缺少有效版本号。") from None
+        raise UpdateError(tr("更新清单缺少有效版本号。")) from None
     result = dict(manifest)
     result["version"] = version
     result["notes"] = str(manifest.get("notes") or "")
@@ -231,15 +232,15 @@ def _normalize_manifest(manifest: dict, *, require_wheel: bool = False) -> dict:
         wheel = {"filename": Path(urllib.parse.urlsplit(wheel).path).name, "url": wheel}
     if wheel is None:
         if require_wheel:
-            raise UpdateError("更新清单缺少 wheel。")
+            raise UpdateError(tr("更新清单缺少 wheel。"))
         result["wheel"] = None
     elif not isinstance(wheel, dict):
-        raise UpdateError("更新清单缺少 wheel。")
+        raise UpdateError(tr("更新清单缺少 wheel。"))
     else:
         wheel = dict(wheel)
         wheel["filename"] = str(wheel.get("filename") or Path(urllib.parse.urlsplit(str(wheel.get("url") or "")).path).name)
         if not _WHEEL_FILENAME_RE.fullmatch(wheel["filename"]):
-            raise UpdateError("更新清单中的 wheel 文件名无效。")
+            raise UpdateError(tr("更新清单中的 wheel 文件名无效。"))
         wheel["url"] = _safe_url(wheel.get("url"), required=True)
         wheel["sha256"] = str(wheel.get("sha256") or "")
         result["wheel"] = wheel
@@ -257,7 +258,7 @@ def _normalize_manifest(manifest: dict, *, require_wheel: bool = False) -> dict:
             not _REQUIREMENTS_FILENAME_RE.fullmatch(requirements["filename"])
             or (result["wheel"] is not None and requirements["filename"] == result["wheel"]["filename"])
         ):
-            raise UpdateError("更新清单中的 requirements 文件名无效。")
+            raise UpdateError(tr("更新清单中的 requirements 文件名无效。"))
         requirements["url"] = _safe_url(requirements.get("url"), required=True)
         requirements["sha256"] = str(requirements.get("sha256") or "")
         result["requirements"] = requirements
@@ -277,7 +278,7 @@ def resolve_update_manifest(feed_url: str | None = None) -> dict:
         if getattr(error, "status_code", None) != 404:
             raise
     if url != DEFAULT_MANIFEST_URL:
-        raise UpdateError("自定义更新源未找到 latest.json。")
+        raise UpdateError(tr("自定义更新源未找到 latest.json。"))
     return _normalize_manifest(_github_manifest(_fetch_json(GITHUB_RELEASES_URL)))
 
 
@@ -303,11 +304,11 @@ def deployment_info(*, source_root: Path | None = None, bundle_root: Path | None
     except importlib.metadata.PackageNotFoundError:
         installed_distribution = False
     if source:
-        reason = "当前以源码模式运行，请使用 git pull 更新，或点击前往发布页下载安装包。"
+        reason = tr("当前以源码模式运行，请使用 git pull 更新，或点击前往发布页下载安装包。")
     elif (app_root is not None and app_root.is_dir()) or installed_distribution:
         reason = ""
     else:
-        reason = "当前安装方式不支持增量热更新，请下载完整安装包。"
+        reason = tr("当前安装方式不支持增量热更新，请下载完整安装包。")
     return {
         "source_checkout": source,
         "bundle_root": bundle,
@@ -332,7 +333,7 @@ def check_for_updates(
     can_hot_update = bool(deployment["can_hot_update"] and manifest.get("wheel") is not None)
     hot_update_reason = deployment["hot_update_reason"]
     if not hot_update_reason and available and manifest.get("wheel") is None:
-        hot_update_reason = "该版本未附带增量热更新包，请前往发布页下载安装包。"
+        hot_update_reason = tr("该版本未附带增量热更新包，请前往发布页下载安装包。")
     return {
         "ok": True,
         "available": available,
@@ -384,7 +385,7 @@ def _download(
             final_url = response.geturl() if hasattr(response, "geturl") else url
             validate_update_url(final_url)
             if urllib.parse.urlsplit(url).scheme.lower() == "https" and urllib.parse.urlsplit(final_url).scheme.lower() != "https":
-                raise UpdateError("下载地址禁止从 HTTPS 降级到 HTTP。")
+                raise UpdateError(tr("下载地址禁止从 HTTPS 降级到 HTTP。"))
             total = int(response.headers.get("Content-Length") or 0)
             downloaded = 0
             while True:
@@ -395,18 +396,18 @@ def _download(
                 downloaded += len(chunk)
                 percent = int(downloaded * 100 / total) if total else 0
                 if progress:
-                    progress(stage, percent, f"正在下载 {path.name}…")
+                    progress(stage, percent, tr("正在下载 {value1}…", value1=path.name))
         partial.replace(path)
     except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError, http.client.HTTPException, UnicodeDecodeError, ValueError, UpdateError):
         partial.unlink(missing_ok=True)
-        raise UpdateError(f"下载 {path.name} 失败，请检查网络后重试。") from None
+        raise UpdateError(tr("下载 {value1} 失败，请检查网络后重试。", value1=path.name)) from None
     if sha256:
         digest = sha256_file(path)
         if digest.lower() != sha256.lower():
             path.unlink(missing_ok=True)
-            raise UpdateError(f"{path.name} SHA-256 校验失败，更新已停止。")
+            raise UpdateError(tr("{value1} SHA-256 校验失败，更新已停止。", value1=path.name))
     if progress:
-        progress(stage, 100, f"{path.name} 已下载并校验。")
+        progress(stage, 100, tr("{value1} 已下载并校验。", value1=path.name))
     return path
 
 
@@ -424,19 +425,19 @@ def _manifest_hashes(manifest: dict) -> dict[str, str]:
     for item in needed:
         value = str(item.get("sha256") or "").lower()
         if value and not _SHA256_RE.fullmatch(value):
-            raise UpdateError(f"{item['filename']} 缺少有效的 SHA-256。")
+            raise UpdateError(tr("{value1} 缺少有效的 SHA-256。", value1=item['filename']))
         if value:
             hashes[item["filename"]] = value
     missing = [item for item in needed if item["filename"] not in hashes]
     if missing:
         if not manifest.get("checksums_url"):
-            raise UpdateError("更新清单缺少必需的 SHA-256。")
+            raise UpdateError(tr("更新清单缺少必需的 SHA-256。"))
         for name, value in _parse_checksums(
             _fetch_bytes(manifest["checksums_url"], timeout=15).decode("utf-8", "replace")
         ).items():
             hashes.setdefault(name, value)
         if any(item["filename"] not in hashes or not _SHA256_RE.fullmatch(hashes[item["filename"]]) for item in missing):
-            raise UpdateError("更新清单缺少必需的 SHA-256。")
+            raise UpdateError(tr("更新清单缺少必需的 SHA-256。"))
     return hashes
 
 
@@ -476,7 +477,7 @@ def _install_requirements(req_path: Path, *, uv: Path | None, runner=None, envir
             return
         except Exception as error:
             last_error = error
-    raise UpdateError("更新依赖安装失败，已尝试所有可用 PyPI 镜像。") from last_error
+    raise UpdateError(tr("更新依赖安装失败，已尝试所有可用 PyPI 镜像。")) from last_error
 
 
 def _package_stamp(version: str, wheel_path: Path, requirements_path: Path | None = None) -> str:
@@ -491,7 +492,7 @@ def _safe_child(base: Path, name: str) -> Path:
     base = base.resolve()
     path = (base / name).resolve()
     if path.parent != base:
-        raise UpdateError("更新文件名越界。")
+        raise UpdateError(tr("更新文件名越界。"))
     return path
 
 
@@ -502,7 +503,7 @@ def _atomic_copy(source: Path, destination: Path) -> None:
         os.replace(temporary, destination)
     except OSError as error:
         temporary.unlink(missing_ok=True)
-        raise UpdateError("写入更新文件失败。") from error
+        raise UpdateError(tr("写入更新文件失败。")) from error
 
 
 def apply_hot_update(
@@ -541,7 +542,7 @@ def apply_hot_update(
             sha256=hashes.get(manifest["requirements"]["filename"], ""),
         )
     if progress:
-        progress("verifying", 100, "下载文件校验完成。")
+        progress("verifying", 100, tr("下载文件校验完成。"))
     app_root = deployment["app_root"]
     local_req = (app_root / "requirements.lock.txt") if app_root is not None else None
     uv = _find_uv(deployment["bundle_root"], environ=environ)
@@ -549,20 +550,20 @@ def apply_hot_update(
         local_req is None or not local_req.is_file() or local_req.read_bytes() != requirements.read_bytes()
     ):
         if progress:
-            progress("installing", 15, "正在更新依赖…")
+            progress("installing", 15, tr("正在更新依赖…"))
         _install_requirements(requirements, uv=uv, runner=runner, environ=environ)
     command = (
         [str(uv), "pip", "install", "--python", sys.executable, "--break-system-packages", "--no-deps", "--force-reinstall", str(wheel)]
         if uv else [sys.executable, "-m", "pip", "install", "--break-system-packages", "--no-deps", "--force-reinstall", str(wheel)]
     )
     if progress:
-        progress("installing", 60, "正在安装 FireFlyCCW wheel…")
+        progress("installing", 60, tr("正在安装 FireFlyCCW wheel…"))
     try:
         _run(command, runner=runner, env=environ)
     except Exception as error:
-        raise UpdateError("FireFlyCCW wheel 安装失败。") from error
+        raise UpdateError(tr("FireFlyCCW wheel 安装失败。")) from error
     if progress:
-        progress("installing", 90, "正在同步启动包元数据…")
+        progress("installing", 90, tr("正在同步启动包元数据…"))
     if app_root is not None and app_root.is_dir():
         destination = _safe_child(app_root, wheel.name)
         _atomic_copy(wheel, destination)
@@ -571,7 +572,7 @@ def apply_hot_update(
                 try:
                     old.unlink(missing_ok=True)
                 except OSError as error:
-                    raise UpdateError("清理旧版 wheel 失败。") from error
+                    raise UpdateError(tr("清理旧版 wheel 失败。")) from error
         if requirements is not None:
             _atomic_copy(requirements, _safe_child(app_root, local_req.name))
         stamp_req = requirements or (local_req if local_req.is_file() else None)
@@ -584,7 +585,7 @@ def apply_hot_update(
                 os.replace(temporary, stamp_path)
             except OSError as error:
                 temporary.unlink(missing_ok=True)
-                raise UpdateError("写入更新标记失败。") from error
+                raise UpdateError(tr("写入更新标记失败。")) from error
         stamp_targets = []
         venv_root = deployment["venv_root"]
         if venv_root is not None and venv_root.is_dir():
@@ -604,13 +605,13 @@ def apply_hot_update(
                 os.replace(temporary, env_stamp_path)
             except OSError as error:
                 temporary.unlink(missing_ok=True)
-                raise UpdateError("写入环境标记失败。") from error
+                raise UpdateError(tr("写入环境标记失败。")) from error
     if progress:
-        progress("completed", 100, f"已更新到 v{manifest['version']}，请重启生效。")
+        progress("completed", 100, tr("已更新到 v{value1}，请重启生效。", value1=manifest['version']))
     return {
         "ok": True,
         "version": manifest["version"],
-        "message": f"已更新到 v{manifest['version']}，请重启生效。",
+        "message": tr("已更新到 v{value1}，请重启生效。", value1=manifest['version']),
         "restart_required": True,
         "update_dir": str(update_dir),
     }

@@ -33,6 +33,7 @@ def _validated(tools):
     return tools
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def chat_memory_tools(data_root: Path, conversation_id: str) -> list:
     factory = lambda: ChatMemoryNetwork(data_root)
 
@@ -76,6 +77,7 @@ def chat_memory_tools(data_root: Path, conversation_id: str) -> list:
     return _validated([search_chat_memory, save_chat_memory])
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def writing_memory_tools(data_root: Path, project_id: str) -> list:
     factory = lambda: open_writing_ledger(data_root, project_id)
 
@@ -189,6 +191,7 @@ def writing_memory_tools(data_root: Path, project_id: str) -> list:
     ])
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def code_memory_tools(data_root: Path, project: str) -> list:
     """Bind the four kinds of engineering memory to one code project."""
     factory = lambda: __import__(

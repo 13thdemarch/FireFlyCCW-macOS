@@ -8,6 +8,7 @@ import sys
 import tempfile
 import uuid
 from pathlib import Path
+from .i18n import tr
 
 
 def data_paths(environ=None):
@@ -102,7 +103,7 @@ class ApiProfiles:
                 migrated_models = self.normalize_catalogs(data)
                 self.validate(data)
             except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
-                raise ValueError("本地 API 配置无法读取，请检查 api-settings.json。") from error
+                raise ValueError(tr("本地 API 配置无法读取，请检查 api-settings.json。")) from error
             self.data = data
             if migrated or migrated_models:
                 self.commit(data)
@@ -122,7 +123,7 @@ class ApiProfiles:
                 "FIREFLY_OPENAI_SYSTEM_ROLE": environ.get("FIREFLY_OPENAI_SYSTEM_ROLE", "system"),
             }
             self.data["profiles"].append({
-                "id": profile_id, "name": "原有 API" if provider == active else provider,
+                "id": profile_id, "name": tr("原有 API") if provider == active else provider,
                 "values": values, "models": [], "fetched_at": None,
             })
             if provider == active:
@@ -167,7 +168,7 @@ class ApiProfiles:
     @classmethod
     def normalize_catalog(cls, models):
         if not isinstance(models, list):
-            raise ValueError("模型列表无效。")
+            raise ValueError(tr("模型列表无效。"))
         normalized, seen = [], set()
         for model in models or []:
             item = cls.normalize_model(model)
@@ -298,7 +299,7 @@ class ApiProfiles:
     def model_settings(self, mode="chat"):
         selection = self._model_selection(mode)
         if not selection:
-            raise ValueError("请先选择 API 和模型。")
+            raise ValueError(tr("请先选择 API 和模型。"))
         profile = self.profile(selection["profile_id"])
         entry = self.model_entry(selection["profile_id"], selection["model"])
         return {
@@ -359,7 +360,7 @@ class ApiProfiles:
     def model_label(self, mode="chat"):
         selection = self._model_selection(mode)
         if not selection:
-            return "选择模型"
+            return tr("选择模型")
         return f'{self.profile(selection["profile_id"])["name"]} · {selection["model"]}'
 
     def default_image_selection(self):

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .i18n import tr
+
 import hashlib
 import json
 import logging
@@ -91,6 +93,7 @@ def configure_paths(environ=None):
         if module is not None:
             module.SEARCH_SETTINGS_PATH = DATA_ROOT / "search-settings.json"
     return PROJECT_ROOT, DATA_ROOT
+# i18n: not-user-visible — prompt/tool-layer text.
 PROMPTS = {
     "code": (
         "你是务实的软件工程助手，帮助用户开发、规划、排错和审查当前代码仓库。"
@@ -223,6 +226,7 @@ def _session_attachment_pdfs(data_root, session, records):
     return result
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def identifier(value: str) -> str:
     """Use portable directory identifiers, including on Windows."""
     value = value.lower()
@@ -525,6 +529,7 @@ _DEEP_REASONING_MODEL = re.compile(
 )
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def make_model(mode: str, *, settings=None, timeout=None, max_retries=2,
                max_tokens=None, reasoning_effort=None):
     settings = _model_settings(mode, settings)
@@ -595,6 +600,7 @@ def make_model(mode: str, *, settings=None, timeout=None, max_retries=2,
     return ChatAnthropic(**kwargs)
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 @contextmanager
 def open_agent(
     mode: str,
@@ -627,7 +633,7 @@ def open_agent(
 ):
     data_root = DATA_ROOT if data_root is None else Path(data_root)
     if mode not in PROMPTS:
-        raise ValueError("模式必须为 chat、writing 或 code。")
+        raise ValueError(tr("模式必须为 chat、writing 或 code。"))
     effective_code_mode = code_mode if code_mode in CODE_MODES else "implement"
     readonly = mode == "code" and effective_code_mode in READONLY_CODE_MODES
     effective_web_search = (mode != "code") if enable_web_search is None else bool(enable_web_search)
@@ -636,10 +642,10 @@ def open_agent(
     session = identifier(session)
     if mode in {"writing", "code"}:
         if not project:
-            raise ValueError("写作或编程模式需指定 --project。")
+            raise ValueError(tr("写作或编程模式需指定 --project。"))
         project = identifier(project)
     elif project is not None:
-        raise ValueError("聊天模式不接受 --project，请使用 --session 区分会话。")
+        raise ValueError(tr("聊天模式不接受 --project，请使用 --session 区分会话。"))
 
     # Check model configuration before creating persistent application data.
     if model is None:

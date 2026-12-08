@@ -8,6 +8,7 @@ from pathlib import Path
 
 from fireflyccw.runtime import identifier
 from fireflyccw.memory.core import build_fts_query, connect_sqlite, json_text, tokenize_for_fts, transaction, utc_now
+from ..i18n import tr
 
 
 SPECIES = {"method", "mechanism", "hybrid", "survey"}
@@ -55,23 +56,24 @@ def _json_value(value):
     return json_text(value)
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _validate_value(value, label):
     if isinstance(value, str):
         if len(value) > MAX_TEXT_LENGTH:
-            raise ValueError(f"{label} 长度不能超过 {MAX_TEXT_LENGTH}。")
+            raise ValueError(tr("{label} 长度不能超过 {MAX_TEXT_LENGTH}。", label=label, MAX_TEXT_LENGTH=MAX_TEXT_LENGTH))
     elif isinstance(value, (list, tuple)):
         if len(value) > MAX_LIST_ITEMS:
-            raise ValueError(f"{label} 项数不能超过 {MAX_LIST_ITEMS}。")
+            raise ValueError(tr("{label} 项数不能超过 {MAX_LIST_ITEMS}。", label=label, MAX_LIST_ITEMS=MAX_LIST_ITEMS))
         for item in value:
             _validate_value(item, label)
     elif isinstance(value, dict):
         if len(value) > MAX_LIST_ITEMS:
-            raise ValueError(f"{label} 项数不能超过 {MAX_LIST_ITEMS}。")
+            raise ValueError(tr("{label} 项数不能超过 {MAX_LIST_ITEMS}。", label=label, MAX_LIST_ITEMS=MAX_LIST_ITEMS))
         for key, item in value.items():
             _validate_value(str(key), label)
             _validate_value(item, label)
     if isinstance(value, (list, tuple, dict)) and len(json.dumps(value, ensure_ascii=False).encode("utf-8")) > MAX_JSON_BYTES:
-        raise ValueError(f"{label} JSON 数据不能超过 {MAX_JSON_BYTES} 字节。")
+        raise ValueError(tr("{label} JSON 数据不能超过 {MAX_JSON_BYTES} 字节。", label=label, MAX_JSON_BYTES=MAX_JSON_BYTES))
 
 
 def _validate_fields(values):
@@ -79,12 +81,14 @@ def _validate_fields(values):
         _validate_value(value, label)
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _require_strings(values):
     for label, value in values.items():
         if value is not None and not isinstance(value, str):
-            raise ValueError(f"{label} 必须为字符串。")
+            raise ValueError(tr("{label} 必须为字符串。", label=label))
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 class ProjectReadingStore:
     def __init__(self, project_dir: Path):
         self.project_dir = Path(project_dir)
@@ -204,7 +208,7 @@ class ProjectReadingStore:
         if not topic:
             raise ValueError("领域地图 topic 不能为空。")
         if len(topic) > MAX_KEY_LENGTH:
-            raise ValueError(f"topic 长度不能超过 {MAX_KEY_LENGTH}。")
+            raise ValueError(tr("topic 长度不能超过 {MAX_KEY_LENGTH}。", MAX_KEY_LENGTH=MAX_KEY_LENGTH))
         values = {
             "overview": overview, "subproblems": subproblems, "glossary": glossary,
             "evolution": evolution, "experiment_norms": experiment_norms,
@@ -213,7 +217,7 @@ class ProjectReadingStore:
         _require_strings({"overview": overview, "frontier_summary": frontier_summary})
         for label, value in values.items():
             if label not in {"overview", "frontier_summary"} and value is not None and not isinstance(value, list):
-                raise ValueError(f"{label} 必须为列表。")
+                raise ValueError(tr("{label} 必须为列表。", label=label))
         _validate_fields({"topic": topic, **values})
         now = utc_now()
         with transaction(self.db):
@@ -275,7 +279,7 @@ class ProjectReadingStore:
         if not paper_key:
             raise ValueError("paper_key 不能为空。")
         if len(paper_key) > MAX_KEY_LENGTH:
-            raise ValueError(f"paper_key 长度不能超过 {MAX_KEY_LENGTH}。")
+            raise ValueError(tr("paper_key 长度不能超过 {MAX_KEY_LENGTH}。", MAX_KEY_LENGTH=MAX_KEY_LENGTH))
         if species and species not in SPECIES:
             raise ValueError("species 必须为 method、mechanism、hybrid 或 survey。")
         if reading_stage and reading_stage not in STAGES:

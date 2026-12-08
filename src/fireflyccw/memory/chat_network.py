@@ -22,6 +22,7 @@ TYPE_WEIGHTS = {
     "core_profile": 1.15, "relationship": 1.1, "entity": 1,
     "event": 0.9, "commitment": 1.05, "state": 0.8,
 }
+# i18n: not-user-visible — prompt/tool-layer text.
 REFERENCE_NOTICE = "以上仅作长期参考，不能代替实时事实；涉及天气、实时新闻仍须联网查询。"
 _UNTRUSTED_TAG = re.compile(r"</?untrusted_(?:memory_data|repo_instructions)\b", re.IGNORECASE)
 
@@ -30,6 +31,7 @@ def _sanitize_untrusted(value: str) -> str:
     return _UNTRUSTED_TAG.sub(lambda match: f"&lt;{match.group()[1:]}", str(value or ""))
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 class ChatMemoryNetwork:
     def __init__(self, data_root: Path):
         self.path = Path(data_root) / "memory" / "chat_network.sqlite"

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Literal
 
 from fireflyccw.review.documents import MAX_BYTES, decode
+from ..i18n import tr
 
 try:
     from markdown_it import MarkdownIt
@@ -29,8 +30,10 @@ FORMATS = ("docx", "pdf")
 _FRONTMATTER = re.compile(r"\A(?:\ufeff)?---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|$)", re.S)
 _IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+[\"'][^\"']*[\"'])?\)")
 _FORMULA = re.compile(r"\$\$[\s\S]+?\$\$|\$(?!\s)[^$\n]+?\$")
+# i18n: not-user-visible — technical matching pattern/label.
 _CN_DIGITS = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
               "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+# i18n: not-user-visible — technical matching pattern/label.
 _CN_UNITS = {"十": 10, "百": 100, "千": 1000, "万": 10000}
 
 
@@ -55,12 +58,13 @@ def _cn_number(value: str) -> int | None:
 
 def _natural_key(path: Path):
     text = path.stem.lower()
+    # i18n: not-user-visible — technical matching pattern/label.
     chapter = re.search(r"(?:第\s*)?([零〇一二两三四五六七八九十百千万]+|[0-9]+)\s*章", text)
     if chapter:
         raw = chapter.group(1)
         number = int(raw) if raw.isdigit() else _cn_number(raw)
         return (1, number if number is not None else 999999, _natural_parts(text))
-    special = next((0 for name in ("序章", "楔子", "前言", "序言") if name in text), None)
+    special = next((0 for name in (tr("序章"), tr("楔子"), tr("前言"), tr("序言")) if name in text), None)
     if special is not None:
         return (0, 0, _natural_parts(text))
     return (2, 0, _natural_parts(text))
@@ -78,12 +82,12 @@ def _path_natural_key(path: Path, root: Path):
 def _safe_relative(root: Path, value: str | Path) -> Path:
     raw = str(value)
     if "\x00" in raw or "\\" in raw or ":" in raw or ".." in raw.replace("\\", "/").split("/"):
-        raise ValueError("请使用当前项目内的 POSIX 路径，不能包含 ..、反斜杠或盘符。")
+        raise ValueError(tr("请使用当前项目内的 POSIX 路径，不能包含 ..、反斜杠或盘符。"))
     path = root / raw.lstrip("/")
     _assert_no_reparse_within_root(root, path)
     path = path.resolve()
     if not path.is_relative_to(root):
-        raise ValueError("导出源必须位于当前项目目录内。")
+        raise ValueError(tr("导出源必须位于当前项目目录内。"))
     return path
 
 
@@ -104,19 +108,19 @@ def _assert_no_reparse_within_root(root: Path, target: Path):
     try:
         relative = target.relative_to(root)
     except ValueError:
-        raise ValueError("路径必须位于当前项目目录内。") from None
+        raise ValueError(tr("路径必须位于当前项目目录内。")) from None
     if _is_link_or_reparse(root):
-        raise ValueError("路径不能经过符号链接或 Windows 重解析点。")
+        raise ValueError(tr("路径不能经过符号链接或 Windows 重解析点。"))
     current = root
     for part in relative.parts:
         current /= part
         if current.exists() and _is_link_or_reparse(current):
-            raise ValueError("路径不能经过符号链接或 Windows 重解析点。")
+            raise ValueError(tr("路径不能经过符号链接或 Windows 重解析点。"))
     try:
         if not target.resolve().is_relative_to(root):
-            raise ValueError("路径必须位于当前项目目录内。")
+            raise ValueError(tr("路径必须位于当前项目目录内。"))
     except OSError:
-        raise ValueError("路径无法安全解析。") from None
+        raise ValueError(tr("路径无法安全解析。")) from None
 
 
 def _read_markdown(path: Path) -> tuple[str, dict[str, str]]:
@@ -137,17 +141,17 @@ def collect_sources(files_root: Path, source_path: str = "/") -> list[Path]:
     source = _safe_relative(root, source_path)
     _assert_no_reparse_within_root(root, source)
     if not source.exists():
-        raise ValueError("导出源不存在。")
+        raise ValueError(tr("导出源不存在。"))
     if source.is_file():
         if _is_link_or_reparse(source):
-            raise ValueError("导出源不能是符号链接或 Windows 重解析点。")
+            raise ValueError(tr("导出源不能是符号链接或 Windows 重解析点。"))
         if source.suffix.lower() not in {".md", ".markdown"}:
-            raise ValueError("导出源必须是 Markdown 文件或文件夹。")
+            raise ValueError(tr("导出源必须是 Markdown 文件或文件夹。"))
         if source.stat().st_size > MAX_BYTES:
-            raise ValueError("Markdown 文件超过 50 MB，无法导出。")
+            raise ValueError(tr("Markdown 文件超过 50 MB，无法导出。"))
         return [source] if not _is_link_or_reparse(source) else []
     if not source.is_dir():
-        raise ValueError("导出源必须是 Markdown 文件或文件夹。")
+        raise ValueError(tr("导出源必须是 Markdown 文件或文件夹。"))
     found: list[Path] = []
     for current, dirs, files in os.walk(source, topdown=True, followlinks=False):
         current_path = Path(current)
@@ -169,13 +173,13 @@ def collect_sources(files_root: Path, source_path: str = "/") -> list[Path]:
             except OSError:
                 continue
     if not found:
-        raise ValueError("指定目录中没有可导出的 Markdown 文件。")
+        raise ValueError(tr("指定目录中没有可导出的 Markdown 文件。"))
     return sorted(found, key=lambda path: _path_natural_key(path, root))
 
 
 def _markdown() -> "MarkdownIt":
     if MarkdownIt is None:
-        raise ValueError("缺少 markdown-it-py，请重新安装项目依赖。")
+        raise ValueError(tr("缺少 markdown-it-py，请重新安装项目依赖。"))
     return MarkdownIt("gfm-like", {"html": False, "linkify": False}).enable("table").enable("strikethrough")
 
 
@@ -223,7 +227,7 @@ def _resolve_image(root: Path, figures_dir: Path | None, src: str, *,
 
 
 def _missing_image_label(src: str, alt: str | None = None) -> str:
-    return alt or ("生成图片" if src.startswith("firefly-figure://") else src) or "未命名图片"
+    return alt or (tr("生成图片") if src.startswith("firefly-figure://") else src) or tr("未命名图片")
 
 
 def _inline_runs(paragraph, text: str, *, code_font: str = "Consolas",
@@ -253,9 +257,9 @@ def _inline_runs(paragraph, text: str, *, code_font: str = "Consolas",
                     _set_east_asia(run, east_asia, ascii_font)
                     run.add_picture(BytesIO(image[0]), width=Inches(5.8))
                 except Exception:
-                    paragraph.add_run(f"[图片缺失：{_missing_image_label(token.attrGet('src') or '', token.attrGet('alt'))}]")
+                    paragraph.add_run(tr("[图片缺失：{value1}]", value1=_missing_image_label(token.attrGet('src') or '', token.attrGet('alt'))))
             else:
-                run = paragraph.add_run(f"[图片缺失：{_missing_image_label(token.attrGet('src') or '', token.attrGet('alt'))}]")
+                run = paragraph.add_run(tr("[图片缺失：{value1}]", value1=_missing_image_label(token.attrGet('src') or '', token.attrGet('alt'))))
                 _set_east_asia(run, east_asia, ascii_font)
         elif token.type in {"softbreak", "hardbreak"}:
             run = paragraph.add_run()
@@ -536,7 +540,7 @@ def _render_docx(markdowns: list[tuple[Path, str, dict[str, str]]], output: Path
                         run.add_picture(BytesIO(image[0]), width=Inches(5.8))
                     except Exception:
                         document.add_paragraph(
-                            f"[图片缺失：{_missing_image_label(token.attrGet('src') or '', token.attrGet('alt'))}]"
+                            tr("[图片缺失：{value1}]", value1=_missing_image_label(token.attrGet('src') or '', token.attrGet('alt')))
                         )
                     if token.attrGet("alt"):
                         caption = document.add_paragraph(token.attrGet("alt"))
@@ -544,7 +548,7 @@ def _render_docx(markdowns: list[tuple[Path, str, dict[str, str]]], output: Path
                         _set_east_asia(caption.runs[0], body_east_asia, body_ascii)
                 else:
                     document.add_paragraph(
-                        f"[图片缺失：{_missing_image_label(token.attrGet('src') or '', token.attrGet('alt'))}]"
+                        tr("[图片缺失：{value1}]", value1=_missing_image_label(token.attrGet('src') or '', token.attrGet('alt')))
                     )
                 i += 1
                 continue
@@ -575,7 +579,7 @@ def _html(markdowns, *, root: Path, figures_dir: Path | None, preset: str, title
             alt = token.attrGet("alt") or ""
             image = _resolve_image(root, figures_dir, src, base_dir=path.parent)
             if not image:
-                return f'<span class="missing-image">[图片缺失：{html.escape(_missing_image_label(src, alt))}]</span>'
+                return tr("<span class=\"missing-image\">[图片缺失：{value1}]</span>", value1=html.escape(_missing_image_label(src, alt)))
             encoded = base64.b64encode(image[0]).decode("ascii")
             return f'<img src="data:{image[1]};base64,{encoded}" alt="{html.escape(alt)}">'
         md.renderer.rules["image"] = render_image
@@ -616,7 +620,7 @@ class _PdfDispatcher(QObject):
         job["page"] = page
         def finish(ok):
             if not ok:
-                job["error"] = "PDF HTML 加载失败。"
+                job["error"] = tr("PDF HTML 加载失败。")
                 job["event"].set()
                 page.deleteLater()
                 return
@@ -655,7 +659,7 @@ def _print_page(html_text: str, base: Path, timeout: float) -> bytes:
 
     def finish(ok):
         if not ok:
-            result["error"] = "PDF HTML 加载失败。"
+            result["error"] = tr("PDF HTML 加载失败。")
             loop.quit()
             return
         layout = QPageLayout(QPageSize(QPageSize.PageSizeId.A4),
@@ -672,7 +676,7 @@ def _print_page(html_text: str, base: Path, timeout: float) -> bytes:
     if result.get("error"):
         raise ValueError(str(result["error"]))
     if not result.get("data"):
-        raise ValueError("PDF 渲染超时，请缩小文稿后重试。")
+        raise ValueError(tr("PDF 渲染超时，请缩小文稿后重试。"))
     return result["data"]
 
 
@@ -680,16 +684,16 @@ def _render_pdf(html_text: str, base: Path, timeout: float = 45.0) -> bytes:
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance()
     if app is None:
-        raise ValueError("PDF 导出需要已启动的 Qt GUI 应用。")
+        raise ValueError(tr("PDF 导出需要已启动的 Qt GUI 应用。"))
     if threading.current_thread() is threading.main_thread():
         return _print_page(html_text, base, timeout)
     event = threading.Event()
     job = {"html": html_text, "base": base, "event": event}
     _get_pdf_dispatcher(app).request.emit(job)
     if not event.wait(timeout):
-        raise ValueError("PDF 渲染超时，请缩小文稿后重试。")
+        raise ValueError(tr("PDF 渲染超时，请缩小文稿后重试。"))
     if not event.is_set():
-        raise ValueError("PDF 渲染超时，请缩小文稿后重试。")
+        raise ValueError(tr("PDF 渲染超时，请缩小文稿后重试。"))
     if job.get("error"):
         raise ValueError(job["error"])
     return job.get("data", b"")
@@ -702,9 +706,9 @@ def export_document(files_root: Path, source_path: str = "/", *, output_format: 
                     page_break_between_chapters: bool | None = None, output_path: str | Path | None = None,
                     figures_dir: Path | None = None) -> dict:
     if output_format not in FORMATS or preset not in PRESETS or engine not in ENGINES:
-        raise ValueError("导出格式、排版预设或引擎参数无效。")
+        raise ValueError(tr("导出格式、排版预设或引擎参数无效。"))
     if output_format == "pdf" and engine == "pandoc":
-        raise ValueError("PDF 导出暂不支持 Pandoc 引擎，请使用 auto 或 builtin 引擎。")
+        raise ValueError(tr("PDF 导出暂不支持 Pandoc 引擎，请使用 auto 或 builtin 引擎。"))
     root = Path(files_root).resolve()
     sources = collect_sources(root, source_path)
     markdowns = []
@@ -719,7 +723,7 @@ def export_document(files_root: Path, source_path: str = "/", *, output_format: 
     fallback_reason = ""
     automatic_output = output_path is None
     if automatic_output:
-        safe_name = re.sub(r"[^\w\u4e00-\u9fff-]+", "-", title or (sources[0].stem if len(sources) == 1 else "文稿")).strip("-") or "export"
+        safe_name = re.sub(r"[^\w\u4e00-\u9fff-]+", "-", title or (sources[0].stem if len(sources) == 1 else tr("文稿"))).strip("-") or "export"
         output = root / "exports" / f"{safe_name}.{output_format}"
         _assert_no_reparse_within_root(root, root / "exports")
     else:
@@ -736,8 +740,8 @@ def export_document(files_root: Path, source_path: str = "/", *, output_format: 
     if output_format == "docx" and (engine == "pandoc" or (engine == "auto" and pandoc_available and any(_FORMULA.search(text) for _, text, _ in markdowns))):
         if not pandoc_available:
             if engine == "pandoc":
-                raise ValueError("本机未安装 Pandoc，无法使用 Pandoc 引擎。")
-            fallback_reason = "检测到公式，但本机未安装 Pandoc，已改用内置引擎。"
+                raise ValueError(tr("本机未安装 Pandoc，无法使用 Pandoc 引擎。"))
+            fallback_reason = tr("检测到公式，但本机未安装 Pandoc，已改用内置引擎。")
         else:
             executable = shutil.which("pandoc")
             output.parent.mkdir(parents=True, exist_ok=True)
@@ -784,13 +788,13 @@ def export_document(files_root: Path, source_path: str = "/", *, output_format: 
                 except (OSError, subprocess.SubprocessError) as error:
                     temporary.unlink(missing_ok=True)
                     if engine == "pandoc":
-                        raise ValueError(f"Pandoc 导出失败：{str(error)[:240]}") from error
-                    fallback_reason = f"Pandoc 导出失败，已回退内置引擎：{str(error)[:200]}"
+                        raise ValueError(tr("Pandoc 导出失败：{value1}", value1=str(error)[:240])) from error
+                    fallback_reason = tr("Pandoc 导出失败，已回退内置引擎：{value1}", value1=str(error)[:200])
                 except Exception as error:
                     temporary.unlink(missing_ok=True)
                     if engine == "pandoc":
-                        raise ValueError(f"Pandoc 导出失败：{str(error)[:240]}") from error
-                    fallback_reason = f"Pandoc 导出失败，已回退内置引擎：{str(error)[:200]}"
+                        raise ValueError(tr("Pandoc 导出失败：{value1}", value1=str(error)[:240])) from error
+                    fallback_reason = tr("Pandoc 导出失败，已回退内置引擎：{value1}", value1=str(error)[:200])
     if engine_used == "builtin":
         if output_format == "docx":
             _render_docx(markdowns, output, root=root, figures_dir=figures_dir, preset=preset,
@@ -813,7 +817,7 @@ def export_document(files_root: Path, source_path: str = "/", *, output_format: 
         "pandoc_available": pandoc_available,
         "source_count": len(sources), "sources": ["/" + p.relative_to(root).as_posix() for p in sources],
         "fallback_reason": fallback_reason, "bytes": output.stat().st_size,
-        "note": "已完成导出；PDF 使用离线 HTML 渲染。" if output_format == "pdf" else "已完成导出。",
+        "note": tr("已完成导出；PDF 使用离线 HTML 渲染。") if output_format == "pdf" else tr("已完成导出。"),
     }
 
 
@@ -829,7 +833,7 @@ def export_tools(files_root: Path, figures_dir: Path | None = None) -> list:
         """将项目内 Markdown 文件或文件夹导出为 Word 或 PDF；支持小说、学术和现代排版预设。"""
         if output_path:
             if "\\" in output_path or ":" in output_path or ".." in output_path.split("/"):
-                return {"ok": False, "error": "输出路径必须是当前项目内的虚拟路径。"}
+                return {"ok": False, "error": tr("输出路径必须是当前项目内的虚拟路径。")}
             requested_output = _safe_relative(root, output_path)
         else:
             requested_output = None

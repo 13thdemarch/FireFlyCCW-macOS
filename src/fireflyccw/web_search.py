@@ -85,10 +85,12 @@ def parse_search_results(html: str) -> list[dict[str, str]]:
     return results
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _failure(message: str) -> str:
     return f"最新资讯查询失败：{message}。请不要根据未核实的信息下结论。"
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 WEATHER_CODES = {
     0: "晴",
     1: "大部晴朗",
@@ -120,10 +122,13 @@ def _get_json(url: str) -> dict:
         return json.loads(response.read(1_000_000).decode("utf-8"))
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _weather_line(code: int | None) -> str:
     return WEATHER_CODES.get(code, "天气状况待确认")
 
+# i18n: not-user-visible — prompt/tool-layer text.
 @tool
+# i18n: not-user-visible — prompt/tool-layer text.
 def get_weather(location: str, days: int = 5) -> str:
     """查询指定城市当前天气和未来几天预报。天气问题优先使用此工具。"""
     if not isinstance(location, str):
@@ -279,6 +284,7 @@ def search_bing(query, *, max_results=MAX_RESULTS, timeout=12):
     ]
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def search_error(error):
     # Provider exceptions and response bodies may contain credentials.
     if isinstance(error, HTTPError):
@@ -339,6 +345,7 @@ def _numeric_decimal(value, *, allow_none=False):
     return _decimal_value(value)
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _redact_quota(value, keys):
     if isinstance(value, str):
         for key in keys:
@@ -356,6 +363,7 @@ def _money(amount, currency):
     return f"{currency} {amount:.2f}"
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def fetch_keenable_quota(api_key: str, *, mode: str = "realtime", timeout: int = 10) -> dict:
     try:
         payload = _quota_json(
@@ -431,6 +439,7 @@ def _format_quota_number(value):
     return format(value, ",f").rstrip("0").rstrip(".")
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def fetch_tavily_quota(api_key: str, *, timeout: int = 10) -> dict:
     try:
         payload = _quota_json("https://api.tavily.com/usage", {
@@ -506,6 +515,7 @@ def fetch_tavily_quota(api_key: str, *, timeout: int = 10) -> dict:
         return _quota_error("tavily", "认证失败或无法读取额度，请检查搜索密钥。")
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def fetch_search_quotas(config: dict, *, providers: tuple[str, ...] = ("keenable", "tavily"), timeout: int = 10) -> dict[str, dict]:
     results = {}
     pending = []
@@ -538,6 +548,7 @@ def fetch_search_quotas(config: dict, *, providers: tuple[str, ...] = ("keenable
     return _redact_quota(results, tuple(key for _, key in pending))
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def execute_search(query: str, *, config: dict | None = None, settings_path=None, environ=None) -> dict:
     result = {"ok": False, "provider": None, "results": [], "message": "", "attempts": []}
     if not isinstance(query, str) or not query.strip():
@@ -604,6 +615,7 @@ def execute_search(query: str, *, config: dict | None = None, settings_path=None
     return result
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _format_search(result):
     if not result["ok"]:
         return _failure(result["message"])
@@ -616,12 +628,14 @@ def _format_search(result):
     return "\n\n".join(lines)[:MAX_OUTPUT]
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 @tool
 def web_search(query: str) -> str:
     """查询公开网页中的最新资讯，返回少量标题、来源和摘要。"""
     return _format_search(execute_search(query))
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def search_tool(settings):
     @tool("web_search")
     def configured_search(query: str) -> str:

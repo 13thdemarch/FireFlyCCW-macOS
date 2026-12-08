@@ -25,6 +25,7 @@ PARAGRAPH_PROPS = {
 SECTION_PROPS = {"pageWidth", "pageHeight", "marginTop", "marginBottom", "marginLeft", "marginRight"}
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 class DocumentEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -40,6 +41,7 @@ def _version(data):
     return hashlib.sha256(data).hexdigest()
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _path(root, value, *, create=False):
     # Agent paths are virtual POSIX paths, never host paths.
     if "\\" in value or ":" in value or ".." in value.split("/"):
@@ -56,6 +58,7 @@ def _path(root, value, *, create=False):
     return path
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _sections(path):
     return [
         {"id": f"s{i}", "kind": "section", "path": node["path"], "text": "",
@@ -64,6 +67,7 @@ def _sections(path):
     ]
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _properties(unit, properties):
     allowed = SECTION_PROPS if unit["kind"] == "section" else PARAGRAPH_PROPS
     for key, value in properties.items():
@@ -81,6 +85,7 @@ def _properties(unit, properties):
                 raise ValueError(f"{key} 必须大于零。")
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _atomic_save(path, before, output):
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".revision-", suffix=".tmp", delete=False) as file:
         temporary = Path(file.name)
@@ -97,6 +102,7 @@ def _atomic_save(path, before, output):
         temporary.unlink(missing_ok=True)
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _verify_format(node, properties):
     actual = node.get("format", {})
     for key, requested in properties.items():
@@ -128,6 +134,7 @@ def _verify_format(node, properties):
     return actual
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _revise(root, file_path, version, edits):
     path = _path(root, file_path)
     before = path.read_bytes()
@@ -211,6 +218,7 @@ def _revise(root, file_path, version, edits):
             "note": "项目副本已保存；可在审视查看实际差异。格式校验不代表 Word 分页视觉验收。"}
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def document_tools(files_root):
     from fireflyccw.writing.fulltext import local_pdf_tool
 

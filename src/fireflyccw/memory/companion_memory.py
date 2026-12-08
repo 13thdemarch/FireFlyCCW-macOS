@@ -22,6 +22,7 @@ COMPANION_MEMORY_MODES = ("off", "replies_only", "replies_and_habits")
 DEFAULT_COMPANION_MEMORY_MODE = "replies_and_habits"
 COMPANION_CONVERSATION_ID = "desktop-companion"
 
+# i18n: not-user-visible — prompt/tool-layer text.
 _DEFAULT_PRIVACY_KEYWORDS = (
     "password", "1password", "bitwarden", "keepass", "lastpass", "keychain", "vault",
     "incognito", "inprivate", "private browsing", "无痕", "隐私窗口",
@@ -53,6 +54,7 @@ MEMORY_SENSITIVE_PROCESSES = frozenset({
     )
 })
 
+# i18n: not-user-visible — prompt/tool-layer text.
 MEMORY_SENSITIVE_KEYWORDS = tuple(dict.fromkeys(_DEFAULT_PRIVACY_KEYWORDS + (
     "微信", "企业微信", "钉钉", "飞书", "邮箱", "收件箱", "发件箱", "私信", "聊天记录",
     "请假", "简历", "合同", "工资", "薪酬", "社保", "医保", "医院", "病历", "体检",
@@ -63,6 +65,7 @@ MEMORY_SENSITIVE_KEYWORDS = tuple(dict.fromkeys(_DEFAULT_PRIVACY_KEYWORDS + (
     "alipay", "wechatpay",
 )))
 
+# i18n: not-user-visible — prompt/tool-layer text.
 COMPANION_REPLY_PROMPT = """只输出 JSON，格式为 {"nodes": [...], "edges": [...]}。
 从这次桌面陪伴对话中提取稳定、低敏感度的用户习惯、偏好、兴趣、近期心情或计划。
 只记录用户本人明确表达或合理概括的长期信息；禁止提取秘密、密码、令牌、个人证件、
@@ -80,6 +83,7 @@ _SECRET_TOKEN_RES = (
     re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{12,}\b"),
     re.compile(r"\bBearer\s+\S+", re.I),
 )
+# i18n: not-user-visible — prompt/tool-layer text.
 _CREDENTIAL_RE = re.compile(
     r"(?:password|passwd|secret|token|api_key|apikey|验证码|密码)\s*[:=：]\s*\S+",
     re.I,
@@ -225,6 +229,7 @@ def _is_suppressed(network: ChatMemoryNetwork, label: str) -> bool:
     ).fetchone() is not None
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def record_companion_reply_memory(
     data_root: Path,
     user_text: str,
@@ -336,6 +341,7 @@ def record_companion_reply_memory(
         return {"ok": False, "error": str(error), **counts}
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def classify_safe_habit(process_name: str, topic: str) -> tuple[str, str, str, str] | None:
     process = _process_basename(process_name)
     value = str(topic or "").casefold()
@@ -368,6 +374,7 @@ def _write_habits(path: Path, data: dict) -> None:
     os.replace(temporary, path)
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def record_companion_habit_observation(
     data_root: Path,
     *,

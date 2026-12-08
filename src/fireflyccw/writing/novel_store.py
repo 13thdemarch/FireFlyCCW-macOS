@@ -9,6 +9,7 @@ from fireflyccw.memory.core import (
     build_fts_query, connect_sqlite, decode_row, json_text, tokenize_for_fts, transaction, utc_now,
 )
 from fireflyccw.runtime import identifier
+from ..i18n import tr
 
 
 THREAD_TYPES = {"foreshadowing", "arc", "timeline"}
@@ -28,48 +29,53 @@ def _filled(value):
     return value is not None and (bool(value.strip()) if isinstance(value, str) else value != [] and value != {})
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _key(value, label):
     if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{label} 不能为空，且必须为字符串。")
+        raise ValueError(tr("{label} 不能为空，且必须为字符串。", label=label))
     value = value.strip()
     if len(value) > MAX_KEY_LENGTH:
-        raise ValueError(f"{label} 长度不能超过 {MAX_KEY_LENGTH}。")
+        raise ValueError(tr("{label} 长度不能超过 {MAX_KEY_LENGTH}。", label=label, MAX_KEY_LENGTH=MAX_KEY_LENGTH))
     return value
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _validate_value(value, label):
     if isinstance(value, str):
         if len(value) > MAX_TEXT_LENGTH:
-            raise ValueError(f"{label} 长度不能超过 {MAX_TEXT_LENGTH}。")
+            raise ValueError(tr("{label} 长度不能超过 {MAX_TEXT_LENGTH}。", label=label, MAX_TEXT_LENGTH=MAX_TEXT_LENGTH))
     elif isinstance(value, (list, tuple)):
         if len(value) > MAX_LIST_ITEMS:
-            raise ValueError(f"{label} 项数不能超过 {MAX_LIST_ITEMS}。")
+            raise ValueError(tr("{label} 项数不能超过 {MAX_LIST_ITEMS}。", label=label, MAX_LIST_ITEMS=MAX_LIST_ITEMS))
         for item in value:
             _validate_value(item, label)
     elif isinstance(value, dict):
         if len(value) > MAX_LIST_ITEMS:
-            raise ValueError(f"{label} 项数不能超过 {MAX_LIST_ITEMS}。")
+            raise ValueError(tr("{label} 项数不能超过 {MAX_LIST_ITEMS}。", label=label, MAX_LIST_ITEMS=MAX_LIST_ITEMS))
         for key, item in value.items():
             _validate_value(str(key), label)
             _validate_value(item, label)
     try:
         if isinstance(value, (list, tuple, dict)) and len(json_text(value).encode("utf-8")) > MAX_JSON_BYTES:
-            raise ValueError(f"{label} JSON 数据不能超过 {MAX_JSON_BYTES} 字节。")
+            raise ValueError(tr("{label} JSON 数据不能超过 {MAX_JSON_BYTES} 字节。", label=label, MAX_JSON_BYTES=MAX_JSON_BYTES))
     except TypeError:
         pass
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _choice(value, allowed, label):
     if value and value not in allowed:
-        raise ValueError(f"{label} 必须为 {'、'.join(sorted(allowed))}。")
+        raise ValueError(tr("{label} 必须为 {value2}。", label=label, value2='、'.join(sorted(allowed))))
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _thread_id(value):
     if type(value) is not int or value < 1:
         raise ValueError("thread_id 必须为正整数。")
     return value
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 class ProjectNovelStore:
     def __init__(self, project_dir: Path):
         self.project_dir = Path(project_dir)
@@ -155,7 +161,7 @@ class ProjectNovelStore:
                 if type(value) is not int:
                     raise ValueError("order_index 必须为整数。")
             elif not isinstance(value, str):
-                raise ValueError(f"{field} 必须为字符串。")
+                raise ValueError(tr("{field} 必须为字符串。", field=field))
             _validate_value(value, field)
         if key is not None:
             _validate_value(str(key), "key")
@@ -164,7 +170,7 @@ class ProjectNovelStore:
             if table == "plot_threads" and key is not None and old is None:
                 raise ValueError("指定的伏笔/情节线不存在。")
             if old is None and required and not _filled(values[required]):
-                raise ValueError(f"新条目的 {required} 不能为空。")
+                raise ValueError(tr("新条目的 {required} 不能为空。", required=required))
             supplied = {}
             for field, value in values.items():
                 if not _filled(value):

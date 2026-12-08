@@ -18,6 +18,7 @@ from typing_extensions import NotRequired
 
 from fireflyccw.api_profiles import DEFAULT_CONTEXT_WINDOW
 from fireflyccw.usage import nonnegative
+from .i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -152,14 +153,14 @@ class ContextSummarization(SummarizationMiddleware):
         # shortcut: the summary adapter returns text only; estimate until it exposes usage.
         report_usage(self.on_usage, messages, [AIMessage(content=summary)], source="compaction")
         if not summary.strip():
-            raise ContextCompactionError("摘要模型返回了空内容，未修改上下文。")
+            raise ContextCompactionError(tr("摘要模型返回了空内容，未修改上下文。"))
         return summary
 
     async def _acreate_summary(self, messages):
         summary = await super()._acreate_summary(messages)
         report_usage(self.on_usage, messages, [AIMessage(content=summary)], source="compaction")
         if not summary.strip():
-            raise ContextCompactionError("摘要模型返回了空内容，未修改上下文。")
+            raise ContextCompactionError(tr("摘要模型返回了空内容，未修改上下文。"))
         return summary
 
 
@@ -180,7 +181,7 @@ def compact_context(agent, config, model, backend, total, *, on_usage=None, on_b
     """Explicit /compose: generate only a summary, then atomically persist its event."""
     snapshot = agent.get_state(config)
     if snapshot.next:
-        raise ContextCompactionError("上一轮尚未完成，请先重试失败的消息，再压缩上下文。")
+        raise ContextCompactionError(tr("上一轮尚未完成，请先重试失败的消息，再压缩上下文。"))
     state = snapshot.values
     effective = effective_messages(state)
     before = context_stats(state, total)["used"]
@@ -206,7 +207,7 @@ def compact_context(agent, config, model, backend, total, *, on_usage=None, on_b
     # Private API use stays in this adapter and is checked against the locked dependency.
     media, failed = engine._offload_inline_media(backend, old)
     if failed:
-        raise ContextCompactionError("附件历史保存失败，未压缩上下文，请重试。")
+        raise ContextCompactionError(tr("附件历史保存失败，未压缩上下文，请重试。"))
     if on_before_compact is not None:
         try:
             on_before_compact(old)
@@ -215,11 +216,11 @@ def compact_context(agent, config, model, backend, total, *, on_usage=None, on_b
     summary = engine._create_summary(media)
     summary_message = engine._build_new_messages_with_path(summary, None)[0]
     if count_context([summary_message]) >= count_context(old):
-        raise ContextCompactionError("摘要没有缩短上下文，已保留原历史。")
+        raise ContextCompactionError(tr("摘要没有缩短上下文，已保留原历史。"))
     session_id = engine._get_session_id(state)
     history_path = engine._offload_to_backend(backend, media, session_id)
     if not history_path:
-        raise ContextCompactionError("历史保存失败，未压缩上下文，请检查工作区是否可写。")
+        raise ContextCompactionError(tr("历史保存失败，未压缩上下文，请检查工作区是否可写。"))
     messages = state.get("messages", [])
     index = engine._compute_state_cutoff(state.get("_summarization_event"), cutoff, messages)
     event = {

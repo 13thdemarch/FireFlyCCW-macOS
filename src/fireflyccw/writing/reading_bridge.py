@@ -12,6 +12,7 @@ from shiboken6 import isValid
 from fireflyccw.memory.writing_ledger import open_writing_ledger
 
 from .reading_store import open_reading_store
+from ..i18n import tr
 
 
 class ReadingBridge(QObject):
@@ -121,11 +122,11 @@ class ReadingBridge(QObject):
                 return self._ok(project_id="", promoted=False)
             payload = json.loads(payload_json or "{}")
             if not isinstance(payload, dict):
-                raise ValueError("payload 必须为 JSON 对象。")
+                raise ValueError(tr("payload 必须为 JSON 对象。"))
             reading = open_reading_store(self.owner.root, project_id)
             note = reading.get_paper_note(paper_key)
             if note is None:
-                raise ValueError("指定 paper_key 的文献卡不存在。")
+                raise ValueError(tr("指定 paper_key 的文献卡不存在。"))
             ledger = open_writing_ledger(self.owner.root, project_id)
             if target_type == "term":
                 item = ledger.upsert_term(
@@ -153,7 +154,7 @@ class ReadingBridge(QObject):
                     source_ref=paper_key,
                 )
             else:
-                raise ValueError("target_type 必须为 term、fact、claim 或 gap。")
+                raise ValueError(tr("target_type 必须为 term、fact、claim 或 gap。"))
             if getattr(self.owner, "memory_bridge", None):
                 self.owner.memory_bridge.notify_updated("writing")
             self.changed.emit("writing")

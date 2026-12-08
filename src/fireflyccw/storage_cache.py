@@ -11,6 +11,7 @@ import stat
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
+from .i18n import tr
 
 
 DEFAULT_AUTO_CLEAN = True
@@ -163,11 +164,11 @@ def referenced_figures(root: Path) -> set[str]:
     root = Path(root)
     database = root / "conversations.sqlite"
     if not _safe_directory(database.parent):
-        raise OSError("配图引用数据库路径不可安全读取。")
+        raise OSError(tr("配图引用数据库路径不可安全读取。"))
     if not database.exists() and not database.is_symlink():
         return set()
     if _is_link(database):
-        raise OSError("配图引用数据库路径不可安全读取。")
+        raise OSError(tr("配图引用数据库路径不可安全读取。"))
     cache_key = str(root.resolve())
     signature = _database_signature(root)
     with _CACHE_LOCK:
@@ -199,7 +200,7 @@ def referenced_figures(root: Path) -> set[str]:
                 while len(_REFERENCED_CACHE) > _CACHE_LIMIT:
                     _REFERENCED_CACHE.pop(next(iter(_REFERENCED_CACHE)))
             return set()
-        raise OSError("无法读取会话配图引用，未清理配图。") from error
+        raise OSError(tr("无法读取会话配图引用，未清理配图。")) from error
     finally:
         if connection is not None:
             connection.close()
@@ -351,7 +352,7 @@ def list_paper_cache(root: Path) -> list[dict]:
         pages = metadata.get("pages")
         items.append({
             "project_id": project_id,
-            "project_name": names.get(project_id, project_id or "全局缓存"),
+            "project_name": names.get(project_id, project_id or tr("全局缓存")),
             "digest": digest,
             "canonical_id": canonical_id,
             **text,
@@ -367,7 +368,7 @@ def list_paper_cache(root: Path) -> list[dict]:
 
 def delete_paper_cache_item(root: Path, project_id: str, digest: str) -> dict:
     if not _valid_project_id(project_id) or not _valid_digest(digest):
-        raise ValueError("缓存项目或摘要标识无效。")
+        raise ValueError(tr("缓存项目或摘要标识无效。"))
     root = Path(root)
     cache_dir = root / "paper-cache" if project_id == "" else root / "writing" / project_id / "paper-cache"
     deleted_files = freed_bytes = 0
@@ -423,7 +424,7 @@ def list_figures(root: Path) -> list[dict]:
 
 def delete_figure_item(root: Path, figure_id: str) -> dict:
     if not isinstance(figure_id, str) or FIGURE_NAME_RE.fullmatch(figure_id) is None:
-        raise ValueError("配图标识无效。")
+        raise ValueError(tr("配图标识无效。"))
     size = _unlink_cache_file(Path(root), Path(root) / "figures" / figure_id)
     result = {
         "deleted_files": int(size is not None),

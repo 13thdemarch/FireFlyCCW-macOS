@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 
 from fireflyccw.api_profiles import DATA_ROOT, data_paths
+from ..i18n import tr
 
 LITERATURE_SETTINGS_PATH = DATA_ROOT / "literature-settings.json"
 SOURCES = {"auto", "openalex", "semantic_scholar", "arxiv"}
@@ -31,19 +32,19 @@ def _path_lock(path):
 
 def validate_key(value):
     if not isinstance(value, str) or any(ord(c) < 32 for c in value):
-        raise ValueError("文献密钥必须为文本，且不能包含控制字符。")
+        raise ValueError(tr("文献密钥必须为文本，且不能包含控制字符。"))
     value = value.strip()
     if len(value) > 8192:
-        raise ValueError("文献密钥最多 8192 字符。")
+        raise ValueError(tr("文献密钥最多 8192 字符。"))
     return value
 
 
 def validate_mailto(value):
     if not isinstance(value, str) or any(ord(c) < 32 for c in value):
-        raise ValueError("请输入有效的 Crossref 联系邮箱。")
+        raise ValueError(tr("请输入有效的 Crossref 联系邮箱。"))
     value = value.strip()
     if value and (len(value) > 320 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value)):
-        raise ValueError("请输入有效的 Crossref 联系邮箱。")
+        raise ValueError(tr("请输入有效的 Crossref 联系邮箱。"))
     return value
 
 
@@ -56,7 +57,7 @@ class LiteratureSettings:
             try:
                 self.data = self.updated(DEFAULTS, json.loads(self.path.read_text(encoding="utf-8")))
             except (ValueError, TypeError):
-                raise ValueError("本地文献配置无法读取，请检查 literature-settings.json。") from None
+                raise ValueError(tr("本地文献配置无法读取，请检查 literature-settings.json。")) from None
         else:
             source = self.environ.get("FIREFLY_LITERATURE_SOURCE", "")
             if isinstance(source, str) and source.strip().lower() in SOURCES:
@@ -65,35 +66,35 @@ class LiteratureSettings:
     @staticmethod
     def updated(existing, payload):
         if not isinstance(payload, dict):
-            raise ValueError("文献设置数据无效。")
+            raise ValueError(tr("文献设置数据无效。"))
         data = {**existing, **{name: dict(existing[name]) for name in
                               ("openalex", "semantic_scholar", "crossref")}}
         if "version" in payload and (type(payload["version"]) is not int or payload["version"] != 1):
-            raise ValueError("文献配置版本无效。")
+            raise ValueError(tr("文献配置版本无效。"))
         if "enabled" in payload:
             if type(payload["enabled"]) is not bool:
-                raise ValueError("文献检索开关必须为布尔值。")
+                raise ValueError(tr("文献检索开关必须为布尔值。"))
             data["enabled"] = payload["enabled"]
         if "source" in payload:
             if not isinstance(payload["source"], str) or payload["source"] not in SOURCES:
-                raise ValueError("文献源无效。")
+                raise ValueError(tr("文献源无效。"))
             data["source"] = payload["source"]
         for provider in ("openalex", "semantic_scholar"):
             if provider not in payload:
                 continue
             form = payload[provider]
             if not isinstance(form, dict):
-                raise ValueError("文献服务配置无效。")
+                raise ValueError(tr("文献服务配置无效。"))
             clear = form.get("clear_key", False)
             if type(clear) is not bool:
-                raise ValueError("清除密钥标记必须为布尔值。")
+                raise ValueError(tr("清除密钥标记必须为布尔值。"))
             key = validate_key(form.get("api_key", ""))
             if clear or key:
                 data[provider]["api_key"] = "" if clear else key
         if "crossref" in payload:
             form = payload["crossref"]
             if not isinstance(form, dict):
-                raise ValueError("Crossref 配置无效。")
+                raise ValueError(tr("Crossref 配置无效。"))
             if "mailto" in form:
                 data["crossref"]["mailto"] = validate_mailto(form["mailto"])
         return data
@@ -133,7 +134,7 @@ class LiteratureSettings:
                 try:
                     current = self.updated(DEFAULTS, json.loads(self.path.read_text(encoding="utf-8")))
                 except (ValueError, TypeError):
-                    raise ValueError("本地文献配置无法读取，请检查 literature-settings.json。") from None
+                    raise ValueError(tr("本地文献配置无法读取，请检查 literature-settings.json。")) from None
             data = self.updated(current, payload)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd, name = tempfile.mkstemp(prefix=".literature-settings-", dir=self.path.parent)
