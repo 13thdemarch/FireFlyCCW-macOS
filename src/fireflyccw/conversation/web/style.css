@@ -119,7 +119,7 @@ dialog.figure-lightbox {
   --tooltip-bg: #223037;
   --tooltip-ink: #f1f5f4;
   --font-size: 15px;
-  --font-mono: "Cascadia Mono", "Cascadia Code", "Consolas", "Microsoft YaHei UI", "PingFang SC", "Noto Sans Mono CJK SC", monospace;
+  --font-mono: "SF Mono", "Menlo", "Cascadia Mono", "Cascadia Code", "Consolas", "JetBrains Mono", "DejaVu Sans Mono", "PingFang SC", "Noto Sans Mono CJK SC", monospace;
   --body: var(--font-size);
   --message-font: calc(var(--font-size) + 0.5px);
   --small: clamp(11px, calc(var(--font-size) - 2px), 17px);
@@ -249,7 +249,9 @@ body {
   display: flex;
   color: var(--ink);
   background: var(--bg);
-  font: var(--body)/1.65 "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  /* Latin/Vietnamese render from the platform UI face; CJK falls through to
+     PingFang SC / Microsoft YaHei only for glyphs the Latin face lacks. */
+  font: var(--body)/1.65 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "Inter", "Noto Sans", "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }

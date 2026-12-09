@@ -1,5 +1,8 @@
-"""Every shipped front-end script must parse; a JS syntax error otherwise only
-shows up as a hung WebEngine window in the GUI tests."""
+"""Shipped front-end scripts and their base font stack.
+
+A JS syntax error otherwise only shows up as a hung WebEngine window in the GUI
+tests, and a CJK-first font stack silently degrades Vietnamese rendering.
+"""
 from __future__ import annotations
 
 import shutil
@@ -22,3 +25,19 @@ def test_web_script_parses(script: str) -> None:
         text=True,
     )
     assert completed.returncode == 0, completed.stderr
+
+
+def test_body_font_prefers_a_latin_system_face_over_cjk_only_families() -> None:
+    """Vietnamese stacked tone marks (ế, ữ) look broken in PingFang SC at UI
+    sizes, so body text must resolve to the platform Latin face first and only
+    fall back to the CJK families that actually ship Chinese coverage."""
+    css = (WEB_DIR / "style.css").read_text(encoding="utf-8")
+    body = next(
+        line for line in css.splitlines() if "font: var(--body)" in line
+    )
+    stack = [part.strip().strip('",') for part in body.split(',')]
+    latin = ("-apple-system", "Segoe UI")
+    cjk = ("PingFang SC", "Microsoft YaHei")
+    assert any(name in stack for name in latin)
+    assert all(stack.index(name) < min(stack.index(cjk_name) for cjk_name in cjk if cjk_name in stack)
+               for name in latin if name in stack)
