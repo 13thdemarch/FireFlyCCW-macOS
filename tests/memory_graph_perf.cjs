@@ -85,6 +85,12 @@ function harness(data = fixture(1, 0), observeResize = false) {
   const window = {
     devicePixelRatio: 1, addEventListener: (name, fn) => listeners[name] = fn,
     matchMedia: () => ({matches: false}),
+    FlyI18n: {
+      t: value => value,
+      apply: () => {},
+      setCatalog: () => {},
+      catalog: () => ({}),
+    },
   };
   if (observeResize) window.ResizeObserver = class {
     constructor(callback) { this.callback = callback; observers.push(this); }

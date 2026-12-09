@@ -15,6 +15,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 from fireflyccw import platform_support
+from fireflyccw.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -43,14 +44,14 @@ class MenuBarIcon:
             QIcon(str(icon_path or platform_support.app_icon_path())),
             parent,
         )
-        self.tray.setToolTip("FireFlyCCW")
+        self.tray.setToolTip(tr("FireFlyCCW"))
         self.menu = QMenu()
-        self.open_action = self.menu.addAction("打开主窗口")
+        self.open_action = self.menu.addAction(tr("打开主窗口"))
         self.open_action.triggered.connect(self.open_main_window)
-        self.pet_action = self.menu.addAction("显示桌面角色")
+        self.pet_action = self.menu.addAction(tr("显示桌面角色"))
         self.pet_action.triggered.connect(self.toggle_pet)
         self.menu.addSeparator()
-        self.quit_action = self.menu.addAction("退出 FireFlyCCW")
+        self.quit_action = self.menu.addAction(tr("退出 FireFlyCCW"))
         self.quit_action.triggered.connect(self.quit)
         self.menu.aboutToShow.connect(self.refresh)
         self.tray.setContextMenu(self.menu)
@@ -61,7 +62,7 @@ class MenuBarIcon:
         """Sync the pet action with the desktop pet's current visibility."""
         self.pet_action.setEnabled(self.pet is not None)
         visible = bool(self.pet is not None and self.pet.isVisible())
-        self.pet_action.setText("隐藏桌面角色" if visible else "显示桌面角色")
+        self.pet_action.setText(tr("隐藏桌面角色") if visible else tr("显示桌面角色"))
 
     def open_main_window(self) -> None:
         if self.conversation is not None:

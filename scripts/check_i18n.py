@@ -32,6 +32,10 @@ Sinks:
     ``setWindowTitle``, ``setTitle``, ``setPlaceholderText``, ``setToolTip``,
     ``addItem``, ``setTabText`` and the positional text or ``text=`` keyword of
     ``QAction`` / ``addAction``.
+  * a direct string-literal argument of a raised exception (``raise
+    SomeError("中文提示")``) is reported when it contains CJK text: exception
+    messages reach dialogs, bridge replies and the CLI, so they must go
+    through ``tr()`` like any other user-visible string.
   * A literal is exempt only when it is wrapped in ``tr()``; when a
     ``# i18n: not-user-visible`` pragma covers the literal's own statement
     (or assignment) line, that line's comment line above, or the nearest
@@ -453,6 +457,29 @@ def _scan_python(
                     continue
                 value = literal.value
                 if _is_structural(value):
+                    continue
+                report.sinks.append(
+                    Sink(
+                        file=relative,
+                        line=literal.lineno,
+                        text=value.replace("\n", "\\n")[:80],
+                    )
+                )
+
+        # Raised exception messages are user-visible too: they surface in
+        # dialogs, bridge replies and CLI output. Only direct literal
+        # arguments count, so dynamic text built with f-strings or helper
+        # calls is not mistaken for a literal sink.
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Raise) or not isinstance(node.exc, ast.Call):
+                continue
+            for literal in _literal_args(node.exc):
+                if _inside_tr(literal, parents):
+                    continue
+                if _has_pragma(literal, parents, lines):
+                    continue
+                value = literal.value
+                if not CJK_RE.search(value):
                     continue
                 report.sinks.append(
                     Sink(

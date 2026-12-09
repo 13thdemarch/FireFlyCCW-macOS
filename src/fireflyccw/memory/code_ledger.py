@@ -15,6 +15,7 @@ from .core import (
     transaction,
     utc_now,
 )
+from ..i18n import tr
 
 CODE_MEMORY_KINDS = ("command", "convention", "guardrail", "pitfall")
 
@@ -31,7 +32,7 @@ def code_ledger_path(data_root: Path, project: str) -> Path:
 def _project_id(project: str) -> str:
     value = str(project or "").strip()
     if not value or Path(value).name != value or value in {".", ".."}:
-        raise ValueError("project 必须是单个项目目录名。")
+        raise ValueError(tr("project 必须是单个项目目录名。"))
     return value
 
 
@@ -87,15 +88,15 @@ class CodeLedger:
     def upsert_entry(self, kind: str, title: str, content: str, *, locked: bool = False,
                      actor: str = "agent", entry_id: str = "") -> dict:
         if kind not in CODE_MEMORY_KINDS:
-            raise ValueError("kind 必须是 command、convention、guardrail 或 pitfall。")
+            raise ValueError(tr("kind 必须是 command、convention、guardrail 或 pitfall。"))
         title = str(title or "").strip()
         content = str(content or "").strip()
         if not title or len(title) > 120:
-            raise ValueError("title 不能为空且不能超过 120 个字符。")
+            raise ValueError(tr("title 不能为空且不能超过 120 个字符。"))
         if not content or len(content) > 2000:
-            raise ValueError("content 不能为空且不能超过 2000 个字符。")
+            raise ValueError(tr("content 不能为空且不能超过 2000 个字符。"))
         if actor not in {"user", "agent"}:
-            raise ValueError("actor 必须为 user 或 agent。")
+            raise ValueError(tr("actor 必须为 user 或 agent。"))
         entry_id = str(entry_id or "").strip()
         now = utc_now()
         entry_fingerprint = fingerprint(content)
@@ -120,7 +121,7 @@ class CodeLedger:
                     (kind, entry_fingerprint),
                 ).fetchone()
             if row is not None and row["locked"] and actor != "user":
-                raise GuardrailLockedError("该条目已被用户锁定，Agent 无权修改。")
+                raise GuardrailLockedError(tr("该条目已被用户锁定，Agent 无权修改。"))
             if row is None:
                 entry_id = entry_id or uuid4().hex
                 # Agent-created entries are never user locks.
@@ -146,25 +147,25 @@ class CodeLedger:
 
     def delete_entry(self, entry_id: str, *, actor: str = "agent") -> bool:
         if actor not in {"user", "agent"}:
-            raise ValueError("actor 必须为 user 或 agent。")
+            raise ValueError(tr("actor 必须为 user 或 agent。"))
         entry_id = str(entry_id or "").strip()
         with transaction(self.db):
             row = self.db.execute("SELECT * FROM code_entries WHERE id=?", (entry_id,)).fetchone()
             if row is None:
                 return False
             if row["locked"] and actor != "user":
-                raise GuardrailLockedError("该条目已被用户锁定，Agent 无权删除。")
+                raise GuardrailLockedError(tr("该条目已被用户锁定，Agent 无权删除。"))
             self.db.execute("DELETE FROM code_entries WHERE id=?", (entry_id,))
             self.db.execute("DELETE FROM code_entries_fts WHERE entry_id=?", (entry_id,))
             return True
 
     def set_locked(self, entry_id: str, locked: bool, *, actor: str = "user") -> dict:
         if actor != "user":
-            raise GuardrailLockedError("只有用户可以修改工程记忆锁定状态。")
+            raise GuardrailLockedError(tr("只有用户可以修改工程记忆锁定状态。"))
         with transaction(self.db):
             row = self.db.execute("SELECT * FROM code_entries WHERE id=?", (str(entry_id),)).fetchone()
             if row is None:
-                raise ValueError("工程记忆条目不存在。")
+                raise ValueError(tr("工程记忆条目不存在。"))
             self.db.execute(
                 "UPDATE code_entries SET locked=?,actor=?,updated_at=? WHERE id=?",
                 (int(bool(locked)), actor, utc_now(), str(entry_id)),
@@ -175,7 +176,7 @@ class CodeLedger:
 
     def list_entries(self, *, kind: str | None = None) -> list[dict]:
         if kind is not None and kind not in CODE_MEMORY_KINDS:
-            raise ValueError("未知工程记忆类型。")
+            raise ValueError(tr("未知工程记忆类型。"))
         query = "SELECT * FROM code_entries"
         args = ()
         if kind is not None:
@@ -186,7 +187,7 @@ class CodeLedger:
 
     def search_entries(self, query: str, *, kind: str | None = None, limit: int = 12) -> list[dict]:
         if kind is not None and kind not in CODE_MEMORY_KINDS:
-            raise ValueError("未知工程记忆类型。")
+            raise ValueError(tr("未知工程记忆类型。"))
         match = build_fts_query(str(query or ""))
         if not match:
             return []

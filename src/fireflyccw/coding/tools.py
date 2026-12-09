@@ -8,6 +8,7 @@ import stat
 import subprocess
 from functools import lru_cache
 from pathlib import Path, PureWindowsPath
+from ..i18n import tr
 
 IGNORED_DIRS = {
     ".git", ".fireflycw", "node_modules", "__pycache__", ".venv", "venv",
@@ -36,31 +37,31 @@ def resolve_path(workspace_root: Path, path: str | Path = "") -> Path:
     """Resolve an in-workspace path, rejecting links, junctions and traversal."""
     root = Path(workspace_root).absolute()
     if is_link(root):
-        raise ValueError("工作区不能是符号链接或 reparse point。")
+        raise ValueError(tr("工作区不能是符号链接或 reparse point。"))
     root = root.resolve(strict=True)
     raw = str(path).replace("\\", "/")
     target = Path(raw)
     if not target.is_absolute() and PureWindowsPath(raw).drive:
-        raise ValueError("路径必须位于工作区内。")
+        raise ValueError(tr("路径必须位于工作区内。"))
     target = target if target.is_absolute() else root / target
     try:
         parts = target.relative_to(root).parts
     except ValueError:
-        raise ValueError("路径必须位于工作区内。") from None
+        raise ValueError(tr("路径必须位于工作区内。")) from None
     current = root
     for part in parts:
         if (part == ".." or part.endswith((".", " ")) or PureWindowsPath(part).is_reserved()
                 or re.search(r'[<>:"|?*\x00-\x1f]', part)):
-            raise ValueError("路径包含无效名称或父目录跳转。")
+            raise ValueError(tr("路径包含无效名称或父目录跳转。"))
         current /= part
         try:
             if is_link(current):
-                raise ValueError("不允许访问符号链接或 reparse point。")
+                raise ValueError(tr("不允许访问符号链接或 reparse point。"))
         except FileNotFoundError:
             pass
     resolved = current.resolve()
     if not resolved.is_relative_to(root):
-        raise ValueError("路径必须位于工作区内。")
+        raise ValueError(tr("路径必须位于工作区内。"))
     return resolved
 
 
@@ -148,17 +149,17 @@ def is_binary(path: Path, data: bytes | None = None) -> bool:
 def read_text_file(path: Path, max_bytes: int) -> str:
     """Bounded UTF-8/GB18030 read without document/Office conversion."""
     if path.stat().st_size > max_bytes or is_binary(path):
-        raise ValueError("文件是二进制或超过文本大小限制。")
+        raise ValueError(tr("文件是二进制或超过文本大小限制。"))
     with path.open("rb") as stream:
         data = stream.read(max_bytes + 1)
     if len(data) > max_bytes or b"\x00" in data:
-        raise ValueError("文件是二进制或超过文本大小限制。")
+        raise ValueError(tr("文件是二进制或超过文本大小限制。"))
     for encoding in ("utf-8-sig", "gb18030"):
         try:
             return data.decode(encoding)
         except UnicodeDecodeError:
             continue
-    raise ValueError("无法识别文本编码，请使用 UTF-8 或 GB18030。")
+    raise ValueError(tr("无法识别文本编码，请使用 UTF-8 或 GB18030。"))
 
 
 def _walk(root, start, ignores, *, max_depth=None):

@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from fireflyccw.review.documents import MAX_TEXT, decode, office, parse
 from .tools import _LOCK, _atomic_save, _path, _version
+from ..i18n import tr
 
 
 # i18n: not-user-visible — prompt/tool-layer text.
@@ -27,19 +28,19 @@ def _draft(root, file_path, blocks, mode, version):
     path = _path(root, file_path, create=create)
     suffix = path.suffix.lower()
     if suffix not in {".docx", ".md", ".markdown", ".txt"}:
-        raise ValueError("撰写工具支持 DOCX、Markdown、TXT；LaTeX 请用文本写入工具保留原生命令。")
+        raise ValueError(tr("撰写工具支持 DOCX、Markdown、TXT；LaTeX 请用文本写入工具保留原生命令。"))
     if not 1 <= len(blocks) <= 100:
-        raise ValueError("每批请提交 1–100 个标题/正文段落；长文按章节续写。")
+        raise ValueError(tr("每批请提交 1–100 个标题/正文段落；长文按章节续写。"))
     if sum(len(block.text) for block in blocks) > MAX_TEXT:
-        raise ValueError("本批文字超过 200000 字符，请按章节提交。")
+        raise ValueError(tr("本批文字超过 200000 字符，请按章节提交。"))
     for block in blocks:
         if not block.text.strip() or any(ord(c) < 32 for c in block.text):
-            raise ValueError("每个 block 必须是一个非空段落，不含换行或控制字符；多个段落用多个 block。")
+            raise ValueError(tr("每个 block 必须是一个非空段落，不含换行或控制字符；多个段落用多个 block。"))
     before = None if create else path.read_bytes()
     if create and version:
-        raise ValueError("新建不接受 version；已有文件请使用 append 并提供读取到的版本。")
+        raise ValueError(tr("新建不接受 version；已有文件请使用 append 并提供读取到的版本。"))
     if not create and (not version or _version(before) != version):
-        raise ValueError("续写的版本已过期或缺失，未保存；请先 inspect_document。")
+        raise ValueError(tr("续写的版本已过期或缺失，未保存；请先 inspect_document。"))
     if suffix == ".docx":
         old_units = [] if create else parse(before, suffix, allow_empty=True)["units"]
         with tempfile.TemporaryDirectory(prefix="firefly-draft-") as folder:
@@ -61,13 +62,13 @@ def _draft(root, file_path, blocks, mode, version):
             updated = parse(output, suffix)
             expected = [u["text"] for u in old_units] + [b.text for b in blocks]
             if [u["text"] for u in updated["units"]] != expected:
-                raise ValueError("生成文档的正文或顺序与提交内容不符，未保存。")
+                raise ValueError(tr("生成文档的正文或顺序与提交内容不符，未保存。"))
             if office("validate", working)["data"]["count"]:
-                raise ValueError("生成的 Word 未通过 OpenXML 结构校验，未保存。")
+                raise ValueError(tr("生成的 Word 未通过 OpenXML 结构校验，未保存。"))
             new_units = updated["units"][len(old_units):]
             for unit, command in zip(new_units, commands):
                 if unit.get("format", {}).get("styleId", "Normal") != command["props"]["style"]:
-                    raise ValueError("生成文档的标题/正文样式与请求不符，未保存。")
+                    raise ValueError(tr("生成文档的标题/正文样式与请求不符，未保存。"))
     else:
         old_text, encoding = ("", "utf-8") if create else decode(before)
         newline = "\r\n" if "\r\n" in old_text else "\n"

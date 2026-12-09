@@ -532,7 +532,8 @@ class QtTests(unittest.TestCase):
         self.assertEqual(self.js("document.getElementById('companion-card').dataset.state"), "idle")
         self.assertEqual(self.js("document.getElementById('companion-badge').textContent"), "陪伴中")
         self.assertEqual(self.js("document.getElementById('companion-message').textContent"), "微光常在")
-        self.assertLessEqual(self.js("document.getElementById('companion-card').offsetHeight"), 42)
+        # two-line footer: the English companion message wraps
+        self.assertLessEqual(self.js("document.getElementById('companion-card').offsetHeight"), 60)
         self.assertEqual(self.js("getComputedStyle(document.querySelector('.welcome-avatar')).display"), "block")
 
         self.js("document.getElementById('companion-card').click()")

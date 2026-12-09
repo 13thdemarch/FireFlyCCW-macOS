@@ -28,6 +28,7 @@ from fireflyccw.review.store import _excluded_name, _is_link
 from fireflyccw.storage_cache import prune_paper_cache
 from fireflyccw.writing.literature import _cancelled, _config, _doi, _redact
 from fireflyccw.writing.literature_settings import LiteratureSettings
+from ..i18n import tr
 
 MAX_PDF_BYTES = 35_000_000
 MAX_HTML_BYTES = 5_000_000
@@ -62,22 +63,22 @@ class FulltextError(ValueError):
 def extract_pdf_pages(path: Path) -> list[str]:
     path = Path(path)
     if not path.is_file():
-        raise FulltextError("PDF 文件不存在。")
+        raise FulltextError(tr("PDF 文件不存在。"))
     if path.stat().st_size > MAX_PDF_BYTES:
-        raise FulltextError("PDF 超过 35 MB，请拆分后读取。")
+        raise FulltextError(tr("PDF 超过 35 MB，请拆分后读取。"))
     with path.open("rb") as stream:
         if stream.read(5) != b"%PDF-":
-            raise FulltextError("文件不是有效的 PDF。")
+            raise FulltextError(tr("文件不是有效的 PDF。"))
     doc = QPdfDocument()
     try:
         error = doc.load(str(path))
         if (error != QPdfDocument.Error.None_ or doc.status() != QPdfDocument.Status.Ready
                 or doc.pageCount() <= 0):
-            raise FulltextError("PDF 无法读取（可能损坏或加密）。")
+            raise FulltextError(tr("PDF 无法读取（可能损坏或加密）。"))
         pages = [doc.getAllText(i).text().strip() for i in range(doc.pageCount())]
         if sum(len("".join(page.split())) for page in pages) < 20:
             raise FulltextError(
-                "该 PDF 未提取到足够文本（可能为纯扫描件），建议通过聊天附件直接发送给支持视觉的模型，或先进行 OCR。"
+                tr("该 PDF 未提取到足够文本（可能为纯扫描件），建议通过聊天附件直接发送给支持视觉的模型，或先进行 OCR。")
             )
         return pages
     finally:
@@ -87,13 +88,13 @@ def extract_pdf_pages(path: Path) -> list[str]:
 # i18n: not-user-visible — prompt/tool-layer text.
 def _validate_slice(page_start, page_end, keyword, max_chars):
     if type(page_start) is not int or page_start < 1:
-        raise FulltextError("起始页码必须为大于等于 1 的整数。")
+        raise FulltextError(tr("起始页码必须为大于等于 1 的整数。"))
     if page_end is not None and (type(page_end) is not int or page_end < page_start):
-        raise FulltextError("结束页码必须为不小于起始页码的整数。")
+        raise FulltextError(tr("结束页码必须为不小于起始页码的整数。"))
     if not isinstance(keyword, str) or len(keyword) > 200:
-        raise FulltextError("关键词必须为不超过 200 字符的文本。")
+        raise FulltextError(tr("关键词必须为不超过 200 字符的文本。"))
     if type(max_chars) is not int or max_chars < 64:
-        raise FulltextError("输出长度必须为至少 64 的整数。")
+        raise FulltextError(tr("输出长度必须为至少 64 的整数。"))
 
 
 def _snippets(text, keyword):
@@ -177,22 +178,22 @@ def _project_pdf_path(files_root: Path, file_path: str) -> Path:
     if (not isinstance(file_path, str) or not file_path
             or any(c in file_path for c in ("\\", ":", "\0"))
             or ".." in file_path.split("/")):
-        raise FulltextError("请使用当前项目内的虚拟 POSIX PDF 路径。")
+        raise FulltextError(tr("请使用当前项目内的虚拟 POSIX PDF 路径。"))
     root = Path(files_root).resolve()
     path = root
     for part in filter(lambda p: p not in {"", "."}, file_path.split("/")):
         if _excluded_name(part.rstrip(" .")):
-            raise FulltextError("不能读取 skills、隐藏目录或被忽略目录中的 PDF。")
+            raise FulltextError(tr("不能读取 skills、隐藏目录或被忽略目录中的 PDF。"))
         path /= part
         try:
             metadata = path.stat(follow_symlinks=False)
         except OSError as error:
-            raise FulltextError("文件必须是当前项目目录内已存在的 PDF。") from error
+            raise FulltextError(tr("文件必须是当前项目目录内已存在的 PDF。")) from error
         if _is_link(metadata) or getattr(metadata, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_HIDDEN:
-            raise FulltextError("不能读取符号链接、junction 或隐藏文件中的 PDF。")
+            raise FulltextError(tr("不能读取符号链接、junction 或隐藏文件中的 PDF。"))
     path = path.resolve()
     if not path.is_relative_to(root) or not path.is_file() or path.suffix.lower() != ".pdf":
-        raise FulltextError("文件必须是当前项目目录内已存在的 PDF。")
+        raise FulltextError(tr("文件必须是当前项目目录内已存在的 PDF。"))
     return path
 
 
@@ -221,7 +222,7 @@ def _check_ip(address, *, allow_fake_ip: bool = False):
         return
     if (not ip.is_global or ip.is_private or ip.is_loopback or ip.is_link_local
             or ip.is_multicast or ip.is_reserved or ip.is_unspecified):
-        raise FulltextError("全文地址必须指向公网，不能访问本机或内网。")
+        raise FulltextError(tr("全文地址必须指向公网，不能访问本机或内网。"))
 
 
 # i18n: not-user-visible — prompt/tool-layer text.
@@ -235,7 +236,7 @@ def _public_addresses(host, port):
         allow_fake_ip = False
     addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     if not addresses:
-        raise FulltextError("全文地址无法解析。")
+        raise FulltextError(tr("全文地址无法解析。"))
     for _, _, _, _, address in addresses:
         _check_ip(address[0], allow_fake_ip=allow_fake_ip)
     return addresses
@@ -244,7 +245,7 @@ def _public_addresses(host, port):
 # i18n: not-user-visible — prompt/tool-layer text.
 def _url_parts(url):
     if not isinstance(url, str) or not url or any(ord(c) <= 32 for c in url) or "\\" in url:
-        raise FulltextError("全文地址无效。")
+        raise FulltextError(tr("全文地址无效。"))
     try:
         parts = urlsplit(url)
         host = (parts.hostname or "").rstrip(".").lower()
@@ -255,7 +256,7 @@ def _url_parts(url):
             raise ValueError
         return parts
     except ValueError:
-        raise FulltextError("全文地址必须为不含登录信息的公网 HTTP/HTTPS URL。") from None
+        raise FulltextError(tr("全文地址必须为不含登录信息的公网 HTTP/HTTPS URL。")) from None
 
 
 # i18n: not-user-visible — prompt/tool-layer text.
@@ -271,7 +272,7 @@ def _validate_public_url(url: str) -> str:
     except FulltextError:
         raise
     except (OSError, ValueError):
-        raise FulltextError("全文地址无法安全解析。") from None
+        raise FulltextError(tr("全文地址无法安全解析。")) from None
     return urlunsplit((parts.scheme, parts.netloc, parts.path or "/", parts.query, ""))
 
 
@@ -290,7 +291,7 @@ def _connect_public(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_addr
             return sock
         except OSError:
             sock.close()
-    raise FulltextError("全文服务网络连接失败。")
+    raise FulltextError(tr("全文服务网络连接失败。"))
 
 
 def _connection(cls, *args, **kwargs):
@@ -340,7 +341,7 @@ class _SafeRedirectHandler(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         self.redirects += 1
         if self.redirects > 5:
-            raise FulltextError("全文地址重定向次数过多。")
+            raise FulltextError(tr("全文地址重定向次数过多。"))
         target = _validate_public_url(newurl)
         request = super().redirect_request(req, fp, code, msg, headers, target)
         if request is not None and urlsplit(req.full_url).netloc != urlsplit(target).netloc:
@@ -355,7 +356,7 @@ def _download_bytes(url: str, *, headers=None, timeout=25,
                     max_bytes=MAX_PDF_BYTES) -> tuple[bytes, str, str]:
     try:
         if _cancelled():
-            raise FulltextError("全文读取已取消或超时。")
+            raise FulltextError(tr("全文读取已取消或超时。"))
         url = _validate_public_url(url)
         proxy_map = {}
         configured_proxies = urllib.request.getproxies()
@@ -380,18 +381,18 @@ def _download_bytes(url: str, *, headers=None, timeout=25,
             chunks, size = [], 0
             while size <= limit:
                 if _cancelled():
-                    raise FulltextError("全文读取已取消或超时。")
+                    raise FulltextError(tr("全文读取已取消或超时。"))
                 chunk = response.read(min(65536, limit + 1 - size))
                 if not chunk:
                     return b"".join(chunks), content_type, final_url
                 size += len(chunk)
                 chunks.append(chunk)
-            raise FulltextError("全文下载超过大小限制。")
+            raise FulltextError(tr("全文下载超过大小限制。"))
     except FulltextError:
         raise
     except Exception:
         pass
-    raise FulltextError("全文服务请求失败或访问受限。") from None
+    raise FulltextError(tr("全文服务请求失败或访问受限。")) from None
 
 
 class _ArticleParser(HTMLParser):
@@ -439,7 +440,7 @@ class _ArticleParser(HTMLParser):
 # i18n: not-user-visible — prompt/tool-layer text.
 def extract_html_text(html_bytes: bytes) -> list[str]:
     if len(html_bytes) > MAX_HTML_BYTES:
-        raise FulltextError("HTML 全文超过 5 MB。")
+        raise FulltextError(tr("HTML 全文超过 5 MB。"))
     parser = _ArticleParser()
     parser.feed(html_bytes.decode("utf-8", errors="replace"))
     parser.close()
@@ -448,7 +449,7 @@ def extract_html_text(html_bytes: bytes) -> list[str]:
     if (len(text) < 1500 or parser.login
             or re.search(r"log\s*in|sign\s*in|access denied|just a moment|登录|访问受限",
                          "".join(parser.title), re.I)):
-        raise FulltextError("网页未提供足够的开放获取正文，可能是登录、付费墙或访问提示页。")
+        raise FulltextError(tr("网页未提供足够的开放获取正文，可能是登录、付费墙或访问提示页。"))
     pages = []
     while text:
         end = min(4000, len(text))
@@ -467,11 +468,11 @@ def _clean_arxiv(value):
     if value.lower().startswith(("http://", "https://")):
         parts = _url_parts(value)
         if parts.hostname.lower() not in {"arxiv.org", "www.arxiv.org", "export.arxiv.org"}:
-            raise FulltextError("arXiv 标识无效。")
+            raise FulltextError(tr("arXiv 标识无效。"))
         value = re.sub(r"^/(?:abs|pdf|html)/", "", parts.path, flags=re.I)
     value = re.sub(r"\.pdf$", "", value, flags=re.I).lower()
     if not re.fullmatch(r"(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?/\d{7})(?:v\d+)?", value):
-        raise FulltextError("arXiv 标识无效。")
+        raise FulltextError(tr("arXiv 标识无效。"))
     return value
 
 
@@ -539,10 +540,10 @@ def _atomic_bytes(path: Path, data: bytes):
 def _fulltext_source(doi, arxiv_id, pdf_url):
     if any(not isinstance(value, str) or len(value) > 8192 or any(ord(c) < 32 for c in value)
            for value in (doi, arxiv_id, pdf_url)):
-        raise FulltextError("请提供有效的 DOI、arXiv 标识或 OA PDF 地址。")
+        raise FulltextError(tr("请提供有效的 DOI、arXiv 标识或 OA PDF 地址。"))
     doi = _doi(doi).lower()
     if doi and not re.fullmatch(r"10\.\d{4,9}/[^\s?#]+", doi):
-        raise FulltextError("DOI 无效。")
+        raise FulltextError(tr("DOI 无效。"))
     if not arxiv_id and doi.startswith("10.48550/arxiv."):
         arxiv_id = doi[len("10.48550/arxiv."):]
     arxiv_id = _clean_arxiv(arxiv_id) if arxiv_id else ""
@@ -551,7 +552,7 @@ def _fulltext_source(doi, arxiv_id, pdf_url):
         parts = _url_parts(pdf_url)
         pdf_url = urlunsplit((parts.scheme, parts.netloc.lower(), parts.path or "/", parts.query, ""))
     if not (doi or arxiv_id or pdf_url):
-        raise FulltextError("请至少提供 DOI、arXiv 标识或 OA PDF 地址之一。")
+        raise FulltextError(tr("请至少提供 DOI、arXiv 标识或 OA PDF 地址之一。"))
     canonical = "arxiv:" + arxiv_id if arxiv_id else "doi:" + doi if doi else "url:" + pdf_url
     return doi, arxiv_id, pdf_url, canonical
 
@@ -698,34 +699,34 @@ def execute_fetch_fulltext(*, doi="", arxiv_id="", pdf_url="", page_start=1, pag
 def render_pdf_page_image(pdf_path: Path, page: int, *, region: str = "full",
                           max_dim: int = 1600) -> tuple[bytes, int, int, int]:
     if type(page) is not int or page < 1:
-        raise FulltextError("页码必须为大于等于 1 的整数。")
+        raise FulltextError(tr("页码必须为大于等于 1 的整数。"))
     if region not in ("full", "top", "middle", "bottom"):
-        raise FulltextError("区域必须为 full、top、middle 或 bottom。")
+        raise FulltextError(tr("区域必须为 full、top、middle 或 bottom。"))
     if type(max_dim) is not int or not 1 <= max_dim <= 4096:
-        raise FulltextError("图像尺寸必须为 1–4096 的整数。")
+        raise FulltextError(tr("图像尺寸必须为 1–4096 的整数。"))
     pdf_path = Path(pdf_path)
     if not pdf_path.is_file() or pdf_path.stat().st_size > MAX_PDF_BYTES:
-        raise FulltextError("PDF 不存在或超过 35 MB。")
+        raise FulltextError(tr("PDF 不存在或超过 35 MB。"))
     with pdf_path.open("rb") as stream:
         if stream.read(5) != b"%PDF-":
-            raise FulltextError("文件不是有效的 PDF。")
+            raise FulltextError(tr("文件不是有效的 PDF。"))
     doc = QPdfDocument()
     try:
         if doc.load(str(pdf_path)) != QPdfDocument.Error.None_ or doc.status() != QPdfDocument.Status.Ready:
-            raise FulltextError("PDF 无法读取（可能损坏或加密）。")
+            raise FulltextError(tr("PDF 无法读取（可能损坏或加密）。"))
         total = doc.pageCount()
         if page > total:
             raise FulltextError(f"页码超过总页数（共 {total} 页）。")
         points = doc.pagePointSize(page - 1)
         longest = max(points.width(), points.height())
         if min(points.width(), points.height()) <= 0:
-            raise FulltextError("PDF 页面尺寸无效。")
+            raise FulltextError(tr("PDF 页面尺寸无效。"))
         edge = min(max_dim, max(900, round(longest * 2)))
         size = QSize(max(1, round(points.width() * edge / longest)),
                      max(1, round(points.height() * edge / longest)))
         image = doc.render(page - 1, size)
         if image.isNull():
-            raise FulltextError("PDF 页面渲染失败。")
+            raise FulltextError(tr("PDF 页面渲染失败。"))
         height = image.height()
         start, end = {
             "full": (0, height), "top": (0, int(height * 0.58)),
@@ -736,7 +737,7 @@ def render_pdf_page_image(pdf_path: Path, page: int, *, region: str = "full",
         buffer = QBuffer()
         try:
             if not buffer.open(QIODevice.OpenModeFlag.WriteOnly) or not cropped.save(buffer, "PNG"):
-                raise FulltextError("PDF 图像无法编码为 PNG。")
+                raise FulltextError(tr("PDF 图像无法编码为 PNG。"))
             return bytes(buffer.data()), total, cropped.width(), cropped.height()
         finally:
             buffer.close()
@@ -799,11 +800,11 @@ def _resolve_attachment_pdf(file_path, attachment_pdfs):
         return None
     attachment_id = file_path[len("attachment:"):]
     if not _ATTACHMENT_ID.fullmatch(attachment_id):
-        raise FulltextError("附件句柄无效，请使用 attachment:<id>。")
+        raise FulltextError(tr("附件句柄无效，请使用 attachment:<id>。"))
     records = _validated_attachment_records(attachment_pdfs)
     record = next((item for item in records if item["id"] == attachment_id), None)
     if record is None:
-        raise FulltextError("当前会话中找不到该 PDF 附件。")
+        raise FulltextError(tr("当前会话中找不到该 PDF 附件。"))
     return record["path"], f"附件: {_safe_attachment_name(record.get('name'))}"
 
 
@@ -812,11 +813,11 @@ def _resolve_pdf_source(file_path, files_root, attachment_pdfs):
     if file_path.startswith("attachment:"):
         return _resolve_attachment_pdf(file_path, attachment_pdfs)
     if any(c in file_path for c in ("\\", ":", "\0")) or ".." in file_path.split("/"):
-        raise FulltextError("PDF 路径含有非法字符。")
+        raise FulltextError(tr("PDF 路径含有非法字符。"))
     stripped = file_path.lstrip("/")
     if not stripped or "/" in stripped:
         if files_root is None:
-            raise FulltextError("请提供当前项目内的 PDF 路径或 attachment:<id>。")
+            raise FulltextError(tr("请提供当前项目内的 PDF 路径或 attachment:<id>。"))
         path = _project_pdf_path(files_root, file_path)
         return path, "/" + path.relative_to(Path(files_root).resolve()).as_posix()
     if files_root is not None:
@@ -833,7 +834,7 @@ def _resolve_pdf_source(file_path, files_root, attachment_pdfs):
         record = max(dated, key=lambda item: (str(item.get("created_at")), str(item["id"]))) if dated else matches[-1]
         return record["path"], f"附件: {_safe_attachment_name(record.get('name'))}"
     if files_root is None:
-        raise FulltextError("当前会话中找不到该 PDF 附件。")
+        raise FulltextError(tr("当前会话中找不到该 PDF 附件。"))
     path = _project_pdf_path(files_root, file_path)
     return path, "/" + path.relative_to(Path(files_root).resolve()).as_posix()
 
@@ -846,18 +847,18 @@ def execute_view_pdf_page(*, page: int = 1, file_path: str = "", doi: str = "",
                           attachment_pdfs=None, allow_online=True) -> dict:
     try:
         if type(page) is not int or page < 1 or region not in ("full", "top", "middle", "bottom"):
-            raise FulltextError("请提供有效页码和 full/top/middle/bottom 区域。")
+            raise FulltextError(tr("请提供有效页码和 full/top/middle/bottom 区域。"))
         if not isinstance(caption, str) or not isinstance(file_path, str):
-            raise FulltextError("文件路径与图注必须为文本。")
+            raise FulltextError(tr("文件路径与图注必须为文本。"))
         cached = False
         if file_path:
             path, source_label = _resolve_pdf_source(file_path, files_root, attachment_pdfs)
         else:
             if not allow_online:
-                raise FulltextError("当前仅允许查看本会话 PDF 附件，请提供 file_path=\"attachment:<id>\"。")
+                raise FulltextError(tr("当前仅允许查看本会话 PDF 附件，请提供 file_path=\"attachment:<id>\"。"))
             cfg = _config(config, settings_path, environ)
             if not cfg["enabled"]:
-                raise FulltextError("学术文献检索已在写作模式设置中关闭。")
+                raise FulltextError(tr("学术文献检索已在写作模式设置中关闭。"))
             doi, arxiv_id, pdf_url, canonical = _fulltext_source(doi, arxiv_id, pdf_url)
             cache = Path(cache_dir) if cache_dir is not None else _DEFAULT_CACHE
             digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -874,7 +875,7 @@ def execute_view_pdf_page(*, page: int = 1, file_path: str = "", doi: str = "",
                     config=cfg, cache_dir=cache, require_pdf=True,
                 )
                 if not path.is_file():
-                    raise FulltextError("未获取到可渲染的 OA PDF（可能仅有 HTML 全文或受访问限制）。" +
+                    raise FulltextError(tr("未获取到可渲染的 OA PDF（可能仅有 HTML 全文或受访问限制）。") +
                                         result.get("message", ""))
             source_label = _sanitize("arxiv:" + arxiv_id if arxiv_id else
                                      "doi:" + doi if doi else _safe_source(pdf_url), cfg)

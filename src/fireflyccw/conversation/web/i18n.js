@@ -65,6 +65,9 @@
   function setCatalog(payload) {
     const next = isObject(payload) ? payload : {};
     activeLanguage = next.language === ENGLISH ? ENGLISH : DEFAULT_LANGUAGE;
+    if (typeof document !== "undefined" && document && document.documentElement) {
+      document.documentElement.lang = activeLanguage;
+    }
     catalog = {};
     if (!isObject(next.catalog)) return;
     const entries = Object.keys(next.catalog);
@@ -93,11 +96,17 @@
     const value = node.nodeValue;
     if (typeof value !== "string" || value.trim() === "") return;
     if (insideSkippedRegion(node)) return;
-    let original = textOriginals.get(node);
-    if (original === undefined) {
-      original = value;
-      textOriginals.set(node, original);
+    let record = textOriginals.get(node);
+    if (record === undefined) {
+      record = { original: value, applied: undefined };
+      textOriginals.set(node, record);
+    } else if (record.applied !== undefined && value !== record.applied) {
+      // The app rewrote the node after our last pass. The new value is its own
+      // current-language source, so adopt it as the restore point instead of
+      // snapping the node back to the first value we ever saw.
+      record.original = value;
     }
+    const original = record.original;
     // Markup indentation is part of the node value but not of the key, so the
     // surrounding whitespace is kept verbatim around the translated core.
     const trimmed = original.trim();
@@ -105,6 +114,7 @@
     const translated =
       original.slice(0, start) + t(trimmed) + original.slice(start + trimmed.length);
     if (translated !== value) node.nodeValue = translated;
+    record.applied = node.nodeValue;
   }
 
   function walkTextNodes(root) {
@@ -123,7 +133,9 @@
   }
 
   // Translates one DOM attribute from `key`, stashing the pre-translation
-  // value once so zh-CN can restore it without a reverse lookup.
+  // value so zh-CN can restore it without a reverse lookup. An attribute the
+  // app rewrites after load becomes the new source instead of being reset to
+  // the first value we saw.
   function applyAttribute(element, attribute, key) {
     if (!isElement(element) || !attribute) return;
     let stash = attributeOriginals.get(element);
@@ -131,16 +143,23 @@
       stash = {};
       attributeOriginals.set(element, stash);
     }
-    let original;
-    if (Object.prototype.hasOwnProperty.call(stash, attribute)) {
-      original = stash[attribute];
-    } else {
-      original = getAttribute(element, attribute);
-      stash[attribute] = original;
+    const current = getAttribute(element, attribute);
+    let record = stash[attribute];
+    if (!record) {
+      record = { original: current, applied: undefined };
+      stash[attribute] = record;
+    } else if (record.applied !== undefined && current !== record.applied) {
+      record.original = current;
     }
+    const original = record.original;
     const source = original !== null && original !== "" ? original : key;
-    if (source === null || source === undefined || source === "") return;
-    setAttribute(element, attribute, t(source));
+    if (source === null || source === undefined || source === "") {
+      record.applied = current;
+      return;
+    }
+    const translated = t(source);
+    setAttribute(element, attribute, translated);
+    record.applied = translated;
   }
 
   function collectElements(root, selector) {

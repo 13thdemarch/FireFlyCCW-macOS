@@ -19,6 +19,27 @@ function textNode(value) {
   return { nodeType: 3, nodeValue: value, childNodes: [], parentNode: null };
 }
 
+function matchesSelector(el, selector) {
+  if (selector[0] === ".") {
+    const classes = " " + (el.getAttribute("class") || "") + " ";
+    return classes.includes(" " + selector.slice(1) + " ");
+  }
+  if (selector[0] === "[") {
+    return el.getAttribute(selector.slice(1, -1)) !== null;
+  }
+  return el.tagName === selector.toUpperCase();
+}
+
+function findElement(root, selector) {
+  for (const child of root.childNodes || []) {
+    if (child.nodeType !== 1) continue;
+    if (matchesSelector(child, selector)) return child;
+    const nested = findElement(child, selector);
+    if (nested) return nested;
+  }
+  return null;
+}
+
 function element(tagName, attributes, children) {
   const el = {
     nodeType: 1,
@@ -40,7 +61,53 @@ function element(tagName, attributes, children) {
       this.childNodes.push(child);
       return child;
     },
+    querySelector(selector) {
+      return findElement(this, selector);
+    },
+    get children() {
+      return this.childNodes.filter((child) => child.nodeType === 1);
+    },
+    append() {
+      for (const child of arguments) this.appendChild(child);
+    },
+    replaceChildren() {
+      this.childNodes = [];
+    },
+    insertBefore(node, reference) {
+      const index = this.childNodes.indexOf(reference);
+      node.parentNode = this;
+      if (index < 0) this.childNodes.push(node);
+      else this.childNodes.splice(index, 0, node);
+    },
+    remove() {
+      if (this.parentNode) {
+        const index = this.parentNode.childNodes.indexOf(this);
+        if (index >= 0) this.parentNode.childNodes.splice(index, 1);
+      }
+    },
+    classList: {
+      add() {},
+      remove() {},
+      toggle() {},
+      contains() { return false; },
+    },
+    dataset: {},
+    get textContent() {
+      return this.childNodes.map((child) => child.nodeValue || "").join("");
+    },
+    set textContent(value) {
+      this.childNodes = [];
+      this.appendChild(textNode(String(value)));
+    },
   };
+  Object.defineProperty(el, "title", {
+    get() {
+      return this.getAttribute("title") || "";
+    },
+    set(value) {
+      this.setAttribute("title", value);
+    },
+  });
   (children || []).forEach((child) => el.appendChild(child));
   return el;
 }
@@ -61,6 +128,7 @@ function fakeDocument(children) {
   const doc = {
     nodeType: 9,
     childNodes: [],
+    documentElement: { lang: "zh-CN" },
     createTreeWalker(root) {
       const nodes = collectTextNodes(root);
       let index = 0;
@@ -70,8 +138,16 @@ function fakeDocument(children) {
         },
       };
     },
-    querySelectorAll() {
-      return [];
+    querySelectorAll(selector) {
+      const found = [];
+      (function visit(node) {
+        for (const child of node.childNodes || []) {
+          if (child.nodeType !== 1) continue;
+          if (matchesSelector(child, selector)) found.push(child);
+          visit(child);
+        }
+      })(doc);
+      return found;
     },
   };
   (children || []).forEach((child) => {
@@ -182,14 +258,16 @@ check("revealPageAfterI18n reveals once and is idempotent", () => {
   const run = new Function(
     "window",
     "document",
+    "$",
     "let i18nBootFallback = 5;\nlet pageRevealed = false;\n" +
       source +
       "\nrevealPageAfterI18n();\nrevealPageAfterI18n();" +
-      "\nreturn { hidden: document.documentElement.hidden, clears: window.clears };"
+      "\nreturn { hidden: document.documentElement.hidden, clears: window.clears, focused: window.focused };"
   );
-  const result = run(win, doc);
+  const result = run(win, doc, id => ({ focus() { win.focused = id; } }));
   assertEqual(result.hidden, false, "documentElement.hidden");
   assertEqual(result.clears, 1, "clearTimeout calls");
+  assertEqual(result.focused, "input", "boot focus only after reveal");
 });
 
 function loadRepaint(state, providers) {
@@ -250,13 +328,14 @@ function switchPayload(language, catalog) {
   return JSON.stringify({ language, catalog });
 }
 
-function makeSwitch(fly, repaint) {
+function makeSwitch(fly, repaint, refresh) {
   const source = extractFunction(APP, "applyI18nCatalog");
   return new Function(
     "FlyI18n",
     "repaintTranslatedSurfaces",
+    "refreshDynamicHints",
     source + "\nreturn applyI18nCatalog;"
-  )(fly, repaint);
+  )(fly, repaint, refresh || (() => {}));
 }
 
 check("the switch translates a composed surface into English", () => {
@@ -273,17 +352,19 @@ check("the switch translates a composed surface into English", () => {
 });
 
 check("a populated English catalog round-trips back to Chinese", () => {
-  const surfaceText = textNode("未配置");
-  const surface = element("div", {}, [surfaceText]);
+  const surface = element("div", {}, [textNode("未配置")]);
   const fly = load(fakeDocument([surface]));
   fly.setCatalog({ language: "zh-CN", catalog: {} });
   const applySwitch = makeSwitch(fly, () => {
-    surfaceText.nodeValue = "未配置";
+    // Real repaint helpers compose with the active language and replace the
+    // text node, so the switch must install the catalog before repainting.
+    const current = fly.t("未配置");
+    surface.textContent = current;
   });
   applySwitch(switchPayload("en-US", SWITCH_CATALOG));
-  assertEqual(surfaceText.nodeValue, "Not configured", "English first");
+  assertEqual(surface.textContent, "Not configured", "English first");
   applySwitch(switchPayload("zh-CN", {}));
-  assertEqual(surfaceText.nodeValue, "未配置", "back to Chinese");
+  assertEqual(surface.textContent, "未配置", "back to Chinese");
 });
 
 check("a surface composed after the switch translates lazily", () => {
@@ -297,6 +378,202 @@ check("a surface composed after the switch translates lazily", () => {
   const lazyPanel = element("div", {}, [lazyText]);
   fly.apply(fakeDocument([lazyPanel]));
   assertEqual(lazyText.nodeValue, "Not configured", "lazy surface");
+});
+
+check("the switch restores a state-derived model label and tooltip", () => {
+  const label = element("span", { class: "model-label" }, [textNode("选择模型")]);
+  const button = element("button", { "data-i18n-title": "" }, [label]);
+  button.id = "model";
+  const fly = load(fakeDocument([button]));
+  fly.setCatalog({ language: "zh-CN", catalog: {} });
+  fly.apply();
+
+  const settingsState = {
+    profiles: [{ id: "p1", name: "Provider" }],
+    selections: { chat: { profile_id: "p1", model: "m1" } },
+  };
+  const state = { mode: "chat", model: "m1" };
+  const source = extractFunction(APP, "updateCurrentModelLabel");
+  const update = new Function(
+    "$",
+    "t",
+    "translateSurface",
+    "settingsState",
+    "state",
+    source + "\nreturn updateCurrentModelLabel;"
+  )(
+    (id) => (id === "model" ? button : null),
+    fly.t,
+    (scope) => fly.apply(scope),
+    settingsState,
+    state
+  );
+  const applySwitch = makeSwitch(fly, () => {}, update);
+
+  applySwitch(switchPayload("en-US", Object.assign({}, SWITCH_CATALOG, {
+    "选择模型": "Select a model",
+    "当前模型：{model} · 点击切换": "Current model: {model} · Click to switch",
+  })));
+  assertEqual(label.textContent, "Provider · m1", "English label");
+  assertEqual(
+    button.getAttribute("title"),
+    "Current model: Provider · m1 · Click to switch",
+    "English tooltip"
+  );
+  applySwitch(switchPayload("zh-CN", {}));
+  assertEqual(label.textContent, "Provider · m1", "Chinese label");
+  assertEqual(
+    button.getAttribute("title"),
+    "当前模型：Provider · m1 · 点击切换",
+    "Chinese tooltip"
+  );
+});
+
+check("the switch restores theme toggle hints after a toggle in English", () => {
+  const button = element("button", {
+    "data-i18n-title": "",
+    "data-i18n-aria": "",
+    title: "切换浅色主题",
+    "aria-label": "切换浅色主题",
+  });
+  button.id = "theme-toggle";
+  const fly = load(fakeDocument([button]));
+  fly.setCatalog({ language: "zh-CN", catalog: {} });
+  fly.apply();
+
+  const preferencesState = { theme: "dark" };
+  const source = extractFunction(APP, "refreshPreferenceHints");
+  const refresh = new Function(
+    "$",
+    "t",
+    "preferencesState",
+    source + "\nreturn refreshPreferenceHints;"
+  )(
+    (id) => (id === "theme-toggle" ? button : null),
+    fly.t,
+    preferencesState
+  );
+  const applySwitch = makeSwitch(fly, () => {}, refresh);
+  const catalog = {
+    "切换浅色主题": "Switch to light theme",
+    "切换深色主题": "Switch to dark theme",
+  };
+
+  applySwitch(switchPayload("en-US", catalog));
+  assertEqual(button.getAttribute("title"), "Switch to light theme", "English dark hint");
+
+  // Toggling the theme while English is active rewrites the hint outside the
+  // switch; the next switch must recompose it instead of adopting the English.
+  preferencesState.theme = "light";
+  button.title = fly.t("切换深色主题");
+  button.setAttribute("aria-label", button.title);
+  applySwitch(switchPayload("zh-CN", {}));
+  assertEqual(button.getAttribute("title"), "切换深色主题", "Chinese light hint");
+  assertEqual(button.getAttribute("aria-label"), "切换深色主题", "Chinese aria-label");
+});
+
+check("the switch restores the greeting and history after English", () => {
+  const greeting = element("div");
+  const companion = {
+    card: element("section"),
+    badge: element("span"),
+    message: element("p"),
+    subtitle: element("p"),
+    atmosphere: element("p"),
+  };
+  const history = element("div");
+  const listHeading = element("h2");
+  const newChat = element("button", {}, [element("span")]);
+  const elements = {
+    greeting,
+    subtitle: companion.subtitle,
+    "welcome-atmosphere": companion.atmosphere,
+    "companion-card": companion.card,
+    "companion-badge": companion.badge,
+    "companion-message": companion.message,
+    history,
+    "list-heading": listHeading,
+    new: newChat,
+  };
+  const doc = fakeDocument([greeting, companion.card, history, listHeading, newChat]);
+  doc.createElement = (tag) => element(tag);
+  doc.createElementNS = (namespace, tag) => element(tag);
+  const fly = load(doc);
+  fly.setCatalog({ language: "zh-CN", catalog: {} });
+  fly.apply();
+
+  const state = {
+    mode: "chat",
+    active: "c1",
+    conversations: [{ id: "c1", title: "旧会话", mode: "chat" }],
+  };
+  const source = [
+    "updateCompanionPresence",
+    "timeGreeting",
+    "renderHistory",
+    "historyRow",
+    "conversationActions",
+    "conversationAction",
+  ].map((name) => extractFunction(APP, name)).join("\n");
+  const chrome = new Function(
+    "$",
+    "t",
+    "document",
+    "window",
+    "state",
+    "bridge",
+    "isProjectMode",
+    "expandedProjects",
+    "lastHistoryProject",
+    "activeRename",
+    "suspendingRename",
+    "beginConversationRename",
+    source + "\nreturn { renderChrome() { updateCompanionPresence(state); renderHistory(); } };"
+  )(
+    (id) => elements[id] || null,
+    fly.t,
+    doc,
+    {},
+    state,
+    {},
+    () => false,
+    new Map(),
+    null,
+    null,
+    false,
+    () => {}
+  );
+  const applySwitch = makeSwitch(fly, () => {}, chrome.renderChrome);
+  const greetingKeys = [
+    "深夜也别忘了给自己留一点温柔。",
+    "早安，今天也慢慢来就好。",
+    "上午好，灵感正在悄悄靠近。",
+    "午后好，和我一起把思绪理清吧。",
+    "晚上好，今天辛苦了，我在这里。",
+    "夜深了，先让心绪安静下来吧。",
+  ];
+  const catalog = { "归档": "Archive" };
+  for (const key of greetingKeys) catalog[key] = "Greeting";
+
+  applySwitch(switchPayload("en-US", catalog));
+  assertEqual(greeting.textContent, "Greeting", "English greeting");
+  function historyAction(title) {
+    const actions = [];
+    (function visit(node) {
+      for (const child of node.childNodes || []) {
+        if (child.nodeType !== 1) continue;
+        if ((child.className || "").split(" ").includes("history-action")) actions.push(child);
+        visit(child);
+      }
+    })(history);
+    return actions.find((action) => action.getAttribute("title") === title);
+  }
+  assertEqual(Boolean(historyAction("Archive")), true, "English history action");
+
+  applySwitch(switchPayload("zh-CN", {}));
+  assertEqual(greeting.textContent, fly.t(greeting.textContent), "Chinese greeting");
+  assertEqual(/[\u4e00-\u9fff]/.test(greeting.textContent), true, "greeting is Chinese");
+  assertEqual(Boolean(historyAction("归档")), true, "Chinese history action");
 });
 
 if (failures > 0) {

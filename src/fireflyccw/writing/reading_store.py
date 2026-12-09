@@ -203,10 +203,10 @@ class ProjectReadingStore:
                           evolution=None, experiment_norms=None, frontier_summary="",
                           reading_roadmap=None) -> dict:
         if not isinstance(topic, str):
-            raise ValueError("topic 必须为字符串。")
+            raise ValueError(tr("topic 必须为字符串。"))
         topic = topic.strip()
         if not topic:
-            raise ValueError("领域地图 topic 不能为空。")
+            raise ValueError(tr("领域地图 topic 不能为空。"))
         if len(topic) > MAX_KEY_LENGTH:
             raise ValueError(tr("topic 长度不能超过 {MAX_KEY_LENGTH}。", MAX_KEY_LENGTH=MAX_KEY_LENGTH))
         values = {
@@ -274,16 +274,16 @@ class ProjectReadingStore:
                           experiment_setup="", achieved_level="", limitations_and_takeaways="",
                           critique=None, evidence_anchors=None, linked_section_key="") -> dict:
         if not isinstance(paper_key, str):
-            raise ValueError("paper_key 必须为字符串。")
+            raise ValueError(tr("paper_key 必须为字符串。"))
         paper_key = paper_key.strip()
         if not paper_key:
-            raise ValueError("paper_key 不能为空。")
+            raise ValueError(tr("paper_key 不能为空。"))
         if len(paper_key) > MAX_KEY_LENGTH:
             raise ValueError(tr("paper_key 长度不能超过 {MAX_KEY_LENGTH}。", MAX_KEY_LENGTH=MAX_KEY_LENGTH))
         if species and species not in SPECIES:
-            raise ValueError("species 必须为 method、mechanism、hybrid 或 survey。")
+            raise ValueError(tr("species 必须为 method、mechanism、hybrid 或 survey。"))
         if reading_stage and reading_stage not in STAGES:
-            raise ValueError("reading_stage 必须为 triaged、deconstructed 或 critiqued。")
+            raise ValueError(tr("reading_stage 必须为 triaged、deconstructed 或 critiqued。"))
         _require_strings({
             "title": title, "authors": authors, "venue": venue, "doi": doi,
             "source_path": source_path, "position_in_field": position_in_field,
@@ -293,11 +293,11 @@ class ProjectReadingStore:
             "linked_section_key": linked_section_key,
         })
         if year is not None and type(year) is not int:
-            raise ValueError("year 必须为整数。")
+            raise ValueError(tr("year 必须为整数。"))
         if critique is not None and not isinstance(critique, dict):
-            raise ValueError("critique 必须为对象。")
+            raise ValueError(tr("critique 必须为对象。"))
         if evidence_anchors is not None and not isinstance(evidence_anchors, list):
-            raise ValueError("evidence_anchors 必须为列表。")
+            raise ValueError(tr("evidence_anchors 必须为列表。"))
         _validate_fields(locals())
         supplied = locals()
         now = utc_now()
@@ -332,7 +332,7 @@ class ProjectReadingStore:
                 )
             else:
                 if not str(title or "").strip():
-                    raise ValueError("新文献卡 title 不能为空。")
+                    raise ValueError(tr("新文献卡 title 不能为空。"))
                 self.db.execute(
                     """INSERT INTO paper_notes
                     (paper_key,title,authors,year,venue,doi,source_path,species,reading_stage,

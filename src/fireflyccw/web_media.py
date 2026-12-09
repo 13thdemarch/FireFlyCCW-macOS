@@ -35,6 +35,7 @@ from fireflyccw.image_gen import (
 )
 from fireflyccw.search_settings import DEFAULTS, SEARCH_SETTINGS_PATH, SearchSettings
 from fireflyccw.web_search import SEARCH_CANCELLED, search_error
+from .i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -99,12 +100,12 @@ def _is_svg_bytes(raw: bytes) -> bool:
 # i18n: not-user-visible — prompt/tool-layer text.
 def _rasterize_svg_to_png(raw: bytes) -> tuple[bytes, dict]:
     if len(raw) > MAX_SVG_BYTES:
-        raise WebMediaError("SVG 图像体积超过 5 MB 上限。")
+        raise WebMediaError(tr("SVG 图像体积超过 5 MB 上限。"))
     if _SVG_ENTITY_RE.search(raw):
-        raise WebMediaError("SVG 包含不安全的实体定义，已拒绝渲染。")
+        raise WebMediaError(tr("SVG 包含不安全的实体定义，已拒绝渲染。"))
     renderer = QSvgRenderer(QByteArray(raw))
     if not renderer.isValid():
-        raise WebMediaError("SVG 图像无效或无法解析。")
+        raise WebMediaError(tr("SVG 图像无效或无法解析。"))
     default_size = renderer.defaultSize()
     width = default_size.width()
     height = default_size.height()
@@ -125,7 +126,7 @@ def _rasterize_svg_to_png(raw: bytes) -> tuple[bytes, dict]:
 
     image = QImage(width, height, QImage.Format.Format_RGBA8888)
     if image.isNull():
-        raise WebMediaError("无法创建 SVG 渲染画布。")
+        raise WebMediaError(tr("无法创建 SVG 渲染画布。"))
     image.fill(0)
     painter = QPainter(image)
     try:
@@ -137,15 +138,15 @@ def _rasterize_svg_to_png(raw: bytes) -> tuple[bytes, dict]:
 
     encoded = QBuffer()
     if not encoded.open(QIODevice.OpenModeFlag.WriteOnly):
-        raise WebMediaError("无法初始化 PNG 编码缓冲。")
+        raise WebMediaError(tr("无法初始化 PNG 编码缓冲。"))
     try:
         if not image.save(encoded, "PNG"):
-            raise WebMediaError("无法将 SVG 转换为 PNG 预览。")
+            raise WebMediaError(tr("无法将 SVG 转换为 PNG 预览。"))
         png_bytes = bytes(encoded.data())
     finally:
         encoded.close()
     if not png_bytes.startswith(PNG_MAGIC):
-        raise WebMediaError("SVG 转换后的 PNG 数据无效。")
+        raise WebMediaError(tr("SVG 转换后的 PNG 数据无效。"))
     return png_bytes, {"format": "svg", "width": width, "height": height}
 
 
@@ -207,12 +208,12 @@ def _select_best_ico_png(raw: bytes) -> tuple[bytes, dict] | None:
 def image_bytes_to_png(raw: bytes) -> tuple[bytes, dict]:
     """Validate and convert raster (PNG/JPG/WebP/GIF/BMP/ICO) or SVG bytes to PNG + metadata."""
     if not isinstance(raw, (bytes, bytearray)) or not raw:
-        raise WebMediaError("图像数据为空。")
+        raise WebMediaError(tr("图像数据为空。"))
     data = bytes(raw)
     if len(data) > MAX_IMAGE_BYTES:
-        raise WebMediaError("图像体积超过 25 MB 上限。")
+        raise WebMediaError(tr("图像体积超过 25 MB 上限。"))
     if _HTML_HEAD_RE.match(data[:2048]):
-        raise WebMediaError("目标地址返回的是网页 HTML，而不是图片文件。请改用真实图片直链。")
+        raise WebMediaError(tr("目标地址返回的是网页 HTML，而不是图片文件。请改用真实图片直链。"))
     if _is_svg_bytes(data):
         return _rasterize_svg_to_png(data)
 
@@ -311,20 +312,20 @@ def download_web_image_bytes(
                         size += len(chunk)
                     data = b"".join(chunks)
             if len(data) > MAX_IMAGE_BYTES:
-                raise WebMediaError("下载的图像体积超过 25 MB 上限。")
+                raise WebMediaError(tr("下载的图像体积超过 25 MB 上限。"))
             if "text/html" in content_type and not _is_svg_bytes(data):
-                raise WebMediaError("目标链接返回的是网页而非图片文件，请改用图片直链 URL。")
+                raise WebMediaError(tr("目标链接返回的是网页而非图片文件，请改用图片直链 URL。"))
             return data, final_url
         except urllib.error.HTTPError as error:
             last_error = error
             if error.code == 403 and index + 1 < len(user_agents):
                 continue
             if error.code == 404:
-                raise WebMediaError("图片地址不存在（HTTP 404），请尝试其他候选链接。") from error
+                raise WebMediaError(tr("图片地址不存在（HTTP 404），请尝试其他候选链接。")) from error
             if error.code in (401, 403):
                 raise WebMediaError(f"目标站点拒绝下载该图片（HTTP {error.code}），请尝试其他来源。") from error
             if error.code == 429:
-                raise WebMediaError("目标图片站点限流（HTTP 429），请稍后或换一个候选链接重试。") from error
+                raise WebMediaError(tr("目标图片站点限流（HTTP 429），请稍后或换一个候选链接重试。")) from error
             raise WebMediaError(f"下载图片失败（HTTP {error.code}）。") from error
         except WebMediaError:
             raise
@@ -333,8 +334,8 @@ def download_web_image_bytes(
         except Exception as error:
             last_error = error
             if isinstance(error, TimeoutError) or "Timeout" in type(error).__name__:
-                raise WebMediaError("下载图片超时，请尝试其他候选链接。") from error
-            raise WebMediaError("下载图片失败，请检查网络或更换候选链接。") from error
+                raise WebMediaError(tr("下载图片超时，请尝试其他候选链接。")) from error
+            raise WebMediaError(tr("下载图片失败，请检查网络或更换候选链接。")) from error
     raise WebMediaError(f"下载图片失败：{last_error}")
 
 
@@ -599,13 +600,13 @@ def search_web_image_candidates(
 def _save_original_bytes_in_workspace(workspace_root: Path, save_path: str, raw: bytes, detected_format: str) -> str:
     cleaned = str(save_path or "").strip()
     if not cleaned:
-        raise WebMediaError("保存路径不能为空。")
+        raise WebMediaError(tr("保存路径不能为空。"))
     try:
         target = resolve_path(workspace_root, cleaned)
     except (OSError, ValueError) as error:
         raise WebMediaError(f"保存路径无效：{error}") from error
     if target.exists() and target.is_dir():
-        raise WebMediaError("保存路径不能是目录，请指定具体文件名。")
+        raise WebMediaError(tr("保存路径不能是目录，请指定具体文件名。"))
     if not target.suffix:
         target = target.with_suffix(_EXT_BY_FORMAT.get(detected_format, ".png"))
         try:
@@ -722,9 +723,9 @@ def workspace_image_tool(workspace_root: Path, *, figures_dir: Path):
         try:
             target = resolve_path(root, file_path)
             if not target.is_file():
-                raise WebMediaError("指定图片文件不存在。")
+                raise WebMediaError(tr("指定图片文件不存在。"))
             if target.stat().st_size > MAX_IMAGE_BYTES:
-                raise WebMediaError("图片文件超过 25 MB 限制。")
+                raise WebMediaError(tr("图片文件超过 25 MB 限制。"))
             raw = target.read_bytes()
             png_bytes, meta = image_bytes_to_png(raw)
             figure_id, _ = save_figure_png(png_bytes, figures_path)

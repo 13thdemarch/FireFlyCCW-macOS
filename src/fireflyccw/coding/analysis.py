@@ -22,6 +22,7 @@ from .tools import (
     read_text_file,
     resolve_path,
 )
+from ..i18n import tr
 
 
 _PYTHON_EXTENSIONS = {".py"}
@@ -502,7 +503,7 @@ def coding_analysis_tools(workspace_root: Path, *, readonly: bool = False) -> li
                         if entity:
                             line = text.count("\n", 0, entity.start()) + 1
                             col = entity.start() - text.rfind("\n", 0, entity.start())
-                            raise ValueError(line, col, "禁止 ENTITY 声明。")
+                            raise ValueError(line, col, tr("禁止 ENTITY 声明。"))
                         ET.fromstring(text)
                 except SyntaxError as error:
                     issues.append(f"{relative}:{error.lineno or 1}:{(error.offset or 1)}: "

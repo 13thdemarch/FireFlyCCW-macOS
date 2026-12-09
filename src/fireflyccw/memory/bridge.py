@@ -38,7 +38,7 @@ class MemoryBridge(QObject):
 
     @classmethod
     def _error(cls, error):
-        return cls._json({"ok": False, "error": str(error)})
+        return cls._json({"ok": False, "error": tr(str(error))})
 
     @staticmethod
     def _parse_object(payload_json, error_message=None):
@@ -401,7 +401,7 @@ class MemoryBridge(QObject):
             return self._json(self._code_snapshot_data())
         except (OSError, ValueError, sqlite3.Error) as error:
             payload = self._empty_code_snapshot()
-            payload["error"] = str(error)
+            payload["error"] = tr(str(error))
             return self._json(payload)
 
     def _code_mutation(self, callback, message):

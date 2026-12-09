@@ -568,15 +568,16 @@ body:is([data-app-mode="writing"], [data-app-mode="code"]) .project-group.active
 .companion-presence:is([data-state="busy"], [data-state="compacting"]) .companion-status-dot {
   animation: firefly-pulse 1.8s var(--ease) infinite;
 }
-.companion-copy { display: flex; align-items: baseline; flex: 1; min-width: 0; gap: 8px; }
+.companion-copy { display: flex; flex-wrap: wrap; align-items: baseline; flex: 1; min-width: 0; gap: 0 8px; }
 .companion-heading { display: flex; flex-shrink: 0; align-items: center; gap: 4px; line-height: 1.5; font-size: var(--xs); white-space: nowrap; }
 .companion-heading strong { font-weight: 600; }
 #companion-badge { color: var(--accent); font-size: var(--xs); font-weight: 400; }
 #companion-message {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex: 1 1 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--ink-secondary);
   font-size: var(--xs);
   line-height: 1.5;
@@ -2119,7 +2120,7 @@ textarea::placeholder { color: var(--muted); }
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  width: 186px;
+  width: 208px;
   padding: 22px 12px 16px;
   background: linear-gradient(170deg, var(--accent-soft), transparent 36%), var(--bg-elevated);
   border-right: 1px solid var(--line);
@@ -2145,6 +2146,7 @@ textarea::placeholder { color: var(--muted); }
   border-radius: 9px;
   transition: background-color 140ms var(--ease), color 140ms var(--ease);
 }
+.settings-sidebar nav button > span { white-space: nowrap; }
 .settings-sidebar nav button svg { width: 16px; height: 16px; color: var(--muted); }
 .settings-sidebar nav button:hover { background: var(--surface-hover); color: var(--ink); }
 .settings-sidebar nav button[aria-current="page"] {
@@ -2575,7 +2577,7 @@ textarea::placeholder { color: var(--muted); }
 [data-color-preset="emerald"] .preset-dot { --preset-color: #69e1a8; }
 .color-picker-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .color-picker-row { gap: 8px; min-width: 0; color: var(--ink-secondary); font-size: var(--xs); }
-.color-picker-row > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.color-picker-row > span:first-child { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .color-picker-row input[type="color"] { width: 27px; height: 27px; padding: 2px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--bg-elevated); cursor: pointer; }
 .color-hex { color: var(--muted); font: 11px var(--font-mono); }
 .color-picker-row .text-button { margin-left: auto; padding: 0; font-size: 11px; }

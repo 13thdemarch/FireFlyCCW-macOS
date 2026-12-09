@@ -27,6 +27,7 @@ from fireflyccw.image_gen import (
 )
 from fireflyccw.search_settings import DEFAULTS, SEARCH_SETTINGS_PATH, SearchSettings
 from fireflyccw.web_search import SEARCH_CANCELLED, search_error
+from .i18n import tr
 
 MAX_PAGE_BYTES = 2 * 1024 * 1024
 MAX_FILE_BYTES = 25 * 1024 * 1024
@@ -94,7 +95,7 @@ def _bounded_gzip(data: bytes, max_bytes: int) -> bytes:
     except WebFetchError:
         raise
     except (OSError, zlib.error) as error:
-        raise WebFetchError("网页返回的 gzip 内容无法解压。") from error
+        raise WebFetchError(tr("网页返回的 gzip 内容无法解压。")) from error
     if len(output) > max_bytes:
         raise WebFetchError(f"解压后的内容超过 {max_bytes // (1024 * 1024)} MB 上限。")
     return bytes(output)
@@ -154,10 +155,10 @@ def _download_web_bytes(url: str, *, max_bytes: int, opener=None, timeout: float
         except Exception as error:
             last_error = error
             if isinstance(error, TimeoutError) or "Timeout" in type(error).__name__:
-                raise WebFetchError("网页请求超时，请稍后重试。") from error
+                raise WebFetchError(tr("网页请求超时，请稍后重试。")) from error
             if isinstance(error, (urllib.error.URLError, OSError)):
-                raise WebFetchError("网页网络连接失败，请检查网络。") from error
-            raise WebFetchError("网页读取失败，请稍后重试。") from error
+                raise WebFetchError(tr("网页网络连接失败，请检查网络。")) from error
+            raise WebFetchError(tr("网页读取失败，请稍后重试。")) from error
     raise WebFetchError(f"网页读取失败：{last_error}") from last_error
 
 
@@ -417,7 +418,7 @@ def _looks_like_html(text: str) -> bool:
 # i18n: not-user-visible — prompt/tool-layer text.
 def _xml_text(text: str) -> tuple[str, str]:
     if re.search(r"<!ENTITY\b", text, re.I):
-        raise WebFetchError("XML 内容包含不安全的实体声明，已拒绝解析。")
+        raise WebFetchError(tr("XML 内容包含不安全的实体声明，已拒绝解析。"))
     try:
         root = ElementTree.fromstring(text)
     except ElementTree.ParseError:
@@ -453,7 +454,7 @@ def _effective_search_config(config, settings_path, environ):
             else SearchSettings.updated(DEFAULTS, config)
         )
     except (ValueError, OSError) as error:
-        raise WebFetchError("搜索配置无法读取，请检查联网搜索设置。") from error
+        raise WebFetchError(tr("搜索配置无法读取，请检查联网搜索设置。")) from error
 
 
 def _cancelled(message: str) -> dict | None:
@@ -492,7 +493,7 @@ def fetch_web_page_content(
             url, max_bytes=MAX_PAGE_BYTES, opener=opener
         )
         if _is_binary(content_type, raw):
-            raise WebFetchError("目标内容是二进制文件，请改用 download_web_file 或 fetch_web_image。")
+            raise WebFetchError(tr("目标内容是二进制文件，请改用 download_web_file 或 fetch_web_image。"))
         text = _decode_payload(raw, content_type)
         mime = content_type.split(";", 1)[0].strip().lower()
         title = ""

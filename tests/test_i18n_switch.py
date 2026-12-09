@@ -86,14 +86,16 @@ def test_boot_safety_net_is_registered_before_the_wiring(app_js):
     assert app_js.count("let i18nBootFallback = 0;") == 1, "duplicate boot fallback state"
 
 
-def test_language_switch_repaints_before_translating(app_js):
+def test_language_switch_repaints_after_installing_the_catalog(app_js):
     start = app_js.index('$("ui-language").onchange')
     handler = app_js[start:app_js.index("function saveThemeColors")]
     assert "i18nCatalog(applyI18nCatalog)" in handler, \
-        "the switch must run the shared repaint-then-translate sequence"
+        "the switch must run the shared catalog-then-repaint sequence"
     body = _function_body(app_js, "applyI18nCatalog")
-    assert body.index("repaintTranslatedSurfaces()") < body.index("FlyI18n.setCatalog")
-    assert body.index("FlyI18n.setCatalog") < body.index("FlyI18n.apply()")
+    assert body.index("FlyI18n.setCatalog") < body.index("repaintTranslatedSurfaces()")
+    assert body.index("repaintTranslatedSurfaces()") < body.index("FlyI18n.apply()")
+    assert "refreshDynamicHints()" in body, \
+        "state-derived hints must be refreshed in the new language"
     repaint = _function_body(app_js, "repaintTranslatedSurfaces")
     for entry_point in (
         "renderAvatarCompanionModel",
@@ -108,6 +110,33 @@ def test_language_switch_repaints_before_translating(app_js):
     # These reset key inputs and would discard an unsaved draft.
     assert "renderSearchSettings(" not in repaint
     assert "renderLiteratureSettings(" not in repaint
+
+
+def test_theme_toggle_hints_recompose_after_a_switch(app_js):
+    dynamic = _function_body(app_js, "refreshDynamicHints")
+    assert "refreshPreferenceHints();" in dynamic, \
+        "the theme hint must be recomposed after the catalog is installed"
+    preferences = _function_body(app_js, "applyPreferences")
+    assert "refreshPreferenceHints();" in preferences
+    hints = _function_body(app_js, "refreshPreferenceHints")
+    assert '$("theme-toggle")' in hints
+    assert 't("切换浅色主题")' in hints and 't("切换深色主题")' in hints
+
+
+def test_chrome_recomposes_after_a_switch(app_js):
+    dynamic = _function_body(app_js, "refreshDynamicHints")
+    assert "refreshChrome();" in dynamic
+    chrome = _function_body(app_js, "refreshChrome")
+    for renderer in ("updateCompanionPresence(state)", "renderChromeLabels()", "renderHistory()"):
+        assert renderer in chrome, renderer
+    labels = _function_body(app_js, "renderChromeLabels")
+    assert '$("list-heading")' in labels and '$("new")' in labels
+
+
+def test_document_language_follows_the_catalog():
+    runtime = (WEB / "i18n.js").read_text(encoding="utf-8")
+    assert "document.documentElement.lang" in runtime, \
+        "the runtime must keep <html lang> in sync with the catalog"
 
 
 def test_render_helpers_translate_their_own_output(app_js):
