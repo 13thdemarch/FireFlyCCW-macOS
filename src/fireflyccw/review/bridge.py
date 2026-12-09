@@ -1,7 +1,6 @@
 """Qt bridge for real file-change snapshots made by writing agents."""
 
 import json
-import os
 import sqlite3
 import subprocess
 import threading
@@ -9,11 +8,12 @@ import time
 from collections import OrderedDict
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QProcess, QThreadPool, QTimer, Qt, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, QThreadPool, QTimer, Qt, QUrl, Signal, Slot
 from shiboken6 import isValid
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog
 
+from fireflyccw import platform_support
 from .documents import FORMATS
 from fireflyccw.conversation.store import PROJECT_MODES
 from fireflyccw.writing.exporter import PRESETS, _safe_relative, collect_sources, export_document
@@ -821,9 +821,7 @@ class ReviewBridge(QObject):
     def revealExportFile(self, host_path):
         try:
             path = self._export_path(host_path)
-            if os.name == "nt":
-                QProcess.startDetached("explorer.exe", ["/select,", str(path)])
-            elif not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent))):
+            if not platform_support.reveal_in_file_manager(path):
                 raise ValueError("系统未能打开导出目录。")
             return json.dumps({"ok": True}, ensure_ascii=False)
         except (ValueError, OSError) as error:
