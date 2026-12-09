@@ -401,6 +401,49 @@ check("the switch restores a state-derived model label and tooltip", () => {
   );
 });
 
+check("the switch restores theme toggle hints after a toggle in English", () => {
+  const button = element("button", {
+    "data-i18n-title": "",
+    "data-i18n-aria": "",
+    title: "切换浅色主题",
+    "aria-label": "切换浅色主题",
+  });
+  button.id = "theme-toggle";
+  const fly = load(fakeDocument([button]));
+  fly.setCatalog({ language: "zh-CN", catalog: {} });
+  fly.apply();
+
+  const preferencesState = { theme: "dark" };
+  const source = extractFunction(APP, "refreshPreferenceHints");
+  const refresh = new Function(
+    "$",
+    "t",
+    "preferencesState",
+    source + "\nreturn refreshPreferenceHints;"
+  )(
+    (id) => (id === "theme-toggle" ? button : null),
+    fly.t,
+    preferencesState
+  );
+  const applySwitch = makeSwitch(fly, () => {}, refresh);
+  const catalog = {
+    "切换浅色主题": "Switch to light theme",
+    "切换深色主题": "Switch to dark theme",
+  };
+
+  applySwitch(switchPayload("en-US", catalog));
+  assertEqual(button.getAttribute("title"), "Switch to light theme", "English dark hint");
+
+  // Toggling the theme while English is active rewrites the hint outside the
+  // switch; the next switch must recompose it instead of adopting the English.
+  preferencesState.theme = "light";
+  button.title = fly.t("切换深色主题");
+  button.setAttribute("aria-label", button.title);
+  applySwitch(switchPayload("zh-CN", {}));
+  assertEqual(button.getAttribute("title"), "切换深色主题", "Chinese light hint");
+  assertEqual(button.getAttribute("aria-label"), "切换深色主题", "Chinese aria-label");
+});
+
 if (failures > 0) {
   console.error(failures + " i18n switch check(s) failed");
   process.exit(1);

@@ -101,9 +101,9 @@
       record = { original: value, applied: undefined };
       textOriginals.set(node, record);
     } else if (record.applied !== undefined && value !== record.applied) {
-      // The app rewrote the node after our last pass. The new value is the
-      // source text in the active language, so keep it as the restore point
-      // instead of snapping the node back to the first value we ever saw.
+      // The app rewrote the node after our last pass. The new value is its own
+      // current-language source, so adopt it as the restore point instead of
+      // snapping the node back to the first value we ever saw.
       record.original = value;
     }
     const original = record.original;

@@ -112,6 +112,17 @@ def test_language_switch_repaints_after_installing_the_catalog(app_js):
     assert "renderLiteratureSettings(" not in repaint
 
 
+def test_theme_toggle_hints_recompose_after_a_switch(app_js):
+    dynamic = _function_body(app_js, "refreshDynamicHints")
+    assert "refreshPreferenceHints();" in dynamic, \
+        "the theme hint must be recomposed after the catalog is installed"
+    preferences = _function_body(app_js, "applyPreferences")
+    assert "refreshPreferenceHints();" in preferences
+    hints = _function_body(app_js, "refreshPreferenceHints")
+    assert '$("theme-toggle")' in hints
+    assert 't("切换浅色主题")' in hints and 't("切换深色主题")' in hints
+
+
 def test_document_language_follows_the_catalog():
     runtime = (WEB / "i18n.js").read_text(encoding="utf-8")
     assert "document.documentElement.lang" in runtime, \

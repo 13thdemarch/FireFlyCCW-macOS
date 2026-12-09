@@ -1805,6 +1805,17 @@ function applyThemePalette(prefs) {
     setPaletteVar("--surface-hover", mixHex(customBg, dark ? "#ffffff" : "#000000", dark ? 0.20 : 0.14));
   }
 }
+// The hint text is derived from the active theme and the current catalog, so
+// both the preference update path and the language switch have to recompose it.
+function refreshPreferenceHints() {
+  if (!preferencesState || typeof preferencesState !== "object") return;
+  const hint = $("theme-toggle");
+  if (!hint) return;
+  const theme = preferencesState.theme === "light" ? "light" : "dark";
+  const label = theme === "dark" ? t("切换浅色主题") : t("切换深色主题");
+  hint.title = label;
+  hint.setAttribute("aria-label", label);
+}
 function applyPreferences(raw) {
   preferencesState = parseBridgePayload(raw);
   if (!preferencesState || typeof preferencesState !== "object") return;
@@ -1826,11 +1837,7 @@ function applyPreferences(raw) {
   }
   if ($("theme-select")) $("theme-select").value = theme;
   if ($("ui-language")) $("ui-language").value = preferencesState.ui_language || "zh-CN";
-  if ($("theme-toggle")) {
-    const label = theme === "dark" ? t("切换浅色主题") : t("切换深色主题");
-    $("theme-toggle").title = label;
-    $("theme-toggle").setAttribute("aria-label", label);
-  }
+  refreshPreferenceHints();
   if ($("launch-at-startup")) {
     const supported = preferencesState.autostart_supported === true;
     $("launch-at-startup").checked = supported && preferencesState.launch_at_startup === true;
@@ -1929,9 +1936,10 @@ function applyPreferences(raw) {
   if ($("clear-orphan-figures")) $("clear-orphan-figures").disabled = !(storage.orphan_figure_count > 0);
   if ($("clear-all-figures")) $("clear-all-figures").disabled = !(storage.figure_count > 0);
 }
-// Re-render the JS-composed settings surfaces into their Chinese source
-// strings. The document-wide DOM walk then translates them, so this must run
-// before the new catalog is installed. Only idempotent repaint helpers run:
+// Re-render the JS-composed settings surfaces in the newly installed catalog's
+// language. This runs after FlyI18n.setCatalog and before the document-wide DOM
+// walk, which then translates anything still composed from source strings. Only
+// idempotent repaint helpers run:
 // renderSearchSettings/renderLiteratureSettings also reset the key inputs, so
 // their non-destructive sub-renderers are used instead of discarding drafts.
 function repaintTranslatedSurfaces() {
@@ -3070,6 +3078,7 @@ function refreshDynamicHints() {
   updateCurrentModelLabel();
   renderReadingMode();
   renderContextStatus();
+  refreshPreferenceHints();
 }
 function renderContextStatus() {
   if (!state) return;
