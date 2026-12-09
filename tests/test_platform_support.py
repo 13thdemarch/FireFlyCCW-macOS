@@ -38,17 +38,29 @@ def test_shell_flavor_note_names_the_actual_shell(monkeypatch):
 def test_reveal_in_file_manager_uses_native_selection(monkeypatch, flag, expected_prefix):
     monkeypatch.setattr(ps, "IS_MACOS", flag == "IS_MACOS")
     monkeypatch.setattr(ps, "IS_WINDOWS", flag == "IS_WINDOWS")
+    monkeypatch.setattr(ps.shutil, "which", lambda name: f"/usr/bin/{name}")
     calls = []
-    monkeypatch.setattr(ps.subprocess, "run", lambda argv, **kw: calls.append(argv) or type("R", (), {"returncode": 0})())
+    monkeypatch.setattr(ps.subprocess, "Popen", lambda argv, **kw: calls.append(argv) or object())
     assert ps.reveal_in_file_manager(Path("/tmp/a b.txt")) is True
     assert calls[0][:2] == expected_prefix and calls[0][-1].endswith("a b.txt")
 
 
-def test_reveal_in_file_manager_returns_false_when_the_helper_is_missing(monkeypatch):
+def test_reveal_in_file_manager_returns_none_when_the_helper_is_missing(monkeypatch):
     monkeypatch.setattr(ps, "IS_MACOS", True)
+    monkeypatch.setattr(ps, "IS_WINDOWS", False)
+    monkeypatch.setattr(ps.shutil, "which", lambda name: None)
+    assert ps.reveal_in_file_manager(Path("/tmp/x.txt")) is None
+
+
+def test_reveal_in_file_manager_returns_false_when_the_launch_fails(monkeypatch):
+    monkeypatch.setattr(ps, "IS_MACOS", True)
+    monkeypatch.setattr(ps, "IS_WINDOWS", False)
+    monkeypatch.setattr(ps.shutil, "which", lambda name: "/usr/bin/open")
+
     def boom(*_a, **_k):
-        raise FileNotFoundError("open")
-    monkeypatch.setattr(ps.subprocess, "run", boom)
+        raise OSError("open")
+
+    monkeypatch.setattr(ps.subprocess, "Popen", boom)
     assert ps.reveal_in_file_manager(Path("/tmp/x.txt")) is False
 
 

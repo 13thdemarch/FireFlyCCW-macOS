@@ -821,8 +821,9 @@ class ReviewBridge(QObject):
     def revealExportFile(self, host_path):
         try:
             path = self._export_path(host_path)
-            if not platform_support.reveal_in_file_manager(path):
-                raise ValueError("系统未能打开导出目录。")
+            if platform_support.reveal_in_file_manager(path) is not True:
+                if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent))):
+                    raise ValueError("系统未能打开导出目录。")
             return json.dumps({"ok": True}, ensure_ascii=False)
         except (ValueError, OSError) as error:
             return json.dumps({"ok": False, "error": str(error)}, ensure_ascii=False)

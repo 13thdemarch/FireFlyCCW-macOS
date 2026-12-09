@@ -7,6 +7,7 @@ that the rest of the package does not need to inspect ``os.name`` itself.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -59,20 +60,36 @@ def shell_flavor_note() -> str:
     return WINDOWS_SHELL_NOTE if IS_WINDOWS else POSIX_SHELL_NOTE
 
 
-def reveal_in_file_manager(path: Path) -> bool:
-    """Select ``path`` in the native file manager, returning success."""
+def reveal_in_file_manager(path: Path) -> bool | None:
+    """Select ``path`` in the native file manager.
+
+    Returns ``True`` when the launcher process was spawned, ``False`` when the
+    launch failed, and ``None`` when the platform has no launcher available so
+    the caller can fall back to opening the containing folder itself.
+    """
     if IS_MACOS:
+        if shutil.which("open") is None:
+            return None
         argv = ["open", "-R", str(path)]
     elif IS_WINDOWS:
         argv = ["explorer.exe", "/select,", str(path)]
     else:
+        if shutil.which("xdg-open") is None:
+            return None
         argv = ["xdg-open", str(path.parent)]
 
     try:
-        result = subprocess.run(argv, check=False)
+        subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=not IS_WINDOWS,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if IS_WINDOWS else 0,
+        )
     except OSError:
         return False
-    return result.returncode == 0
+    return True
 
 
 def app_icon_path() -> Path:
