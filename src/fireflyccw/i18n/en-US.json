@@ -1239,7 +1239,6 @@
   "新建项目": "New project",
   "新条目的 {required} 不能为空。": "{required} is required for a new entry.",
   "新版本": "New version",
-  "新的写作": "New writing",
   "新项目": "New project",
   "方向": "Direction",
   "方向锚": "Direction anchor",
@@ -2177,7 +2176,6 @@
   "默认项目目录": "Default project folder",
   "（{plan}）": " ({plan})",
   "（上下文压缩）": " (context compression)",
-  "（未提取到正文文字；文档可能为空白，也可能含无法提取的图片或公式。）": "(No body text was extracted; the document may be blank, or contain images or formulas that cannot be extracted.)",
   "（本地目录不存在）": " (local folder missing)",
   "；": "; ",
   "；引文：{style}": "; citation: {style}"

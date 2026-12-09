@@ -23,6 +23,12 @@ DESKTOP_COMPANION_KIND = "desktop_companion"
 DESKTOP_COMPANION_TITLE = "桌面互动"  # i18n: not-user-visible — catalogue key, translated at use
 
 
+def _default_project_names() -> set[str]:
+    """Stored placeholder names that a workspace binding may replace."""
+    # i18n: not-user-visible — stored default project names, not display copy.
+    return {tr("新项目"), tr("新代码项目"), "新的写作", ""}
+
+
 class ConversationStore:
     def __init__(self, root: Path):
         root.mkdir(parents=True, exist_ok=True)
@@ -167,8 +173,7 @@ class ConversationStore:
         if existing and existing["id"] != project_id:
             raise ValueError(tr("该文件夹已绑定其他项目，请打开已有项目。"))
         name = item["name"]
-        # i18n: not-user-visible — stored default project names, not display copy.
-        if rename and (name in {"新项目", "新代码项目", "新的写作", ""} or
+        if rename and (name in _default_project_names() or
                        (item["workspace_path"] and Path(item["workspace_path"]).name == name)):
             name = resolved.name
         with self.db:
