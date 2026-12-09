@@ -133,3 +133,77 @@ def test_autostart_delete_permission_error_is_reported(monkeypatch):
 
     ok, _ = autostart.set_autostart_enabled(False, registry=PermissionRegistry())
     assert not ok
+
+
+def _darwin_setup(monkeypatch, tmp_path):
+    monkeypatch.setattr(autostart.sys, "platform", "darwin")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    return tmp_path / "Library" / "LaunchAgents" / f"{autostart.LAUNCH_AGENT_LABEL}.plist"
+
+
+def test_darwin_launch_agent_enable_is_idempotent(tmp_path, monkeypatch):
+    plist_path = _darwin_setup(monkeypatch, tmp_path)
+    calls = []
+
+    def runner(argv):
+        calls.append(list(argv))
+        return 0
+
+    executable = Path("/usr/bin/python3")
+    ok, message = autostart.set_autostart_enabled(
+        True, executable=executable, environ={"HOME": str(tmp_path)}, runner=runner, uid=501
+    )
+    assert ok and "开启" in message
+    assert plist_path.is_file()
+    import plistlib
+
+    data = plistlib.loads(plist_path.read_bytes())
+    assert data["Label"] == autostart.LAUNCH_AGENT_LABEL
+    assert data["RunAtLoad"] is True
+    assert data["ProgramArguments"][:4] == [
+        str(executable), "-m", "fireflyccw.cli", "desktop",
+    ]
+    assert calls[-1] == ["launchctl", "bootstrap", "gui/501", str(plist_path)]
+    assert autostart.get_autostart_enabled()
+
+    ok, message = autostart.set_autostart_enabled(
+        True, executable=executable, environ={"HOME": str(tmp_path)}, runner=runner, uid=501
+    )
+    assert ok and "开启" in message
+    assert plist_path.is_file()
+    assert autostart.get_autostart_enabled()
+    assert sum(1 for call in calls if call[1] == "bootstrap") == 2
+
+    ok, message = autostart.set_autostart_enabled(False, runner=runner, uid=501)
+    assert ok and "关闭" in message
+    assert not plist_path.exists()
+    assert calls[-1] == ["launchctl", "bootout", "gui/501", str(plist_path)]
+    assert not autostart.get_autostart_enabled()
+
+    ok, message = autostart.set_autostart_enabled(False, runner=runner, uid=501)
+    assert ok and "关闭" in message
+    assert not plist_path.exists()
+
+
+def test_darwin_launch_agent_rolls_back_when_bootstrap_fails(tmp_path, monkeypatch):
+    plist_path = _darwin_setup(monkeypatch, tmp_path)
+
+    def runner(argv):
+        return 1 if "bootstrap" in argv else 0
+
+    ok, _ = autostart.set_autostart_enabled(
+        True, executable=Path("/usr/bin/python3"), runner=runner, uid=501
+    )
+    assert not ok
+    assert not plist_path.exists()
+    assert not autostart.get_autostart_enabled()
+
+
+def test_darwin_is_supported_and_reports_launch_agent_file(tmp_path, monkeypatch):
+    plist_path = _darwin_setup(monkeypatch, tmp_path)
+    assert autostart.is_autostart_supported()
+    assert not autostart.get_autostart_enabled()
+    plist_path.parent.mkdir(parents=True)
+    plist_path.write_bytes(b"plist")
+    assert autostart.get_autostart_enabled()

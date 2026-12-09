@@ -1423,6 +1423,9 @@ class ConversationBridge(QObject):
             "code_web_search": self.code_web_search,
             "code_context_refs": list(self._code_context_refs.get(code_ref_key, []))
             if self.mode == "code" else [],
+            # The page renders platform-aware shortcut labels from this value
+            # instead of sniffing the user agent.
+            "platform": sys.platform,
         }
 
     def publish(self):

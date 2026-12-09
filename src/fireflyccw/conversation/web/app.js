@@ -1491,6 +1491,7 @@ function render(raw) {
     drafts.delete(draftKey(state));
   }
   state = next;
+  renderShortcutLabels();
   window.FireflyCode?.syncState?.(state);
   document.body.dataset.appMode = state.mode;
   window.FireflyCode.syncMode(state.mode);
@@ -1842,7 +1843,7 @@ function applyPreferences(raw) {
     $("launch-at-startup").checked = supported && preferencesState.launch_at_startup === true;
     $("launch-at-startup").disabled = !supported;
     $("launch-at-startup-help").textContent = supported
-      ? t("登录 Windows 时自动启动 FireFlyCCW 桌面端。")
+      ? t("登录系统时自动启动 FireFlyCCW 桌面端。")
       : t("当前系统暂不支持开机自启。")
   }
   if ($("update-current-version")) $("update-current-version").textContent = `v${preferencesState.app_version || "0.1.0"}`;
@@ -3074,6 +3075,17 @@ function renderModelRouting() {
 // Labels that sit beside the transcript are composed from state, so the
 // language switch has to rebuild them without re-running render() (which would
 // reset the draft and scroll position).
+// Shortcut labels depend on the platform carried by the session payload, not
+// on the user agent. The session render and every catalog switch recompose
+// them so a language switch keeps the right modifier.
+function renderShortcutLabels() {
+  const platform = state?.platform;
+  window.FireflyPlatform?.apply?.(platform);
+  const option = document.querySelector('#send-key option[value="ctrl_enter"]');
+  if (!option) return;
+  const mac = window.FireflyPlatform?.isMac?.(platform) === true;
+  option.textContent = t(mac ? "⌘+Enter 发送" : "Ctrl + Enter 发送");
+}
 function renderChromeLabels() {
   if (!state) return;
   const project = isProjectMode(state.mode);
@@ -3093,6 +3105,7 @@ function refreshDynamicHints() {
   renderReadingMode();
   renderContextStatus();
   refreshPreferenceHints();
+  renderShortcutLabels();
   refreshChrome();
 }
 function renderContextStatus() {
@@ -3677,7 +3690,7 @@ new QWebChannel(qt.webChannelTransport, channel => {
   $("companion-card").onclick = () => openSettings("avatar");
   $("model").onclick = openComposerModel;
   document.addEventListener("keydown", event => {
-    if (event.ctrlKey && event.key.toLowerCase() === "n" && !$("settings-dialog").open && !$("model-picker").open) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "n" && !$("settings-dialog").open && !$("model-picker").open) {
       event.preventDefault(); bridge.newConversation(); $("input").focus();
     }
   });

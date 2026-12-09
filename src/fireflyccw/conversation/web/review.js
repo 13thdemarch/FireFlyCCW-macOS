@@ -771,7 +771,10 @@ window.reviewUI = (() => {
     const textarea = document.createElement("textarea");
     textarea.className = "review-comment-input";
     textarea.rows = 2;
-    textarea.placeholder = t("输入修改建议或问题（Ctrl+Enter 添加）…");
+    const mac = window.FireflyPlatform?.isMac?.(chat?.platform) === true;
+    textarea.placeholder = t(mac
+      ? "输入修改建议或问题（⌘+Enter 添加）…"
+      : "输入修改建议或问题（Ctrl+Enter 添加）…");
     textarea.value = anchor.initialText || "";
     textarea.onkeydown = event => {
       if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {

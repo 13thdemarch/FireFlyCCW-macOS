@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="emoji-picker.css">
   <script defer src="qrc:///qtwebchannel/qwebchannel.js"></script>
   <script defer src="i18n.js"></script>
+  <script defer src="platform.js"></script>
   <script defer src="ui-controls.js"></script>
   <script defer src="model-picker.js"></script>
   <script defer src="ui-widgets.js"></script>
@@ -49,7 +50,7 @@
     <button id="new" class="new-button">
       <svg viewBox="0 0 24 24"><path d="M12 5H5v14h14v-7M14 4l6 6M10 14l2-5 6-6 4 4-6 6z"/></svg>
       <span>新对话</span>
-      <kbd class="shortcut">Ctrl N</kbd>
+      <kbd class="shortcut" data-shortcut="N">Ctrl N</kbd>
     </button>
     <div class="writing-folder-actions" aria-label="写作项目操作" data-i18n-aria>
       <button id="new-project-folder" type="button" class="folder-action-button" title="在本地创建新的写作项目" data-i18n-title>
@@ -908,7 +909,7 @@
         <select id="send-key"><option value="enter">Enter 发送</option><option value="ctrl_enter">Ctrl + Enter 发送</option></select>
       </div>
       <div class="preference-row">
-        <div><label for="launch-at-startup">开机自动启动</label><p id="launch-at-startup-help">登录 Windows 时自动启动 FireFlyCCW 桌面端。</p></div>
+        <div><label for="launch-at-startup">开机自动启动</label><p id="launch-at-startup-help">登录系统时自动启动 FireFlyCCW 桌面端。</p></div>
         <input id="launch-at-startup" type="checkbox" role="switch">
       </div>
       <section id="update-settings-card" class="update-card" aria-labelledby="update-settings-title">
