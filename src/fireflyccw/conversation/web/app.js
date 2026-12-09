@@ -2471,7 +2471,6 @@ function renderAvatarCompanionModel() {
   const chat = selections.chat;
   const profile = (settingsState.profiles || []).find(item => item.id === chat?.profile_id);
   const entry = findModel(profile, chat?.model);
-  const entry = findModel(profile, chat?.model);
   if (chat?.model && profile && entry?.supports_vision === false) {
     const fastModelRank = id => {
       if (/(?:^|[-_/.@])(xhigh|high|thinking|reasoner|pro|opus|embed|embedding|rerank|whisper|tts|audio|image|vision|dall|sora|veo)(?:$|[-_/.@0-9])/i.test(id)) return 99;
