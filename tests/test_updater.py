@@ -428,3 +428,200 @@ def test_update_notes_dialog_popup_markdown_skip_and_apply_in_webengine(tmp_path
         window.shutdown()
         window.close()
         app.processEvents()
+
+
+def test_resolve_manifest_falls_back_to_cn_github_mirror_and_never_mirrors_custom_feed(monkeypatch):
+    seen = []
+
+    def fake_fetch_json(url, *, timeout=15):
+        seen.append(url)
+        if url == updater.DEFAULT_MANIFEST_URL:
+            raise updater.UpdateError("无法连接更新服务器，请检查网络后重试。")
+        return {
+            "version": "0.1.4",
+            "wheel": {
+                "filename": "fireflyccw-0.1.4-py3-none-any.whl",
+                "url": "https://github.com/whereareme/FireFlyCCW/releases/download/v0.1.4/fireflyccw-0.1.4-py3-none-any.whl",
+                "sha256": "a" * 64,
+            },
+        }
+
+    monkeypatch.setattr(updater, "_fetch_json", fake_fetch_json)
+    manifest = updater.resolve_update_manifest()
+    assert manifest["version"] == "0.1.4"
+    assert seen[0] == updater.DEFAULT_MANIFEST_URL
+    assert seen[1].startswith(updater.GITHUB_MIRRORS[0])
+
+    # Custom feed must NEVER be forwarded to third-party mirrors.
+    custom_seen = []
+
+    def fail_custom(url, *, timeout=15):
+        custom_seen.append(url)
+        raise updater.UpdateError("无法连接更新服务器，请检查网络后重试。")
+
+    monkeypatch.setattr(updater, "_fetch_json", fail_custom)
+    with pytest.raises(updater.UpdateError):
+        updater.resolve_update_manifest("https://custom.example.com/latest.json")
+    assert custom_seen == ["https://custom.example.com/latest.json"]
+
+
+def test_download_falls_back_on_network_or_bad_mirror_hash_and_reuses_valid_cache(monkeypatch, tmp_path):
+    good_bytes = b"verified-wheel-payload"
+    good_hash = hashlib.sha256(good_bytes).hexdigest()
+    target = tmp_path / "fireflyccw-0.1.4-py3-none-any.whl"
+    official_url = "https://github.com/whereareme/FireFlyCCW/releases/download/v0.1.4/fireflyccw-0.1.4-py3-none-any.whl"
+    calls = []
+
+    class _FakeResp:
+        def __init__(self, payload: bytes, final_url: str):
+            self._buf = payload
+            self._pos = 0
+            self._url = final_url
+            self.headers = {"Content-Length": str(len(payload))}
+
+        def geturl(self):
+            return self._url
+
+        def read(self, n=-1):
+            if self._pos >= len(self._buf):
+                return b""
+            chunk = self._buf[self._pos : self._pos + n] if n > 0 else self._buf[self._pos :]
+            self._pos += len(chunk)
+            return chunk
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(request, timeout=15):
+        url = request.full_url
+        calls.append(url)
+        if url == official_url:
+            raise OSError("connection reset")
+        if url.startswith(updater.GITHUB_MIRRORS[0]):
+            # First mirror returns corrupted/HTML page -> SHA-256 mismatch -> must try second mirror!
+            return _FakeResp(b"<html>bad mirror page</html>", url)
+        return _FakeResp(good_bytes, url)
+
+    monkeypatch.setattr(updater.urllib.request, "urlopen", fake_urlopen)
+    downloaded = updater._download(official_url, target, timeout=15, stage="downloading", progress=None, sha256=good_hash)
+    assert downloaded == target
+    assert target.read_bytes() == good_bytes
+    assert len(calls) == 3
+
+    # Second call with matching cached file skips network completely.
+    calls.clear()
+    reused = updater._download(official_url, target, timeout=15, stage="downloading", progress=None, sha256=good_hash)
+    assert reused == target
+    assert calls == []
+
+
+def test_hot_update_skips_unchanged_requirements_download_and_uses_offline_uv_flags(monkeypatch, tmp_path):
+    bundle = tmp_path / "portable"
+    app_root = bundle / "app"
+    bundled_py = app_root / "python"
+    bundled_py.mkdir(parents=True)
+    (bundled_py / ".fireflyccw-env-stamp").write_text("0.1.2-old\r\n", encoding="ascii")
+    (app_root / "pending-wheel.txt").write_text("stale.whl\r\n", encoding="ascii")
+    req_bytes = b"pydantic==2.12.0\r\n"
+    req_hash = hashlib.sha256(req_bytes).hexdigest()
+    (app_root / "requirements.lock.txt").write_bytes(req_bytes)
+
+    wheel_bytes = b"wheel-0.1.4"
+    wheel_hash = hashlib.sha256(wheel_bytes).hexdigest()
+    wheel_path = tmp_path / "fireflyccw-0.1.4-py3-none-any.whl"
+    wheel_path.write_bytes(wheel_bytes)
+
+    fake_uv = app_root / "bin" / "uv.exe"
+    fake_uv.parent.mkdir(parents=True)
+    fake_uv.write_bytes(b"uv")
+
+    download_urls = []
+
+    def fake_download(url, path, **kwargs):
+        download_urls.append(url)
+        return wheel_path
+
+    ran_commands = []
+
+    def fake_run(command, *, runner=None, env=None):
+        ran_commands.append((command, env))
+
+    monkeypatch.setattr(updater, "deployment_info", lambda **kwargs: {
+        "can_hot_update": True, "hot_update_reason": "",
+        "app_root": app_root, "bundle_root": bundle, "venv_root": bundle / ".venv",
+    })
+    monkeypatch.setattr(updater, "_download", fake_download)
+    monkeypatch.setattr(updater, "_run", fake_run)
+
+    result = updater.apply_hot_update({
+        "version": "0.1.4",
+        "wheel": {"filename": wheel_path.name, "url": "https://github.com/whereareme/FireFlyCCW/releases/download/v0.1.4/fireflyccw-0.1.4-py3-none-any.whl", "sha256": wheel_hash},
+        "requirements": {"filename": "requirements.lock.txt", "url": "https://github.com/whereareme/FireFlyCCW/releases/download/v0.1.4/requirements.lock.txt", "sha256": req_hash},
+    }, data_root=bundle)
+
+    assert result["ok"]
+    assert not result.get("deferred")
+    # Unchanged local requirements.lock.txt (matching SHA-256) was reused without downloading!
+    assert len(download_urls) == 1
+    assert download_urls[0].endswith(".whl")
+    assert len(ran_commands) == 1
+    cmd, env = ran_commands[0]
+    assert "--offline" in cmd
+    assert "--link-mode=copy" in cmd
+    assert "--cache-dir" in cmd
+    assert "--reinstall" in cmd
+    assert env["UV_PYTHON_DOWNLOADS"] == "never"
+    assert not (app_root / "pending-wheel.txt").exists()
+
+
+def test_hot_update_defers_wheel_install_on_windows_file_lock_and_reports_reason_without_app_root(monkeypatch, tmp_path):
+    import subprocess
+
+    bundle = tmp_path / "portable"
+    app_root = bundle / "app"
+    bundled_py = app_root / "python"
+    bundled_py.mkdir(parents=True)
+    old_stamp = b"0.1.2-old\r\n"
+    (bundled_py / ".fireflyccw-env-stamp").write_bytes(old_stamp)
+
+    wheel_bytes = b"wheel-0.1.4-locked"
+    wheel_hash = hashlib.sha256(wheel_bytes).hexdigest()
+    wheel_path = tmp_path / "fireflyccw-0.1.4-py3-none-any.whl"
+    wheel_path.write_bytes(wheel_bytes)
+
+    monkeypatch.setattr(updater, "_download", lambda *args, **kwargs: wheel_path)
+    monkeypatch.setattr("time.sleep", lambda _s: None)
+
+    def fail_locked(command, *, runner=None, env=None):
+        raise subprocess.CalledProcessError(1, command, stderr="error: Access is denied. (os error 5)")
+
+    monkeypatch.setattr(updater, "_run", fail_locked)
+    monkeypatch.setattr(updater, "deployment_info", lambda **kwargs: {
+        "can_hot_update": True, "hot_update_reason": "",
+        "app_root": app_root, "bundle_root": bundle, "venv_root": bundle / ".venv",
+    })
+    deferred = updater.apply_hot_update({
+        "version": "0.1.4",
+        "wheel": {"filename": wheel_path.name, "url": "https://example.com/wheel.whl", "sha256": wheel_hash},
+    }, data_root=bundle)
+    assert deferred["ok"] is True
+    assert deferred["deferred"] is True
+    assert deferred["restart_required"] is True
+    assert (app_root / wheel_path.name).read_bytes() == wheel_bytes
+    assert (app_root / "pending-wheel.txt").read_text(encoding="ascii").strip() == wheel_path.name
+    # Env stamp must NOT be overwritten yet so runtime-launcher.cmd applies the pending wheel on restart.
+    assert (bundled_py / ".fireflyccw-env-stamp").read_bytes() == old_stamp
+
+    # Without app_root, install failure surfaces sanitized stderr detail instead of a blind generic message.
+    monkeypatch.setattr(updater, "deployment_info", lambda **kwargs: {
+        "can_hot_update": True, "hot_update_reason": "",
+        "app_root": None, "bundle_root": None, "venv_root": None,
+    })
+    with pytest.raises(updater.UpdateError, match="Access is denied"):
+        updater.apply_hot_update({
+            "version": "0.1.4",
+            "wheel": {"filename": wheel_path.name, "url": "https://example.com/wheel.whl", "sha256": wheel_hash},
+        }, data_root=tmp_path / "data")

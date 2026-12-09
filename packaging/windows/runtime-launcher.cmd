@@ -37,6 +37,7 @@ set "PYVER_FILE=%APP_DIR%\.python-version"
 set "BUNDLED_UV=%APP_DIR%\bin\uv.exe"
 set "BUNDLED_PYTHON=%APP_DIR%\python\python.exe"
 set "BUNDLED_PYTHON_STAMP=%APP_DIR%\python\.fireflyccw-env-stamp"
+set "PENDING_WHEEL_FILE=%APP_DIR%\pending-wheel.txt"
 set "WHEEL_FILE="
 for %%F in ("%APP_DIR%\fireflyccw-*.whl") do set "WHEEL_FILE=%%~fF"
 
@@ -53,6 +54,10 @@ set "VENV_STAMP=%VENV_DIR%\.fireflyccw-env-stamp"
 set "RUN_PYTHON=%VENV_PYTHON%"
 
 if defined FIREFLY_FORCE_REPAIR goto :setup_env
+
+if exist "%PENDING_WHEEL_FILE%" goto :apply_pending_wheel
+
+:check_bundled_python
 if not exist "%BUNDLED_PYTHON%" goto :check_venv
 if not exist "%BUNDLED_PYTHON_STAMP%" goto :check_venv
 fc /b "%BUNDLED_PYTHON_STAMP%" "%STAMP_FILE%" >nul 2>&1
@@ -62,6 +67,59 @@ if errorlevel 1 goto :check_venv
 set "RUN_PYTHON=%BUNDLED_PYTHON%"
 call :log "[FireFlyCCW] Using preinstalled bundled Python environment."
 goto :env_ready
+
+:apply_pending_wheel
+set "PENDING_WHEEL_NAME="
+set /p PENDING_WHEEL_NAME=<"%PENDING_WHEEL_FILE%"
+if not defined PENDING_WHEEL_NAME goto :pending_wheel_invalid
+if "%PENDING_WHEEL_NAME:\=%" neq "%PENDING_WHEEL_NAME%" goto :pending_wheel_invalid
+if "%PENDING_WHEEL_NAME:/=%" neq "%PENDING_WHEEL_NAME%" goto :pending_wheel_invalid
+if "%PENDING_WHEEL_NAME:..=%" neq "%PENDING_WHEEL_NAME%" goto :pending_wheel_invalid
+if not exist "%APP_DIR%\%PENDING_WHEEL_NAME%" goto :pending_wheel_invalid
+
+if exist "%BUNDLED_PYTHON%" goto :pending_bundled_python
+if exist "%VENV_PYTHON%" goto :pending_venv_python
+del /f /q "%PENDING_WHEEL_FILE%" >nul 2>&1
+goto :setup_env
+
+:pending_bundled_python
+if not exist "%BUNDLED_PYTHON_STAMP%" goto :pending_venv_python
+set "TARGET_PY=%BUNDLED_PYTHON%"
+set "TARGET_STAMP=%BUNDLED_PYTHON_STAMP%"
+goto :pending_apply
+
+:pending_venv_python
+if not exist "%VENV_PYTHON%" goto :pending_no_target
+set "TARGET_PY=%VENV_PYTHON%"
+set "TARGET_STAMP=%VENV_STAMP%"
+goto :pending_apply
+
+:pending_no_target
+del /f /q "%PENDING_WHEEL_FILE%" >nul 2>&1
+goto :setup_env
+
+:pending_apply
+call :find_uv
+if not defined UV_BIN goto :pending_apply_failed
+set "PENDING_CACHE=%APP_DIR%\.uv-pending-cache"
+call "%UV_BIN%" pip install --python "%TARGET_PY%" --break-system-packages --offline --link-mode=copy --cache-dir "%PENDING_CACHE%" --no-deps --reinstall "%APP_DIR%\%PENDING_WHEEL_NAME%" >> "%LOG_FILE%" 2>&1
+set "PENDING_RC=%ERRORLEVEL%"
+if exist "%PENDING_CACHE%" rmdir /s /q "%PENDING_CACHE%" >nul 2>&1
+if not "%PENDING_RC%"=="0" goto :pending_apply_failed
+copy /y "%STAMP_FILE%" "%TARGET_STAMP%" >nul 2>&1
+del /f /q "%PENDING_WHEEL_FILE%" >nul 2>&1
+set "RUN_PYTHON=%TARGET_PY%"
+call :log "[FireFlyCCW] Applied pending offline wheel update successfully."
+goto :env_ready
+
+:pending_apply_failed
+call :log "[FireFlyCCW] Pending offline wheel apply failed; falling back to environment check."
+del /f /q "%PENDING_WHEEL_FILE%" >nul 2>&1
+goto :check_bundled_python
+
+:pending_wheel_invalid
+del /f /q "%PENDING_WHEEL_FILE%" >nul 2>&1
+goto :check_bundled_python
 
 :check_venv
 if not exist "%VENV_PYTHON%" goto :setup_env

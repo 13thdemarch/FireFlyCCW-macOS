@@ -6,6 +6,7 @@ import hashlib
 import http.client
 import importlib.metadata
 import json
+import logging
 import os
 import re
 import shutil
@@ -19,14 +20,29 @@ from dataclasses import dataclass
 from functools import total_ordering
 from pathlib import Path
 from typing import Callable
+
 from .i18n import tr
 
 
-DEFAULT_MANIFEST_URL = (
-    "https://github.com/whereareme/FireFlyCCW/releases/latest/download/latest.json"
+# Release feed source of truth. FIREFLY_UPDATE_REPO points the updater at a
+# fork/channel without a code edit; releases must publish latest.json and the
+# wheel assets the manifest references.
+UPDATE_REPO = os.environ.get("FIREFLY_UPDATE_REPO", "13thdemarch/FireFlyCCW-macOS")
+UPDATE_FEED_URL = f"https://github.com/{UPDATE_REPO}/releases/latest/download/latest.json"
+GITHUB_RELEASES_URL = f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest"
+DEFAULT_RELEASE_PAGE = f"https://github.com/{UPDATE_REPO}/releases/latest"
+DEFAULT_MANIFEST_URL = UPDATE_FEED_URL
+# Mirror only our own release repository (fork or upstream) releases; custom
+# feeds are never forwarded to a third party.
+_MIRRORED_REPO_PREFIXES = tuple(
+    dict.fromkeys(
+        (
+            f"https://github.com/{UPDATE_REPO}/",
+            "https://github.com/whereareme/FireFlyCCW/",
+        )
+    )
 )
-GITHUB_RELEASES_URL = "https://api.github.com/repos/whereareme/FireFlyCCW/releases/latest"
-DEFAULT_RELEASE_PAGE = "https://github.com/whereareme/FireFlyCCW/releases/latest"
+GITHUB_MIRRORS = ("https://gh-proxy.com/", "https://ghfast.top/")
 PYPI_MIRRORS = (
     "https://pypi.tuna.tsinghua.edu.cn/simple",
     "https://mirrors.aliyun.com/pypi/simple/",
@@ -38,6 +54,7 @@ _SHA_RE = re.compile(r"(?i)\b([0-9a-f]{64})\s+\*?(.+?)\s*$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _WHEEL_FILENAME_RE = re.compile(r"^fireflyccw-[A-Za-z0-9._-]+\.whl$")
 _REQUIREMENTS_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.txt$")
+logger = logging.getLogger(__name__)
 
 
 class UpdateError(RuntimeError):
@@ -160,9 +177,30 @@ def _fetch_bytes(url: str, *, timeout: int) -> bytes:
         raise UpdateError(tr("无法连接更新服务器，请检查网络后重试。")) from None
 
 
-def _fetch_json(url: str) -> dict:
+def _github_candidate_urls(url: str, *, allow_mirrors: bool = True, environ=None) -> list[str]:
+    validate_update_url(url)
+    candidates = [url]
+    if allow_mirrors and url.startswith(_MIRRORED_REPO_PREFIXES):
+        environ = os.environ if environ is None else environ
+        configured = re.split(r"[\s,]+", environ.get("FIREFLY_GITHUB_MIRRORS", "").strip())
+        mirrors = configured if any(configured) else list(GITHUB_MIRRORS)
+        for mirror in mirrors:
+            mirror = mirror.strip()
+            if not mirror:
+                continue
+            try:
+                if urllib.parse.urlsplit(mirror).scheme.lower() != "https":
+                    continue
+                validate_update_url(mirror)
+            except UpdateError:
+                continue
+            candidates.append(f"{mirror.rstrip('/')}/{url}")
+    return candidates
+
+
+def _fetch_json(url: str, *, timeout: int = 15) -> dict:
     try:
-        payload = json.loads(_fetch_bytes(url, timeout=15).decode("utf-8"))
+        payload = json.loads(_fetch_bytes(url, timeout=timeout).decode("utf-8"))
     except json.JSONDecodeError:
         raise UpdateError(tr("更新清单格式无效。")) from None
     if not isinstance(payload, dict):
@@ -198,7 +236,15 @@ def _github_manifest(release: dict) -> dict:
     checksums = assets.get("SHA256SUMS.txt")
     checksums_map = {}
     if checksums and (wheel is not None or requirements is not None):
-        checksums_map = _parse_checksums(_fetch_bytes(checksums["url"], timeout=15).decode("utf-8", "replace"))
+        checksum_text = None
+        for candidate in _github_candidate_urls(checksums["url"]):
+            try:
+                checksum_text = _fetch_bytes(candidate, timeout=15).decode("utf-8", "replace")
+                break
+            except UpdateError:
+                continue
+        if checksum_text is not None:
+            checksums_map = _parse_checksums(checksum_text)
     if wheel is not None:
         wheel["sha256"] = checksums_map.get(wheel["filename"], "")
     if requirements is not None:
@@ -270,16 +316,21 @@ def _normalize_manifest(manifest: dict, *, require_wheel: bool = False) -> dict:
 
 
 def resolve_update_manifest(feed_url: str | None = None) -> dict:
-    url = feed_url or os.environ.get("FIREFLY_UPDATE_URL") or DEFAULT_MANIFEST_URL
-    url = validate_update_url(url)
+    custom = feed_url or os.environ.get("FIREFLY_UPDATE_URL")
+    url = validate_update_url(custom or DEFAULT_MANIFEST_URL)
+    if not custom:
+        for candidate in _github_candidate_urls(DEFAULT_MANIFEST_URL):
+            try:
+                return _normalize_manifest(_fetch_json(candidate, timeout=10))
+            except UpdateError:
+                continue
+        return _normalize_manifest(_github_manifest(_fetch_json(GITHUB_RELEASES_URL, timeout=12)))
     try:
         return _normalize_manifest(_fetch_json(url))
     except UpdateError as error:
-        if getattr(error, "status_code", None) != 404:
-            raise
-    if url != DEFAULT_MANIFEST_URL:
-        raise UpdateError(tr("自定义更新源未找到 latest.json。"))
-    return _normalize_manifest(_github_manifest(_fetch_json(GITHUB_RELEASES_URL)))
+        if getattr(error, "status_code", None) == 404:
+            raise UpdateError(tr("自定义更新源未找到 latest.json。")) from None
+        raise
 
 
 def source_checkout(source_root: Path | None = None) -> bool:
@@ -376,36 +427,54 @@ def _download(
     progress: Callable[[str, int, str], None] | None,
     sha256: str = "",
 ) -> Path:
-    validate_update_url(url)
+    if sha256 and not _SHA256_RE.fullmatch(sha256):
+        raise UpdateError(tr("{value1} 缺少有效的 SHA-256。", value1=path.name))
+    if sha256 and path.is_file():
+        try:
+            if sha256_file(path).lower() == sha256.lower():
+                if progress:
+                    progress(stage, 100, tr("{value1} 已校验，直接使用本地缓存。", value1=path.name))
+                return path
+        except OSError:
+            pass
+    candidates = _github_candidate_urls(validate_update_url(url))
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_suffix(path.suffix + ".part")
-    try:
-        request = urllib.request.Request(url, headers={"User-Agent": f"FireFlyCCW/{current_app_version()}"})
-        with urllib.request.urlopen(request, timeout=timeout) as response, partial.open("wb") as output:
-            final_url = response.geturl() if hasattr(response, "geturl") else url
-            validate_update_url(final_url)
-            if urllib.parse.urlsplit(url).scheme.lower() == "https" and urllib.parse.urlsplit(final_url).scheme.lower() != "https":
-                raise UpdateError(tr("下载地址禁止从 HTTPS 降级到 HTTP。"))
-            total = int(response.headers.get("Content-Length") or 0)
-            downloaded = 0
-            while True:
-                chunk = response.read(1024 * 1024)
-                if not chunk:
-                    break
-                output.write(chunk)
-                downloaded += len(chunk)
-                percent = int(downloaded * 100 / total) if total else 0
-                if progress:
-                    progress(stage, percent, tr("正在下载 {value1}…", value1=path.name))
-        partial.replace(path)
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError, http.client.HTTPException, UnicodeDecodeError, ValueError, UpdateError):
-        partial.unlink(missing_ok=True)
-        raise UpdateError(tr("下载 {value1} 失败，请检查网络后重试。", value1=path.name)) from None
-    if sha256:
-        digest = sha256_file(path)
-        if digest.lower() != sha256.lower():
-            path.unlink(missing_ok=True)
+    last_error = None
+    hash_mismatch = False
+    for candidate in candidates:
+        try:
+            request = urllib.request.Request(candidate, headers={"User-Agent": f"FireFlyCCW/{current_app_version()}"})
+            with urllib.request.urlopen(request, timeout=timeout) as response, partial.open("wb") as output:
+                final_url = response.geturl() if hasattr(response, "geturl") else candidate
+                validate_update_url(final_url)
+                if urllib.parse.urlsplit(candidate).scheme.lower() == "https" and urllib.parse.urlsplit(final_url).scheme.lower() != "https":
+                    raise UpdateError(tr("下载地址禁止从 HTTPS 降级到 HTTP。"))
+                total = int(response.headers.get("Content-Length") or 0)
+                downloaded = 0
+                while chunk := response.read(1024 * 1024):
+                    output.write(chunk)
+                    downloaded += len(chunk)
+                    if progress:
+                        progress(stage, int(downloaded * 100 / total) if total else 0, tr("正在下载 {value1}…", value1=path.name))
+            if sha256 and sha256_file(partial).lower() != sha256.lower():
+                partial.unlink(missing_ok=True)
+                hash_mismatch = True
+                logger.warning("update download sha256 mismatch candidate=%s file=%s", candidate, path.name)
+                continue
+            partial.replace(path)
+            break
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError, http.client.HTTPException, UnicodeDecodeError, ValueError, UpdateError) as error:
+            last_error = error
+            logger.warning("update download attempt failed candidate=%s error=%s", candidate, error)
+            partial.unlink(missing_ok=True)
+    else:
+        path.unlink(missing_ok=True)
+        if hash_mismatch and last_error is None:
             raise UpdateError(tr("{value1} SHA-256 校验失败，更新已停止。", value1=path.name))
+        if hash_mismatch:
+            raise UpdateError(tr("{value1} SHA-256 校验失败，更新已停止。", value1=path.name)) from last_error
+        raise UpdateError(tr("下载 {value1} 失败，请检查网络后重试。", value1=path.name)) from last_error
     if progress:
         progress(stage, 100, tr("{value1} 已下载并校验。", value1=path.name))
     return path
@@ -432,26 +501,62 @@ def _manifest_hashes(manifest: dict) -> dict[str, str]:
     if missing:
         if not manifest.get("checksums_url"):
             raise UpdateError(tr("更新清单缺少必需的 SHA-256。"))
-        for name, value in _parse_checksums(
-            _fetch_bytes(manifest["checksums_url"], timeout=15).decode("utf-8", "replace")
-        ).items():
+        checksum_text = None
+        for candidate in _github_candidate_urls(manifest["checksums_url"]):
+            try:
+                checksum_text = _fetch_bytes(candidate, timeout=15).decode("utf-8", "replace")
+                break
+            except UpdateError:
+                continue
+        if checksum_text is None:
+            raise UpdateError(tr("无法下载 SHA-256 校验文件。"))
+        for name, value in _parse_checksums(checksum_text).items():
             hashes.setdefault(name, value)
         if any(item["filename"] not in hashes or not _SHA256_RE.fullmatch(hashes[item["filename"]]) for item in missing):
             raise UpdateError(tr("更新清单缺少必需的 SHA-256。"))
     return hashes
 
 
-def _run(command: list[str], *, runner=None, env=None):
-    if runner is not None:
-        return runner(command, env=env)
-    kwargs = {
-        "check": True, "capture_output": True, "text": True, "env": env,
-        "timeout": 300, "encoding": "utf-8", "errors": "replace",
-    }
-    if sys.platform == "win32":
-        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-    return subprocess.run(command, **kwargs)
+def _format_command_error(error: Exception) -> str:
+    detail = getattr(error, "stderr", None) or getattr(error, "stdout", None) or str(error)
+    detail = re.sub(r"[\r\n\t]+", " ", str(detail)).strip()
+    return detail[:160] or tr("未知错误")
 
+
+def _run(command: list[str], *, runner=None, env=None):
+    try:
+        if runner is not None:
+            return runner(command, env=env)
+        kwargs = {"check": True, "capture_output": True, "text": True, "env": env, "timeout": 300, "encoding": "utf-8", "errors": "replace"}
+        if sys.platform == "win32":
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        return subprocess.run(command, **kwargs)
+    except (subprocess.CalledProcessError, OSError) as error:
+        logger.warning("update command failed command=%r returncode=%s stderr=%s stdout=%s", command, getattr(error, "returncode", None), _format_command_error(error), getattr(error, "stdout", ""))
+        raise
+
+
+
+def _target_python() -> str:
+    executable = Path(sys.executable)
+    if executable.name.lower() == "pythonw.exe":
+        sibling = executable.with_name("python.exe")
+        if sibling.is_file():
+            return str(sibling)
+    return str(executable)
+
+
+def _clean_install_env(environ=None) -> dict[str, str]:
+    env = dict(os.environ if environ is None else environ)
+    for name in ("VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH"):
+        env.pop(name, None)
+    env.update({"UV_PYTHON_DOWNLOADS": "never", "UV_LINK_MODE": "copy"})
+    return env
+
+
+def _lock_failure(error: Exception) -> bool:
+    text = _format_command_error(error).lower()
+    return isinstance(error, PermissionError) or any(value in text for value in ("os error 5", "os error 32", "access is denied", "being used by another process"))
 
 def _install_requirements(req_path: Path, *, uv: Path | None, runner=None, environ=None):
     environ = os.environ if environ is None else environ
@@ -466,14 +571,16 @@ def _install_requirements(req_path: Path, *, uv: Path | None, runner=None, envir
     if not indexes:
         indexes = list(PYPI_MIRRORS)
     last_error = None
+    target_python = _target_python()
+    install_env = _clean_install_env(environ)
     for index in indexes:
         command = (
-            [str(uv), "pip", "install", "--python", sys.executable, "--break-system-packages", "--requirement", str(req_path)]
-            if uv else [sys.executable, "-m", "pip", "install", "--break-system-packages", "--requirement", str(req_path)]
+            [str(uv), "pip", "install", "--python", target_python, "--break-system-packages", "--requirement", str(req_path)]
+            if uv else [target_python, "-m", "pip", "install", "--break-system-packages", "--requirement", str(req_path)]
         )
         command += (["--default-index", index] if uv else ["--index-url", index])
         try:
-            _run(command, runner=runner, env=environ)
+            _run(command, runner=runner, env=install_env)
             return
         except Exception as error:
             last_error = error
@@ -531,40 +638,106 @@ def apply_hot_update(
         progress=progress,
         sha256=hashes.get(manifest["wheel"]["filename"], ""),
     )
-    requirements = None
-    if manifest.get("requirements"):
-        requirements = _download(
-            manifest["requirements"]["url"],
-            _safe_child(update_dir, manifest["requirements"]["filename"]),
-            timeout=120,
-            stage="downloading",
-            progress=progress,
-            sha256=hashes.get(manifest["requirements"]["filename"], ""),
-        )
-    if progress:
-        progress("verifying", 100, tr("下载文件校验完成。"))
     app_root = deployment["app_root"]
     local_req = (app_root / "requirements.lock.txt") if app_root is not None else None
+    requirements = None
+    if manifest.get("requirements"):
+        req_name = manifest["requirements"]["filename"]
+        req_sha = hashes.get(req_name, "")
+        if (
+            local_req is not None
+            and local_req.is_file()
+            and req_sha
+            and sha256_file(local_req).lower() == req_sha.lower()
+        ):
+            requirements = local_req
+        else:
+            requirements = _download(
+                manifest["requirements"]["url"],
+                _safe_child(update_dir, req_name),
+                timeout=120,
+                stage="downloading",
+                progress=progress,
+                sha256=req_sha,
+            )
+    if progress:
+        progress("verifying", 100, tr("下载文件校验完成。"))
     uv = _find_uv(deployment["bundle_root"], environ=environ)
     if requirements is not None and (
-        local_req is None or not local_req.is_file() or local_req.read_bytes() != requirements.read_bytes()
+        local_req is None
+        or not local_req.is_file()
+        or (requirements.resolve() != local_req.resolve() and local_req.read_bytes() != requirements.read_bytes())
     ):
         if progress:
             progress("installing", 15, tr("正在更新依赖…"))
         _install_requirements(requirements, uv=uv, runner=runner, environ=environ)
+    target_python = _target_python()
+    install_env = _clean_install_env(environ)
     command = (
-        [str(uv), "pip", "install", "--python", sys.executable, "--break-system-packages", "--no-deps", "--force-reinstall", str(wheel)]
-        if uv else [sys.executable, "-m", "pip", "install", "--break-system-packages", "--no-deps", "--force-reinstall", str(wheel)]
+        [str(uv), "pip", "install", "--python", target_python, "--break-system-packages", "--offline", "--link-mode=copy", "--cache-dir", str(update_dir / ".uv-cache"), "--no-deps", "--reinstall", str(wheel)]
+        if uv else [target_python, "-m", "pip", "install", "--break-system-packages", "--no-index", "--no-deps", "--force-reinstall", str(wheel)]
     )
     if progress:
         progress("installing", 60, tr("正在安装 FireFlyCCW wheel…"))
-    try:
-        _run(command, runner=runner, env=environ)
-    except Exception as error:
-        raise UpdateError(tr("FireFlyCCW wheel 安装失败。")) from error
+    install_error = None
+    for attempt in range(3):
+        try:
+            _run(command, runner=runner, env=install_env)
+            install_error = None
+            break
+        except Exception as error:
+            install_error = error
+            if attempt < 2 and _lock_failure(error):
+                import time
+                time.sleep(0.5)
+            else:
+                break
+    if install_error is not None and (uv is None or shutil.which("pip", path=install_env.get("PATH"))):
+        fallback = [target_python, "-m", "pip", "install", "--break-system-packages", "--no-index", "--no-deps", "--force-reinstall", str(wheel)]
+        try:
+            _run(fallback, runner=runner, env=install_env)
+            install_error = None
+        except Exception as error:
+            install_error = error
+    if install_error is not None:
+        reason = _format_command_error(install_error)
+        if app_root is None or not app_root.is_dir():
+            raise UpdateError(tr("FireFlyCCW wheel 安装失败：{value1}", value1=reason)) from install_error
+        destination = _safe_child(app_root, wheel.name)
+        _atomic_copy(wheel, destination)
+        for old in app_root.glob("fireflyccw-*.whl"):
+            if old != destination:
+                old.unlink(missing_ok=True)
+        if requirements is not None and requirements.resolve() != _safe_child(app_root, local_req.name).resolve():
+            _atomic_copy(requirements, _safe_child(app_root, local_req.name))
+        stamp_req = requirements or (local_req if local_req.is_file() else None)
+        stamp = _package_stamp(manifest["version"], destination, stamp_req)
+        for name, content in (
+            ("package-stamp.txt", stamp + "\r\n"),
+            ("pending-wheel.txt", wheel.name + "\r\n"),
+        ):
+            target = _safe_child(app_root, name)
+            temporary = target.with_name(f".{target.name}.tmp")
+            try:
+                temporary.write_bytes(content.encode("ascii"))
+                os.replace(temporary, target)
+            except OSError as error:
+                temporary.unlink(missing_ok=True)
+                raise UpdateError(tr("写入待安装更新标记失败。")) from error
+        if progress:
+            progress("completed", 100, tr("已准备好 v{value1} 更新包，重启后将自动完成安装。", value1=manifest['version']))
+        return {
+            "ok": True,
+            "version": manifest["version"],
+            "message": tr("已准备好 v{value1} 更新包，请点击重启自动完成安装。", value1=manifest['version']),
+            "restart_required": True,
+            "deferred": True,
+            "update_dir": str(update_dir),
+        }
     if progress:
         progress("installing", 90, tr("正在同步启动包元数据…"))
     if app_root is not None and app_root.is_dir():
+        (app_root / "pending-wheel.txt").unlink(missing_ok=True)
         destination = _safe_child(app_root, wheel.name)
         _atomic_copy(wheel, destination)
         for old in app_root.glob("fireflyccw-*.whl"):
@@ -573,7 +746,7 @@ def apply_hot_update(
                     old.unlink(missing_ok=True)
                 except OSError as error:
                     raise UpdateError(tr("清理旧版 wheel 失败。")) from error
-        if requirements is not None:
+        if requirements is not None and requirements.resolve() != _safe_child(app_root, local_req.name).resolve():
             _atomic_copy(requirements, _safe_child(app_root, local_req.name))
         stamp_req = requirements or (local_req if local_req.is_file() else None)
         stamp = _package_stamp(manifest["version"], destination, stamp_req)
