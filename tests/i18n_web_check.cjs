@@ -66,6 +66,7 @@ function fakeDocument(children) {
   const doc = {
     nodeType: 9,
     childNodes: [],
+    documentElement: { lang: "zh-CN" },
     createTreeWalker(root) {
       const nodes = collectTextNodes(root);
       let index = 0;
@@ -223,6 +224,35 @@ function assertEqual(actual, expected, label) {
     assertEqual(search.getAttribute("placeholder"), "搜索会话"));
   check("zh-CN restores the aria-label attribute", () =>
     assertEqual(icon.getAttribute("aria-label"), "保存"));
+}
+
+// 6b. an attribute the app updates after load keeps its new value.
+{
+  const search = element("input", {
+    placeholder: "搜索会话",
+    "data-i18n-placeholder": "",
+  });
+  const fly = load(fakeDocument([element("div", {}, [search])]));
+  fly.setCatalog({ language: "en-US", catalog: CATALOG });
+  fly.apply();
+  check("dynamic attribute is translated once", () =>
+    assertEqual(search.getAttribute("placeholder"), "Search conversations"));
+  search.setAttribute("placeholder", "Describe the next scene…");
+  fly.apply();
+  check("re-applying does not clobber an attribute set after load", () =>
+    assertEqual(search.getAttribute("placeholder"), "Describe the next scene…"));
+}
+
+// 6c. the document language follows the catalog.
+{
+  const doc = fakeDocument([element("div")]);
+  const fly = load(doc);
+  fly.setCatalog({ language: "en-US", catalog: CATALOG });
+  check("setCatalog marks the document as English", () =>
+    assertEqual(doc.documentElement.lang, "en-US"));
+  fly.setCatalog({ language: "zh-CN" });
+  check("setCatalog marks the document as Chinese", () =>
+    assertEqual(doc.documentElement.lang, "zh-CN"));
 }
 
 // 7. skipped regions and content-free documents.

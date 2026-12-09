@@ -32,7 +32,7 @@ class ReadingBridge(QObject):
 
     @classmethod
     def _error(cls, error):
-        return cls._json({"ok": False, "error": str(error)})
+        return cls._json({"ok": False, "error": tr(str(error))})
 
     def _project(self):
         if getattr(self.owner, "mode", None) != "writing":

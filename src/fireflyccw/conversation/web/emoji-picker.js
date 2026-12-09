@@ -1,4 +1,5 @@
 (() => {
+  const t = window.FlyI18n.t;
   const RECENT_KEY = "fireflyccw.emoji.recent.v1";
   const MAX_RECENT = 24;
   const STICKER_TOKEN_RE = /\[\[sticker:([a-z0-9_-]+)\]\]/g;
@@ -6,98 +7,98 @@
   const FIREFLY_STICKERS = [
     {
       id: "happy",
-      label: "开心",
-      name: "流萤 开心 耶 微笑 比耶 happy cheer smile",
+      label: "开心", // i18n: keep (sticker label)
+      name: "流萤 开心 耶 微笑 比耶 happy cheer smile", // i18n: keep (sticker search keywords)
       src: "assets/stickers/firefly_happy.png",
     },
     {
       id: "cake",
-      label: "吃蛋糕卷",
-      name: "流萤 吃蛋糕 橡木蛋糕卷 甜点 好吃 饿 cake dessert",
+      label: "吃蛋糕卷", // i18n: keep (sticker label)
+      name: "流萤 吃蛋糕 橡木蛋糕卷 甜点 好吃 饿 cake dessert", // i18n: keep (sticker search keywords)
       src: "assets/stickers/firefly_cake.png",
     },
     {
       id: "cat",
-      label: "猫耳卖萌",
-      name: "流萤 猫耳 喵 卖萌 可爱 小猫 cat cute meow",
+      label: "猫耳卖萌", // i18n: keep (sticker label)
+      name: "流萤 猫耳 喵 卖萌 可爱 小猫 cat cute meow", // i18n: keep (sticker search keywords)
       src: "assets/stickers/firefly_cat.png",
     },
     {
       id: "thinking",
-      label: "歪头思考",
-      name: "流萤 思考 疑惑 问号 想想 think curious",
+      label: "歪头思考", // i18n: keep (sticker label)
+      name: "流萤 思考 疑惑 问号 想想 think curious", // i18n: keep (sticker search keywords)
       src: "assets/stickers/firefly_thinking.png",
     },
     {
       id: "sweat",
-      label: "慌张擦汗",
-      name: "流萤 擦汗 慌张 尴尬 糟糕 累 sweat oops",
+      label: "慌张擦汗", // i18n: keep (sticker label)
+      name: "流萤 擦汗 慌张 尴尬 糟糕 累 sweat oops", // i18n: keep (sticker search keywords)
       src: "assets/stickers/firefly_sweat.png",
     },
     {
       id: "cry",
-      label: "委屈泪目",
-      name: "流萤 委屈 哭 泪目 难过 可怜 cry sad",
+      label: "委屈泪目", // i18n: keep (sticker label)
+      name: "流萤 委屈 哭 泪目 难过 可怜 cry sad", // i18n: keep (sticker search keywords)
       src: "assets/stickers/firefly_cry.png",
     },
     {
       id: "sunglasses",
-      label: "墨镜耍帅",
-      name: "流萤 墨镜 酷 帅 点赞 sunglasses cool",
+      label: "墨镜耍帅", // i18n: keep (sticker label)
+      name: "流萤 墨镜 酷 帅 点赞 sunglasses cool", // i18n: keep (sticker search keywords)
       src: "assets/stickers/firefly_sunglasses.png",
     },
     {
       id: "ignite",
-      label: "点燃星海",
-      name: "流萤 点燃星海 加油 燃起来 努力 战斗 萨姆 ignite fire",
+      label: "点燃星海", // i18n: keep (sticker label)
+      name: "流萤 点燃星海 加油 燃起来 努力 战斗 萨姆 ignite fire", // i18n: keep (sticker search keywords)
       src: "assets/stickers/firefly_ignite.png",
     },
     {
       id: "love",
-      label: "比心",
-      name: "流萤 比心 喜欢 爱心 贴贴 温暖 love heart",
+      label: "比心", // i18n: keep (sticker label)
+      name: "流萤 比心 喜欢 爱心 贴贴 温暖 love heart", // i18n: keep (sticker search keywords)
       src: "assets/stickers/firefly_love.png",
     },
     {
       id: "sleepy",
-      label: "困困晚安",
-      name: "流萤 困 睡觉 晚安 打哈欠 揉眼睛 sleepy goodnight",
+      label: "困困晚安", // i18n: keep (sticker label)
+      name: "流萤 困 睡觉 晚安 打哈欠 揉眼睛 sleepy goodnight", // i18n: keep (sticker search keywords)
       src: "assets/stickers/firefly_sleepy.png",
     },
     {
       id: "angry",
-      label: "鼓腮生气",
-      name: "流萤 生气 鼓腮 哼 不开心 气呼呼 angry pout",
+      label: "鼓腮生气", // i18n: keep (sticker label)
+      name: "流萤 生气 鼓腮 哼 不开心 气呼呼 angry pout", // i18n: keep (sticker search keywords)
       src: "assets/stickers/firefly_angry.png",
     },
     {
       id: "shock",
-      label: "震惊呆愣",
-      name: "流萤 震惊 呆愣 惊讶 居然 意外 shock surprised",
+      label: "震惊呆愣", // i18n: keep (sticker label)
+      name: "流萤 震惊 呆愣 惊讶 居然 意外 shock surprised", // i18n: keep (sticker search keywords)
       src: "assets/stickers/firefly_shock.png",
     },
     {
       id: "shy",
-      label: "害羞捂脸",
-      name: "流萤 害羞 脸红 捂脸 不好意思 shy blush",
+      label: "害羞捂脸", // i18n: keep (sticker label)
+      name: "流萤 害羞 脸红 捂脸 不好意思 shy blush", // i18n: keep (sticker search keywords)
       src: "assets/stickers/firefly_shy.png",
     },
     {
       id: "tea",
-      label: "喝热茶",
-      name: "流萤 喝茶 热茶 休息 放松 歇会儿 tea relax",
+      label: "喝热茶", // i18n: keep (sticker label)
+      name: "流萤 喝茶 热茶 休息 放松 歇会儿 tea relax", // i18n: keep (sticker search keywords)
       src: "assets/stickers/firefly_tea.png",
     },
     {
       id: "notebook",
-      label: "记手账",
-      name: "流萤 手账 记笔记 写日记 认真 notebook journal",
+      label: "记手账", // i18n: keep (sticker label)
+      name: "流萤 手账 记笔记 写日记 认真 notebook journal", // i18n: keep (sticker search keywords)
       src: "assets/stickers/firefly_notebook.png",
     },
     {
       id: "wave",
-      label: "挥手打招呼",
-      name: "流萤 你好 挥手 嗨 拜拜 再见 wave hi bye",
+      label: "挥手打招呼", // i18n: keep (sticker label)
+      name: "流萤 你好 挥手 嗨 拜拜 再见 wave hi bye", // i18n: keep (sticker search keywords)
       src: "assets/stickers/firefly_wave.png",
     },
   ];
@@ -113,143 +114,143 @@
   }));
 
   const CATEGORIES = [
-    { id: "recent", label: "最近", layout: "emoji", items: [] },
-    { id: "stickers", label: "流萤贴图", layout: "sticker", items: STICKER_ITEMS },
+    { id: "recent", label: "最近", layout: "emoji", items: [] }, // i18n: keep (sticker label)
+    { id: "stickers", label: "流萤贴图", layout: "sticker", items: STICKER_ITEMS }, // i18n: keep (sticker label)
     {
       id: "frequent",
-      label: "常用",
+      label: "常用", // i18n: keep (sticker label)
       layout: "emoji",
       items: [
-        { text: "😊", name: "微笑 开心 happy smile" },
-        { text: "😄", name: "大笑 高兴 laugh joy" },
-        { text: "😆", name: "嘻嘻 哈哈 grin" },
-        { text: "🥰", name: "喜欢 温暖 可爱 love cute" },
-        { text: "🥹", name: "感动 泪目 委屈 touched" },
-        { text: "😅", name: "擦汗 尴尬 累 sweat oops" },
-        { text: "🤔", name: "思考 疑问 think" },
-        { text: "😮", name: "惊讶 意外 wow surprised" },
-        { text: "😳", name: "害羞 脸红 blush shy" },
-        { text: "😢", name: "难过 伤心 sad" },
-        { text: "😭", name: "大哭 哭泣 cry" },
-        { text: "😤", name: "生气 哼 鼓劲 angry hmph" },
-        { text: "🙄", name: "无语 白眼 speechless" },
-        { text: "😴", name: "困 睡觉 晚安 sleep" },
-        { text: "🫠", name: "融化 累瘫 melt" },
-        { text: "😌", name: "安心 释然 relieved" },
-        { text: "🫶", name: "比心 感谢 heart hands" },
-        { text: "👍", name: "点赞 很棒 good thumbs up" },
-        { text: "🙌", name: "欢呼 太好了 cheer" },
-        { text: "🙏", name: "拜托 谢谢 please thanks" },
-        { text: "✨", name: "闪耀 星星 火萤 sparkle star firefly" },
-        { text: "🌙", name: "月亮 夜空 晚安 moon night" },
-        { text: "🔥", name: "燃烧 点燃星海 燃起来 fire ignite" },
-        { text: "🍰", name: "蛋糕 橡木蛋糕卷 甜点 cake dessert" },
+        { text: "😊", name: "微笑 开心 happy smile" }, // i18n: keep (sticker search keywords)
+        { text: "😄", name: "大笑 高兴 laugh joy" }, // i18n: keep (sticker search keywords)
+        { text: "😆", name: "嘻嘻 哈哈 grin" }, // i18n: keep (sticker search keywords)
+        { text: "🥰", name: "喜欢 温暖 可爱 love cute" }, // i18n: keep (sticker search keywords)
+        { text: "🥹", name: "感动 泪目 委屈 touched" }, // i18n: keep (sticker search keywords)
+        { text: "😅", name: "擦汗 尴尬 累 sweat oops" }, // i18n: keep (sticker search keywords)
+        { text: "🤔", name: "思考 疑问 think" }, // i18n: keep (sticker search keywords)
+        { text: "😮", name: "惊讶 意外 wow surprised" }, // i18n: keep (sticker search keywords)
+        { text: "😳", name: "害羞 脸红 blush shy" }, // i18n: keep (sticker search keywords)
+        { text: "😢", name: "难过 伤心 sad" }, // i18n: keep (sticker search keywords)
+        { text: "😭", name: "大哭 哭泣 cry" }, // i18n: keep (sticker search keywords)
+        { text: "😤", name: "生气 哼 鼓劲 angry hmph" }, // i18n: keep (sticker search keywords)
+        { text: "🙄", name: "无语 白眼 speechless" }, // i18n: keep (sticker search keywords)
+        { text: "😴", name: "困 睡觉 晚安 sleep" }, // i18n: keep (sticker search keywords)
+        { text: "🫠", name: "融化 累瘫 melt" }, // i18n: keep (sticker search keywords)
+        { text: "😌", name: "安心 释然 relieved" }, // i18n: keep (sticker search keywords)
+        { text: "🫶", name: "比心 感谢 heart hands" }, // i18n: keep (sticker search keywords)
+        { text: "👍", name: "点赞 很棒 good thumbs up" }, // i18n: keep (sticker search keywords)
+        { text: "🙌", name: "欢呼 太好了 cheer" }, // i18n: keep (sticker search keywords)
+        { text: "🙏", name: "拜托 谢谢 please thanks" }, // i18n: keep (sticker search keywords)
+        { text: "✨", name: "闪耀 星星 火萤 sparkle star firefly" }, // i18n: keep (sticker search keywords)
+        { text: "🌙", name: "月亮 夜空 晚安 moon night" }, // i18n: keep (sticker search keywords)
+        { text: "🔥", name: "燃烧 点燃星海 燃起来 fire ignite" }, // i18n: keep (sticker search keywords)
+        { text: "🍰", name: "蛋糕 橡木蛋糕卷 甜点 cake dessert" }, // i18n: keep (sticker search keywords)
       ],
     },
     {
       id: "faces",
-      label: "表情",
+      label: "表情", // i18n: keep (sticker label)
       layout: "emoji",
       items: [
-        { text: "🙂", name: "轻笑 微笑 slight smile" },
-        { text: "😉", name: "眨眼 俏皮 wink" },
-        { text: "😁", name: "露齿笑 开心 beam" },
-        { text: "😋", name: "好吃 馋 甜点 yummy" },
-        { text: "😎", name: "墨镜 酷 帅 sunglasses cool" },
-        { text: "🥳", name: "庆祝 派对 party" },
-        { text: "🤗", name: "抱抱 拥抱 hug" },
-        { text: "🤭", name: "偷笑 捂嘴 giggle" },
-        { text: "🤫", name: "嘘 秘密 shh" },
-        { text: "🤨", name: "挑眉 怀疑 eyebrow" },
-        { text: "😐", name: "呆愣 面无表情 blank" },
-        { text: "😶", name: "沉默 无言 silent" },
-        { text: "😏", name: "得意 坏笑 smirk" },
-        { text: "😔", name: "失落 低落 pensive" },
-        { text: "😞", name: "沮丧 失望 disappointed" },
-        { text: "😣", name: "苦恼 纠结 persevere" },
-        { text: "😩", name: "好累 疲惫 weary" },
-        { text: "🥺", name: "可怜 拜托 pleading" },
-        { text: "😠", name: "发火 气人 angry" },
-        { text: "🤯", name: "震惊 炸裂 mind blown" },
-        { text: "😱", name: "吓一跳 惊呆 scream" },
-        { text: "😨", name: "害怕 慌 fearful" },
-        { text: "🤒", name: "生病 发烧 sick" },
-        { text: "🤧", name: "打喷嚏 感冒 sneeze" },
-        { text: "👋", name: "挥手 你好 再见 wave hi bye" },
-        { text: "👌", name: "好的 没问题 ok" },
-        { text: "✌️", name: "耶 胜利 peace" },
-        { text: "💪", name: "加油 努力 fight" },
-        { text: "👏", name: "鼓掌 夸夸 clap" },
-        { text: "🤝", name: "握手 合作 handshake" },
-        { text: "❤️", name: "爱心 喜欢 heart love" },
-        { text: "💕", name: "心动 贴贴 hearts" },
+        { text: "🙂", name: "轻笑 微笑 slight smile" }, // i18n: keep (sticker search keywords)
+        { text: "😉", name: "眨眼 俏皮 wink" }, // i18n: keep (sticker search keywords)
+        { text: "😁", name: "露齿笑 开心 beam" }, // i18n: keep (sticker search keywords)
+        { text: "😋", name: "好吃 馋 甜点 yummy" }, // i18n: keep (sticker search keywords)
+        { text: "😎", name: "墨镜 酷 帅 sunglasses cool" }, // i18n: keep (sticker search keywords)
+        { text: "🥳", name: "庆祝 派对 party" }, // i18n: keep (sticker search keywords)
+        { text: "🤗", name: "抱抱 拥抱 hug" }, // i18n: keep (sticker search keywords)
+        { text: "🤭", name: "偷笑 捂嘴 giggle" }, // i18n: keep (sticker search keywords)
+        { text: "🤫", name: "嘘 秘密 shh" }, // i18n: keep (sticker search keywords)
+        { text: "🤨", name: "挑眉 怀疑 eyebrow" }, // i18n: keep (sticker search keywords)
+        { text: "😐", name: "呆愣 面无表情 blank" }, // i18n: keep (sticker search keywords)
+        { text: "😶", name: "沉默 无言 silent" }, // i18n: keep (sticker search keywords)
+        { text: "😏", name: "得意 坏笑 smirk" }, // i18n: keep (sticker search keywords)
+        { text: "😔", name: "失落 低落 pensive" }, // i18n: keep (sticker search keywords)
+        { text: "😞", name: "沮丧 失望 disappointed" }, // i18n: keep (sticker search keywords)
+        { text: "😣", name: "苦恼 纠结 persevere" }, // i18n: keep (sticker search keywords)
+        { text: "😩", name: "好累 疲惫 weary" }, // i18n: keep (sticker search keywords)
+        { text: "🥺", name: "可怜 拜托 pleading" }, // i18n: keep (sticker search keywords)
+        { text: "😠", name: "发火 气人 angry" }, // i18n: keep (sticker search keywords)
+        { text: "🤯", name: "震惊 炸裂 mind blown" }, // i18n: keep (sticker search keywords)
+        { text: "😱", name: "吓一跳 惊呆 scream" }, // i18n: keep (sticker search keywords)
+        { text: "😨", name: "害怕 慌 fearful" }, // i18n: keep (sticker search keywords)
+        { text: "🤒", name: "生病 发烧 sick" }, // i18n: keep (sticker search keywords)
+        { text: "🤧", name: "打喷嚏 感冒 sneeze" }, // i18n: keep (sticker search keywords)
+        { text: "👋", name: "挥手 你好 再见 wave hi bye" }, // i18n: keep (sticker search keywords)
+        { text: "👌", name: "好的 没问题 ok" }, // i18n: keep (sticker search keywords)
+        { text: "✌️", name: "耶 胜利 peace" }, // i18n: keep (sticker search keywords)
+        { text: "💪", name: "加油 努力 fight" }, // i18n: keep (sticker search keywords)
+        { text: "👏", name: "鼓掌 夸夸 clap" }, // i18n: keep (sticker search keywords)
+        { text: "🤝", name: "握手 合作 handshake" }, // i18n: keep (sticker search keywords)
+        { text: "❤️", name: "爱心 喜欢 heart love" }, // i18n: keep (sticker search keywords)
+        { text: "💕", name: "心动 贴贴 hearts" }, // i18n: keep (sticker search keywords)
       ],
     },
     {
       id: "firefly",
-      label: "星海与日常",
+      label: "星海与日常", // i18n: keep (sticker label)
       layout: "emoji",
       items: [
-        { text: "✨", name: "萤火 闪亮 sparkle firefly" },
-        { text: "🌟", name: "星星 星海 glowing star" },
-        { text: "⭐", name: "星光 star" },
-        { text: "🌠", name: "流星 许愿 shooting star" },
-        { text: "🌌", name: "银河 星海 milky way" },
-        { text: "🌙", name: "弯月 夜晚 moon" },
-        { text: "🔥", name: "点燃星海 火焰 fire" },
-        { text: "🦋", name: "蝴蝶 轻盈 butterfly" },
-        { text: "🍃", name: "晚风 树叶 breeze leaf" },
-        { text: "🌸", name: "樱花 春日手信 sakura flower" },
-        { text: "🌻", name: "向日葵 阳光 sunflower" },
-        { text: "🌈", name: "彩虹 晴天 rainbow" },
-        { text: "🌧️", name: "下雨 雨天 rain" },
-        { text: "☀️", name: "太阳 天晴 sun" },
-        { text: "🎇", name: "烟花 庆祝 fireworks" },
-        { text: "🎉", name: "礼花 恭喜 celebration" },
-        { text: "🍰", name: "橡木蛋糕卷 蛋糕 cake" },
-        { text: "🧁", name: "纸杯蛋糕 甜品 cupcake" },
-        { text: "🍮", name: "布丁 甜点 pudding" },
-        { text: "🍓", name: "草莓 水果 strawberry" },
-        { text: "☕", name: "咖啡 提神 coffee" },
-        { text: "🧋", name: "奶茶 饮品 boba tea" },
-        { text: "🍵", name: "热茶 休息 tea" },
-        { text: "🍜", name: "热菜 拉面 吃饭 ramen food" },
-        { text: "🐱", name: "猫耳 小猫 喵 cat" },
-        { text: "🐾", name: "猫爪 脚印 paw" },
-        { text: "📖", name: "手账 看书 笔记 notebook book" },
-        { text: "💌", name: "信笺 手信 letter" },
-        { text: "🎧", name: "耳机 听歌 music" },
-        { text: "🎮", name: "游戏 玩游戏 game" },
-        { text: "💻", name: "电脑 写代码 laptop code" },
-        { text: "🎀", name: "蝴蝶结 礼物 ribbon" },
+        { text: "✨", name: "萤火 闪亮 sparkle firefly" }, // i18n: keep (sticker search keywords)
+        { text: "🌟", name: "星星 星海 glowing star" }, // i18n: keep (sticker search keywords)
+        { text: "⭐", name: "星光 star" }, // i18n: keep (sticker search keywords)
+        { text: "🌠", name: "流星 许愿 shooting star" }, // i18n: keep (sticker search keywords)
+        { text: "🌌", name: "银河 星海 milky way" }, // i18n: keep (sticker search keywords)
+        { text: "🌙", name: "弯月 夜晚 moon" }, // i18n: keep (sticker search keywords)
+        { text: "🔥", name: "点燃星海 火焰 fire" }, // i18n: keep (sticker search keywords)
+        { text: "🦋", name: "蝴蝶 轻盈 butterfly" }, // i18n: keep (sticker search keywords)
+        { text: "🍃", name: "晚风 树叶 breeze leaf" }, // i18n: keep (sticker search keywords)
+        { text: "🌸", name: "樱花 春日手信 sakura flower" }, // i18n: keep (sticker search keywords)
+        { text: "🌻", name: "向日葵 阳光 sunflower" }, // i18n: keep (sticker search keywords)
+        { text: "🌈", name: "彩虹 晴天 rainbow" }, // i18n: keep (sticker search keywords)
+        { text: "🌧️", name: "下雨 雨天 rain" }, // i18n: keep (sticker search keywords)
+        { text: "☀️", name: "太阳 天晴 sun" }, // i18n: keep (sticker search keywords)
+        { text: "🎇", name: "烟花 庆祝 fireworks" }, // i18n: keep (sticker search keywords)
+        { text: "🎉", name: "礼花 恭喜 celebration" }, // i18n: keep (sticker search keywords)
+        { text: "🍰", name: "橡木蛋糕卷 蛋糕 cake" }, // i18n: keep (sticker search keywords)
+        { text: "🧁", name: "纸杯蛋糕 甜品 cupcake" }, // i18n: keep (sticker search keywords)
+        { text: "🍮", name: "布丁 甜点 pudding" }, // i18n: keep (sticker search keywords)
+        { text: "🍓", name: "草莓 水果 strawberry" }, // i18n: keep (sticker search keywords)
+        { text: "☕", name: "咖啡 提神 coffee" }, // i18n: keep (sticker search keywords)
+        { text: "🧋", name: "奶茶 饮品 boba tea" }, // i18n: keep (sticker search keywords)
+        { text: "🍵", name: "热茶 休息 tea" }, // i18n: keep (sticker search keywords)
+        { text: "🍜", name: "热菜 拉面 吃饭 ramen food" }, // i18n: keep (sticker search keywords)
+        { text: "🐱", name: "猫耳 小猫 喵 cat" }, // i18n: keep (sticker search keywords)
+        { text: "🐾", name: "猫爪 脚印 paw" }, // i18n: keep (sticker search keywords)
+        { text: "📖", name: "手账 看书 笔记 notebook book" }, // i18n: keep (sticker search keywords)
+        { text: "💌", name: "信笺 手信 letter" }, // i18n: keep (sticker search keywords)
+        { text: "🎧", name: "耳机 听歌 music" }, // i18n: keep (sticker search keywords)
+        { text: "🎮", name: "游戏 玩游戏 game" }, // i18n: keep (sticker search keywords)
+        { text: "💻", name: "电脑 写代码 laptop code" }, // i18n: keep (sticker search keywords)
+        { text: "🎀", name: "蝴蝶结 礼物 ribbon" }, // i18n: keep (sticker search keywords)
       ],
     },
     {
       id: "kaomoji",
-      label: "颜文字",
+      label: "颜文字", // i18n: keep (sticker label)
       layout: "kaomoji",
       items: [
-        { text: "(´▽｀)", name: "微笑 温柔 开心 smile", kaomoji: true },
-        { text: "(｡•̀ᴗ-)✧", name: "俏皮 眨眼 wink", kaomoji: true },
-        { text: "(๑•̀ㅂ•́)و✧", name: "加油 干劲 fight", kaomoji: true },
-        { text: "(｡◕‿◕｡)", name: "期待 乖巧 cute", kaomoji: true },
-        { text: "ヽ(✿ﾟ▽ﾟ)ノ", name: "开心 撒花 happy", kaomoji: true },
-        { text: "ヾ(≧▽≦*)o", name: "超开心 欢呼 excited", kaomoji: true },
-        { text: "(*/ω＼*)", name: "害羞 捂脸 shy", kaomoji: true },
-        { text: "(〃∀〃)", name: "脸红 心动 blush", kaomoji: true },
-        { text: "(=^･ω･^=)", name: "小猫 猫耳 喵 cat", kaomoji: true },
-        { text: "(´・ω・｀)", name: "委屈 失落 sad", kaomoji: true },
-        { text: "(｡•́︿•̀｡)", name: "难过 撇嘴 upset", kaomoji: true },
-        { text: "(つд⊂)", name: "揉眼 哭泣 cry", kaomoji: true },
-        { text: "QAQ", name: "泪目 难受 cry qaq", kaomoji: true },
-        { text: "(>_<)", name: "糟糕 尴尬 oops", kaomoji: true },
-        { text: "(；′⌒`)", name: "叹气 苦恼 sigh", kaomoji: true },
-        { text: "(°ー°〃)", name: "呆愣 擦汗 blank sweat", kaomoji: true },
-        { text: "(；一_一)", name: "无语 嫌弃 speechless", kaomoji: true },
-        { text: "(ง •̀_•́)ง", name: "努力 冲呀 cheer", kaomoji: true },
-        { text: "(´-ω-`)", name: "安静 困 休息 sleepy", kaomoji: true },
-        { text: "( ・∀・)", name: "轻松 淡定 calm", kaomoji: true },
-        { text: "o(*￣▽￣*)ブ", name: "得意 开心 proud", kaomoji: true },
+        { text: "(´▽｀)", name: "微笑 温柔 开心 smile", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "(｡•̀ᴗ-)✧", name: "俏皮 眨眼 wink", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "(๑•̀ㅂ•́)و✧", name: "加油 干劲 fight", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "(｡◕‿◕｡)", name: "期待 乖巧 cute", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "ヽ(✿ﾟ▽ﾟ)ノ", name: "开心 撒花 happy", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "ヾ(≧▽≦*)o", name: "超开心 欢呼 excited", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "(*/ω＼*)", name: "害羞 捂脸 shy", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "(〃∀〃)", name: "脸红 心动 blush", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "(=^･ω･^=)", name: "小猫 猫耳 喵 cat", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "(´・ω・｀)", name: "委屈 失落 sad", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "(｡•́︿•̀｡)", name: "难过 撇嘴 upset", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "(つд⊂)", name: "揉眼 哭泣 cry", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "QAQ", name: "泪目 难受 cry qaq", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "(>_<)", name: "糟糕 尴尬 oops", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "(；′⌒`)", name: "叹气 苦恼 sigh", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "(°ー°〃)", name: "呆愣 擦汗 blank sweat", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "(；一_一)", name: "无语 嫌弃 speechless", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "(ง •̀_•́)ง", name: "努力 冲呀 cheer", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "(´-ω-`)", name: "安静 困 休息 sleepy", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "( ・∀・)", name: "轻松 淡定 calm", kaomoji: true }, // i18n: keep (sticker search keywords)
+        { text: "o(*￣▽￣*)ブ", name: "得意 开心 proud", kaomoji: true }, // i18n: keep (sticker search keywords)
       ],
     },
   ];
@@ -318,7 +319,7 @@
   function formatStickerPreview(text) {
     return String(text || "").replace(STICKER_TOKEN_RE, (full, id) => {
       const sticker = STICKER_BY_ID.get(id);
-      return sticker ? `[流萤 · ${sticker.label}]` : full;
+      return sticker ? t("[流萤 · {label}]", {label: t(sticker.label)}) : full;
     });
   }
 
@@ -368,8 +369,8 @@
         const img = document.createElement("img");
         img.className = "chat-sticker-img";
         img.src = seg.sticker.src;
-        img.alt = `流萤贴图：${seg.sticker.label}`;
-        img.title = `流萤 · ${seg.sticker.label}`;
+        img.alt = t("流萤贴图：{label}", {label: t(seg.sticker.label)});
+        img.title = t("流萤 · {label}", {label: t(seg.sticker.label)});
         img.draggable = false;
         figure.append(img);
         stickerRow.append(figure);
@@ -442,7 +443,7 @@
         btn.setAttribute("role", "tab");
         btn.dataset.emojiTab = category.id;
         btn.setAttribute("aria-selected", String(!hasQuery && activeCategory === category.id));
-        btn.textContent = category.label;
+        btn.textContent = t(category.label);
         btn.onclick = () => {
           if (searchInput) searchInput.value = "";
           activeCategory = category.id;
@@ -454,9 +455,9 @@
     }
 
     function labelFor(item) {
-      if (item.sticker) return `流萤 · ${item.label}`;
+      if (item.sticker) return t("流萤 · {label}", {label: t(item.label)});
       const chinese = (item.name || "").split(/\s+/).filter(token => !/^[a-z0-9_-]+$/i.test(token));
-      return chinese.length ? chinese.slice(0, 2).join(" · ") : item.text;
+      return chinese.length ? chinese.slice(0, 2).map(token => t(token)).join(" · ") : item.text;
     }
 
     function itemsForDisplay() {
@@ -470,7 +471,7 @@
         return {
           items: matched,
           layout: allStickers ? "sticker" : allKaomoji ? "kaomoji" : "emoji",
-          emptyText: "没有找到匹配的表情或贴图，换个关键词试试。",
+          emptyText: t("没有找到匹配的表情或贴图，换个关键词试试。"),
         };
       }
       if (activeCategory === "recent") {
@@ -480,14 +481,14 @@
         return {
           items: recentItems,
           layout: allStickers ? "sticker" : allKaomoji ? "kaomoji" : "emoji",
-          emptyText: "还没有最近使用的表情，去“流萤贴图”或“常用”里挑一个吧。",
+          emptyText: t("还没有最近使用的表情，去“流萤贴图”或“常用”里挑一个吧。"),
         };
       }
       const category = CATEGORIES.find(item => item.id === activeCategory) || CATEGORIES[1];
       return {
         items: category.items,
         layout: category.layout,
-        emptyText: "暂无表情。",
+        emptyText: t("暂无表情。"),
       };
     }
 
@@ -495,7 +496,9 @@
       const { items, layout, emptyText } = itemsForDisplay();
       grid.dataset.layout = layout;
       if (hint) {
-        hint.textContent = layout === "sticker" ? "点击直发 · Shift 插入" : "按住 Shift 连选";
+        hint.textContent = layout === "sticker"
+          ? t("点击直发 · Shift 插入")
+          : t("按住 Shift 连选");
       }
       grid.replaceChildren();
       if (!items.length) {
@@ -519,15 +522,15 @@
           thumb.draggable = false;
           const cap = document.createElement("span");
           cap.className = "emoji-sticker-label";
-          cap.textContent = item.label;
+          cap.textContent = t(item.label);
           btn.append(thumb, cap);
-          btn.title = `${caption}（点击直接发送，Shift+点击插入输入框）`;
-          btn.setAttribute("aria-label", `发送贴图 ${caption}`);
+          btn.title = t("{caption}（点击直接发送，Shift+点击插入输入框）", {caption});
+          btn.setAttribute("aria-label", t("发送贴图 {caption}", {caption}));
         } else {
           btn.className = item.kaomoji ? "emoji-item is-kaomoji" : "emoji-item";
           btn.textContent = item.text;
           btn.title = `${item.text} ${caption}`;
-          btn.setAttribute("aria-label", `插入表情 ${caption}`);
+          btn.setAttribute("aria-label", t("插入表情 {caption}", {caption}));
         }
 
         const previewLabel = item.sticker ? caption : `${item.text} ${caption}`;
@@ -576,7 +579,7 @@
       isOpen = true;
       popover.hidden = false;
       trigger.setAttribute("aria-expanded", "true");
-      if (preview) preview.textContent = "挑一个表情或贴图发给流萤";
+      if (preview) preview.textContent = t("挑一个表情或贴图发给流萤");
       renderTabs();
       renderGrid();
       if (searchInput) {

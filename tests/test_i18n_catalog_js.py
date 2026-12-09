@@ -35,6 +35,7 @@ SWEPT = (
     "code.js",
     "review.js",
     "workspace.js",
+    "emoji-picker.js",
 )
 
 # Product identifiers (model ids, tool names) that must never be translated.

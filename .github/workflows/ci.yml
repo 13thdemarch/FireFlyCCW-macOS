@@ -26,6 +26,12 @@ jobs:
       - run: node --check src/fireflyccw/conversation/web/app.js
       - run: node --check src/fireflyccw/conversation/web/ambient-effects.js
       - run: node --check src/fireflyccw/conversation/web/avatar-particles.js
+      - run: node --check src/fireflyccw/conversation/web/i18n.js
+      - run: node --check src/fireflyccw/conversation/web/emoji-picker.js
+      - name: Test i18n catalogue, sinks and runtime
+        run: uv run --locked pytest tests/test_check_i18n.py tests/test_i18n_assistant_language.py tests/test_i18n_bridge_errors.py tests/test_i18n_catalog_js.py tests/test_i18n_catalog_web.py tests/test_i18n_core.py tests/test_i18n_preferences.py tests/test_i18n_sinks.py tests/test_i18n_switch.py tests/test_i18n_web.py -q
+      - run: node tests/i18n_switch_check.cjs
+      - run: node tests/i18n_web_check.cjs
       - run: uv run --locked fireflyccw check
       - name: Test platform support and macOS window properties
         if: runner.os == 'macOS'

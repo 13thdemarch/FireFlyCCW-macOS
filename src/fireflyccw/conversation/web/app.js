@@ -12,6 +12,8 @@ function revealPageAfterI18n() {
   pageRevealed = true;
   window.clearTimeout(i18nBootFallback);
   document.documentElement.hidden = false;
+  // Focus only works once the page is visible; a hidden document rejects it.
+  $("input")?.focus();
 }
 i18nBootFallback = window.setTimeout(revealPageAfterI18n, 3000);
 window.addEventListener("error", revealPageAfterI18n);
@@ -1514,31 +1516,7 @@ function render(raw) {
   modelLabel.textContent = state.model;
   $("model").title = t("当前模型：{model} · 点击切换", {model: state.model});
   $("notice").textContent = state.notice;
-  const context = state.context || {};
-  const contextStatus = $("context-status");
-  const contextLabel = contextStatus.querySelector(".context-status-label");
-  const contextPercent = contextStatus.querySelector(".context-status-percent");
-  const contextPopover = $("context-status-popover");
-  const used = context.used != null ? formatContext(context.used) : "—";
-  const total = context.total != null ? formatContext(context.total) : t("默认上限");
-  const percent = Number.isFinite(Number(context.percent)) ? Math.max(0, Math.min(100, Number(context.percent))) : 0;
-  const compact = context.used != null && context.total != null
-    ? t("上下文 {used} / {total} · {percent}%", {used, total, percent: context.percent ?? 0})
-    : t("上下文用量暂无法估算");
-  contextLabel.textContent = compact;
-  if (contextPercent) contextPercent.textContent = context.used != null && context.total != null ? `${Math.round(percent)}%` : "";
-  contextStatus.style.setProperty("--context-progress", `${percent}%`);
-  contextStatus.setAttribute("aria-label", t("{label}，点击查看详情", {label: compact}));
-  contextStatus.title = compact;
-  contextPopover.textContent = [
-    t("背景信息窗口："),
-    context.used != null ? t("{percent}% 已用", {percent: context.percent ?? 0}) : t("用量暂无法估算"),
-    context.used != null && context.total != null ? t("已用 {used} 标记，共 {total}", {used, total}) : "",
-    !context.measured ? t("完整指令开销在首次请求后计入。") : "",
-    context.api_input != null ? t("上次请求 API 报告的输入量：{count} tokens。", {count: context.api_input}) : "",
-    context.configured === false ? t("当前上限为本地默认值，请到模型设置中填写 API 实际支持的上下文。") : "",
-  ].filter(Boolean).join("\n");
-  contextPopover.setAttribute("aria-label", contextPopover.textContent);
+  renderContextStatus();
   renderAttachments($("attachments"), state.attachments, true);
   renderHistory();
   const messages = $("messages"), nearBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 100;
@@ -1976,9 +1954,10 @@ function repaintTranslatedSurfaces() {
 function translateSurface(container) {
   if (container && window.FlyI18n) FlyI18n.apply(container);
 }
-// Switch sequence: repaint into Chinese first, then install the catalog and
-// translate the whole document. The other order would translate the nodes and
-// immediately overwrite them with the repainted Chinese source.
+// Switch sequence: install the catalog first, then repaint the surfaces whose
+// text is derived from state so they compose in the new language, and finally
+// translate the rest of the document. The other order would compose English
+// into a Chinese catalog and leave the stale language behind.
 function applyI18nCatalog(payload) {
   let data;
   try {
@@ -1987,8 +1966,9 @@ function applyI18nCatalog(payload) {
     // A corrupt catalog keeps the current language rather than breaking the switch.
     return;
   }
-  repaintTranslatedSurfaces();
   FlyI18n.setCatalog(data);
+  refreshDynamicHints();
+  repaintTranslatedSurfaces();
   FlyI18n.apply();
 }
 function updateStatusText(message, tone = "") {
@@ -3084,6 +3064,42 @@ function renderModelRouting() {
   }
   translateSurface(grid);
 }
+// These hints are written outside the static markup, so a language switch has
+// to recompose them in the new language before the global attribute pass.
+function refreshDynamicHints() {
+  updateCurrentModelLabel();
+  renderReadingMode();
+  renderContextStatus();
+}
+function renderContextStatus() {
+  if (!state) return;
+  const context = state.context || {};
+  const contextStatus = $("context-status");
+  const contextLabel = contextStatus.querySelector(".context-status-label");
+  const contextPercent = contextStatus.querySelector(".context-status-percent");
+  const contextPopover = $("context-status-popover");
+  const used = context.used != null ? formatContext(context.used) : "—";
+  const total = context.total != null ? formatContext(context.total) : t("默认上限");
+  const percent = Number.isFinite(Number(context.percent)) ? Math.max(0, Math.min(100, Number(context.percent))) : 0;
+  const compact = context.used != null && context.total != null
+    ? t("上下文 {used} / {total} · {percent}%", {used, total, percent: context.percent ?? 0})
+    : t("上下文用量暂无法估算");
+  contextLabel.textContent = compact;
+  if (contextPercent) contextPercent.textContent = context.used != null && context.total != null ? `${Math.round(percent)}%` : "";
+  contextStatus.style.setProperty("--context-progress", `${percent}%`);
+  contextStatus.setAttribute("aria-label", t("{label}，点击查看详情", {label: compact}));
+  contextStatus.title = compact;
+  contextPopover.textContent = [
+    t("背景信息窗口："),
+    context.used != null ? t("{percent}% 已用", {percent: context.percent ?? 0}) : t("用量暂无法估算"),
+    context.used != null && context.total != null ? t("已用 {used} 标记，共 {total}", {used, total}) : "",
+    !context.measured ? t("完整指令开销在首次请求后计入。") : "",
+    context.api_input != null ? t("上次请求 API 报告的输入量：{count} tokens。", {count: context.api_input}) : "",
+    context.configured === false ? t("当前上限为本地默认值，请到模型设置中填写 API 实际支持的上下文。") : "",
+  ].filter(Boolean).join("\n");
+  contextPopover.setAttribute("aria-label", contextPopover.textContent);
+}
+
 function updateCurrentModelLabel() {
   const label = $("model")?.querySelector(".model-label");
   if (!label) return;
@@ -3641,7 +3657,6 @@ new QWebChannel(qt.webChannelTransport, channel => {
       event.preventDefault(); bridge.newConversation(); $("input").focus();
     }
   });
-  $("input").focus();
 });
 (() => {
   const resizer = $("sidebar-resizer");

@@ -50,7 +50,7 @@ class NovelBridge(QObject):
                     self.notify_updated()
             return json.dumps(result, ensure_ascii=False)
         except (OSError, ValueError, TypeError, sqlite3.Error) as error:
-            return json.dumps({"ok": False, "error": str(error)}, ensure_ascii=False)
+            return json.dumps({"ok": False, "error": tr(str(error))}, ensure_ascii=False)
 
     @staticmethod
     def _payload(payload_json):
