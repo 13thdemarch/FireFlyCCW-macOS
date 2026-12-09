@@ -130,7 +130,24 @@ class Git:
         return result.stdout.strip()
 
     def fetch_upstream(self) -> None:
-        self.run("fetch", UPSTREAM_REMOTE, "--tags")
+        """Fetch upstream branches and tags.
+
+        Upstream sometimes moves a release tag (``v0.2.0`` was re-pointed at the
+        post-release fix commit), and plain ``fetch --tags`` refuses to clobber
+        the fork's stale copy of that tag, aborting every sync run. Retry once
+        with an explicit tag refspec so the fork adopts upstream's current tag
+        instead of failing forever on the same tag object.
+        """
+        result = self.run("fetch", UPSTREAM_REMOTE, "--tags", check=False)
+        if result.returncode == 0:
+            return
+        detail = "\n".join(part for part in (result.stdout.strip(), result.stderr.strip()) if part)
+        if "would clobber" not in detail:
+            raise SyncError(f"git fetch {UPSTREAM_REMOTE} --tags failed ({result.returncode}):\n{detail}")
+        self.run(
+            "fetch", "--force", UPSTREAM_REMOTE,
+            "+refs/tags/*:refs/tags/*", "+refs/heads/*:refs/remotes/upstream/*",
+        )
 
     def resolve_commit(self, ref: str) -> str | None:
         result = self.run("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False)

@@ -1097,6 +1097,7 @@
   "当前会话附件": "Current session attachments",
   "当前后端不支持 Git 工作区视图。": "This backend does not support the Git workspace view.",
   "当前安装方式不支持增量热更新，请下载完整安装包。": "This installation does not support incremental hot updates. Download the full installer.",
+  "当前屏幕互动模型{label}不支持视觉/图片输入，无法查看屏幕。请在「设置 → 桌面角色」为屏幕互动切换支持看图的模型（如 deepseek-flash）。": "The screen companion model{label} does not accept vision/image input, so it cannot see the screen. Pick a vision-capable model for screen interaction in Settings → Desktop companion (e.g. deepseek-flash).",
   "当前已是最新版本": "You’re on the latest version",
   "当前已生效，但未能保存桌面角色设置。": "Applied, but the desktop character settings could not be saved.",
   "当前所选模型「{model}」不在模型列表中，请刷新列表并切换可用模型。": "The selected model “{model}” is not in the list. Refresh and choose an available model.",
@@ -2375,7 +2376,9 @@
   "超开心": "Thrilled",
   "超时": "Timed out",
   "跟随对话模型": "Follow chat model",
+  "跟随对话模型（{model} 仅支持纯文本，已自动改用视觉模型：{provider} · {vision}）": "Follow chat model ({model} is text-only, using vision model {provider} · {vision} instead)",
   "跟随对话模型（当前：{provider} · {model}）": "Follow chat model (current: {provider} · {model})",
+  "跟随对话模型（当前：{provider} · {model}，仅支持纯文本，无法看屏）": "Follow chat model (current: {provider} · {model}, text-only, cannot see the screen)",
   "跟随对话模型（未配置对话模型）": "Follow chat model (no chat model configured)",
   "路径不在允许目录内。": "The path is outside the allowed directories.",
   "路径不能经过符号链接或 Windows 重解析点。": "The path cannot pass through symlinks or Windows reparse points.",
@@ -2626,6 +2629,7 @@
   "（{plan}）": " ({plan})",
   "（上下文压缩）": " (context compression)",
   "（本地目录不存在）": " (local folder missing)",
+  "（该模型仅支持纯文本，无法看屏，建议切换支持视觉的模型）": "（this model is text-only and cannot see the screen; switch to a vision-capable model）",
   "；": "; ",
   "；引文：{style}": "; citation: {style}"
 }
