@@ -123,6 +123,16 @@ def test_theme_toggle_hints_recompose_after_a_switch(app_js):
     assert 't("切换浅色主题")' in hints and 't("切换深色主题")' in hints
 
 
+def test_chrome_recomposes_after_a_switch(app_js):
+    dynamic = _function_body(app_js, "refreshDynamicHints")
+    assert "refreshChrome();" in dynamic
+    chrome = _function_body(app_js, "refreshChrome")
+    for renderer in ("updateCompanionPresence(state)", "renderChromeLabels()", "renderHistory()"):
+        assert renderer in chrome, renderer
+    labels = _function_body(app_js, "renderChromeLabels")
+    assert '$("list-heading")' in labels and '$("new")' in labels
+
+
 def test_document_language_follows_the_catalog():
     runtime = (WEB / "i18n.js").read_text(encoding="utf-8")
     assert "document.documentElement.lang" in runtime, \

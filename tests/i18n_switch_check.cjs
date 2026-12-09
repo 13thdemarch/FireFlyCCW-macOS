@@ -64,6 +64,34 @@ function element(tagName, attributes, children) {
     querySelector(selector) {
       return findElement(this, selector);
     },
+    get children() {
+      return this.childNodes.filter((child) => child.nodeType === 1);
+    },
+    append() {
+      for (const child of arguments) this.appendChild(child);
+    },
+    replaceChildren() {
+      this.childNodes = [];
+    },
+    insertBefore(node, reference) {
+      const index = this.childNodes.indexOf(reference);
+      node.parentNode = this;
+      if (index < 0) this.childNodes.push(node);
+      else this.childNodes.splice(index, 0, node);
+    },
+    remove() {
+      if (this.parentNode) {
+        const index = this.parentNode.childNodes.indexOf(this);
+        if (index >= 0) this.parentNode.childNodes.splice(index, 1);
+      }
+    },
+    classList: {
+      add() {},
+      remove() {},
+      toggle() {},
+      contains() { return false; },
+    },
+    dataset: {},
     get textContent() {
       return this.childNodes.map((child) => child.nodeValue || "").join("");
     },
@@ -442,6 +470,110 @@ check("the switch restores theme toggle hints after a toggle in English", () => 
   applySwitch(switchPayload("zh-CN", {}));
   assertEqual(button.getAttribute("title"), "切换深色主题", "Chinese light hint");
   assertEqual(button.getAttribute("aria-label"), "切换深色主题", "Chinese aria-label");
+});
+
+check("the switch restores the greeting and history after English", () => {
+  const greeting = element("div");
+  const companion = {
+    card: element("section"),
+    badge: element("span"),
+    message: element("p"),
+    subtitle: element("p"),
+    atmosphere: element("p"),
+  };
+  const history = element("div");
+  const listHeading = element("h2");
+  const newChat = element("button", {}, [element("span")]);
+  const elements = {
+    greeting,
+    subtitle: companion.subtitle,
+    "welcome-atmosphere": companion.atmosphere,
+    "companion-card": companion.card,
+    "companion-badge": companion.badge,
+    "companion-message": companion.message,
+    history,
+    "list-heading": listHeading,
+    new: newChat,
+  };
+  const doc = fakeDocument([greeting, companion.card, history, listHeading, newChat]);
+  doc.createElement = (tag) => element(tag);
+  doc.createElementNS = (namespace, tag) => element(tag);
+  const fly = load(doc);
+  fly.setCatalog({ language: "zh-CN", catalog: {} });
+  fly.apply();
+
+  const state = {
+    mode: "chat",
+    active: "c1",
+    conversations: [{ id: "c1", title: "旧会话", mode: "chat" }],
+  };
+  const source = [
+    "updateCompanionPresence",
+    "timeGreeting",
+    "renderHistory",
+    "historyRow",
+    "conversationActions",
+    "conversationAction",
+  ].map((name) => extractFunction(APP, name)).join("\n");
+  const chrome = new Function(
+    "$",
+    "t",
+    "document",
+    "window",
+    "state",
+    "bridge",
+    "isProjectMode",
+    "expandedProjects",
+    "lastHistoryProject",
+    "activeRename",
+    "suspendingRename",
+    "beginConversationRename",
+    source + "\nreturn { renderChrome() { updateCompanionPresence(state); renderHistory(); } };"
+  )(
+    (id) => elements[id] || null,
+    fly.t,
+    doc,
+    {},
+    state,
+    {},
+    () => false,
+    new Map(),
+    null,
+    null,
+    false,
+    () => {}
+  );
+  const applySwitch = makeSwitch(fly, () => {}, chrome.renderChrome);
+  const greetingKeys = [
+    "深夜也别忘了给自己留一点温柔。",
+    "早安，今天也慢慢来就好。",
+    "上午好，灵感正在悄悄靠近。",
+    "午后好，和我一起把思绪理清吧。",
+    "晚上好，今天辛苦了，我在这里。",
+    "夜深了，先让心绪安静下来吧。",
+  ];
+  const catalog = { "归档": "Archive" };
+  for (const key of greetingKeys) catalog[key] = "Greeting";
+
+  applySwitch(switchPayload("en-US", catalog));
+  assertEqual(greeting.textContent, "Greeting", "English greeting");
+  function historyAction(title) {
+    const actions = [];
+    (function visit(node) {
+      for (const child of node.childNodes || []) {
+        if (child.nodeType !== 1) continue;
+        if ((child.className || "").split(" ").includes("history-action")) actions.push(child);
+        visit(child);
+      }
+    })(history);
+    return actions.find((action) => action.getAttribute("title") === title);
+  }
+  assertEqual(Boolean(historyAction("Archive")), true, "English history action");
+
+  applySwitch(switchPayload("zh-CN", {}));
+  assertEqual(greeting.textContent, fly.t(greeting.textContent), "Chinese greeting");
+  assertEqual(/[\u4e00-\u9fff]/.test(greeting.textContent), true, "greeting is Chinese");
+  assertEqual(Boolean(historyAction("归档")), true, "Chinese history action");
 });
 
 if (failures > 0) {

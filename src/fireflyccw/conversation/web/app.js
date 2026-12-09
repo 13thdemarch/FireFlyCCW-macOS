@@ -1501,7 +1501,7 @@ function render(raw) {
   window.FireflyMemory?.context(state);
   window.FireflyReading?.context(state);
   window.FireflyNovel?.context(state);
-  const project = isProjectMode(state.mode), key = draftKey(state);
+  const key = draftKey(state);
   document.querySelector("main").classList.toggle("empty", !state.messages.length);
   document.querySelectorAll("[data-mode]").forEach(el => {
     const selected = el.dataset.mode === state.mode;
@@ -1510,8 +1510,7 @@ function render(raw) {
   });
   renderReadingMode();
   $("input").value = drafts.get(key) || "";
-  $("list-heading").textContent = state.mode === "code" ? window.FireflyCode.copy.heading : project ? t("写作项目") : t("聊天记录");
-  $("new").querySelector("span").textContent = project ? t("新会话") : t("新对话");
+  renderChromeLabels();
   const modelLabel = $("model").querySelector(".model-label") || $("model");
   modelLabel.textContent = state.model;
   $("model").title = t("当前模型：{model} · 点击切换", {model: state.model});
@@ -3072,6 +3071,21 @@ function renderModelRouting() {
   }
   translateSurface(grid);
 }
+// Labels that sit beside the transcript are composed from state, so the
+// language switch has to rebuild them without re-running render() (which would
+// reset the draft and scroll position).
+function renderChromeLabels() {
+  if (!state) return;
+  const project = isProjectMode(state.mode);
+  $("list-heading").textContent = state.mode === "code" ? window.FireflyCode.copy.heading : project ? t("写作项目") : t("聊天记录");
+  $("new").querySelector("span").textContent = project ? t("新会话") : t("新对话");
+}
+function refreshChrome() {
+  if (!state) return;
+  updateCompanionPresence(state);
+  renderChromeLabels();
+  renderHistory();
+}
 // These hints are written outside the static markup, so a language switch has
 // to recompose them in the new language before the global attribute pass.
 function refreshDynamicHints() {
@@ -3079,6 +3093,7 @@ function refreshDynamicHints() {
   renderReadingMode();
   renderContextStatus();
   refreshPreferenceHints();
+  refreshChrome();
 }
 function renderContextStatus() {
   if (!state) return;
