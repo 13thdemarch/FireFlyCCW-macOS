@@ -43,7 +43,7 @@ from fireflyccw.coding.context import (
     search_context_items,
 )
 from fireflyccw.coding.tools import resolve_path
-from ..i18n import tr
+from ..i18n import current_language, tr
 # i18n: not-user-visible — coding rubric prompt.
 try:
     from fireflyccw.coding.harness import CODE_DEFAULT_RUBRIC
@@ -2568,7 +2568,11 @@ class ConversationBridge(QObject):
                 and self._desktop_contexts.get(key) is self.worker.desktop_context
             ):
                 self._desktop_contexts.pop(key, None)
-            if thinking and needs_chinese_translation(thinking.get("reasoning", "")):
+            if (
+                thinking
+                and current_language() != "en-US"
+                and needs_chinese_translation(thinking.get("reasoning", ""))
+            ):
                 try:
                     self.translate_queue.submit(
                         self._translate_thinking, dict(item), assistant_id, bounded_thinking(thinking),

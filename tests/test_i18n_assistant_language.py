@@ -15,6 +15,9 @@ from fireflyccw.thinking import tool_label, translate_reasoning_to_chinese
 
 CHAT_PERSONA_SHA256 = "071d445633c5ba6b95696f0dd61e5a25841c4f4bb1fe23b68e9d7af9d22e0f36"
 COMPANION_PERSONA_SHA256 = "071d445633c5ba6b95696f0dd61e5a25841c4f4bb1fe23b68e9d7af9d22e0f36"
+RUNTIME_CHAT_PROMPT_SHA256 = "87b69c6e2d9e1b0d1134c0f58d4b3ee52d235b15814d193dab4629a9100b5ed5"
+SCREEN_PROMPT_SHA256 = "6390a6a840e5464eee6084b70956d0377d6bab6e6064961c8f6707357d201f07"
+BUBBLE_PROMPT_SHA256 = "1f1ac8cd2114b0e771ecf56ad3bf7bbbe6ade73cb52fdcdcbf33fe886bf04b69"
 
 ENGLISH_REASONING = (
     "Target request requires retrieving the paper and checking the experimental "
@@ -96,3 +99,36 @@ def test_companion_prompt_follows_language():
     assert "中文回复" not in bubble
     assert "language the user writes in" in screen
     assert "language the user writes in" in bubble
+
+
+def test_runtime_prompt_follows_language():
+    i18n.set_language("zh-CN")
+    from fireflyccw import runtime
+
+    i18n.set_language("en-US")
+    prompt = runtime.PROMPTS["chat"]
+    assert "language the user writes in" in prompt
+    assert "默认始终用中文回复" not in prompt
+    assert "中文回复" not in prompt
+
+
+def test_runtime_prompt_zh_unchanged():
+    i18n.set_language("zh-CN")
+    from fireflyccw import runtime
+
+    assert (
+        hashlib.sha256(runtime.PROMPTS["chat"].encode("utf-8")).hexdigest()
+        == RUNTIME_CHAT_PROMPT_SHA256
+    )
+    assert "如输出推理或思考过程，使用中文。" in runtime.PROMPTS["code"]
+
+    i18n.set_language("en-US")
+    en_code = runtime.PROMPTS["code"]
+    assert "如输出推理或思考过程，使用中文。" not in en_code
+    assert "if you output reasoning or a thinking process, use English." in en_code
+
+
+def test_zh_screen_prompts_unchanged():
+    i18n.set_language("zh-CN")
+    assert hashlib.sha256(_screen_prompt().encode("utf-8")).hexdigest() == SCREEN_PROMPT_SHA256
+    assert hashlib.sha256(_bubble_prompt().encode("utf-8")).hexdigest() == BUBBLE_PROMPT_SHA256

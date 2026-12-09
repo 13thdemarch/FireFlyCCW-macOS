@@ -714,10 +714,12 @@ def _bubble_prompt() -> str:
 
 
 def __getattr__(name: str) -> str:
-    """Keep the historical module-level prompt names working lazily.
+    """Deprecated, test-only aliases for the three historical prompt names.
 
-    Import-time constants froze the UI language; these aliases build the prompt
-    when read, while internal request paths call the functions directly.
+    ``_COMPANION_PERSONA``, ``_SCREEN_PROMPT`` and ``_BUBBLE_PROMPT`` used to be
+    import-time constants; existing tests still import them, so this hook builds
+    them on read.  Importing one at module scope re-freezes the prompt at that
+    language — request paths must call the functions instead.
     """
     lazy = {
         "_COMPANION_PERSONA": _companion_persona,
