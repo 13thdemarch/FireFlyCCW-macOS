@@ -170,6 +170,8 @@ uv run --locked python scripts/build_macos_release.py --dist-dir dist
 
 产物为 `dist/FireFlyCCW.app` 与 `dist/FireFlyCCW.dmg`，脚本会打印 DMG 的 SHA-256，但不会签名、公证或上传。
 
+Fork 维护（上游同步、冲突策略、版本号与更新源）见 [docs/fork.md](docs/fork.md)。
+
 ### 手动安装（命令行）
 
 在 PowerShell 中运行：
