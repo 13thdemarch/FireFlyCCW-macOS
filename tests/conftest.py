@@ -1,5 +1,11 @@
 import gc
+import os
 import sys
+
+# Hosted CI has no display; use Qt's offscreen platform there. Locally leave the
+# native plugin alone so tier-3 manual runs still create real windows.
+if os.environ.get("CI"):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QThread, QThreadPool, Qt
@@ -42,6 +48,15 @@ def _flush_qt(app):
 
 
 _configure_qt()
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    """Return the process-wide QApplication, creating it on first use."""
+    app = QApplication.instance()
+    if app is None:
+        app = QApplication([])
+    return app
 
 
 def pytest_configure(config):
