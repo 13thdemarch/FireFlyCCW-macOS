@@ -35,6 +35,8 @@ BUNDLE_ID = "com.fireflyccw.app"
 DMG_VOLUME_NAME = "FireFlyCCW"
 ICON_NAME = "firefly.icns"
 ICON_SOURCE = Path("src/fireflyccw/conversation/web/assets/firefly_avatar.png")
+#: Rendered by scripts/make_macos_icon.py; preferred over a fresh square render.
+ICON_ICNS = Path("src/fireflyccw/conversation/web/assets/firefly_avatar.icns")
 LAUNCHER_SOURCE = Path("packaging/macos/runtime-launcher.sh")
 INFO_PLIST_SOURCE = Path("packaging/macos/Info.plist")
 MIN_SYSTEM_VERSION = "14.0"
@@ -275,7 +277,11 @@ def build_app(app_dir: Path, *, repo_root: Path = REPO_ROOT, python_version: str
     stamp = f"{version}-{sha256_file(wheel)[:12]}"
     (resources_dir / "package-stamp.txt").write_text(stamp + "\n", encoding="ascii")
     _bundle_runtime(resources_dir / "runtime", python_version, uv)
-    make_icns(repo_root / ICON_SOURCE, resources_dir / ICON_NAME)
+    committed_icns = repo_root / ICON_ICNS
+    if committed_icns.is_file():
+        shutil.copyfile(committed_icns, resources_dir / ICON_NAME)
+    else:
+        make_icns(repo_root / ICON_SOURCE, resources_dir / ICON_NAME)
     return app_dir
 
 
