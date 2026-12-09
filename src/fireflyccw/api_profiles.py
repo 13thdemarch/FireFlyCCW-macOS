@@ -159,11 +159,17 @@ class ApiProfiles:
         )
         if context_source not in {"api", "manual", "unknown"}:
             raise ValueError("Invalid context source")
-        return {
+        supports_vision = model.get("supports_vision")
+        if supports_vision is not None and not isinstance(supports_vision, bool):
+            raise ValueError("Invalid supports_vision")
+        result = {
             "id": model_id.strip(),
             "context_window": context,
             "context_source": context_source,
         }
+        if isinstance(supports_vision, bool):
+            result["supports_vision"] = supports_vision
+        return result
 
     @classmethod
     def normalize_catalog(cls, models):
@@ -187,10 +193,25 @@ class ApiProfiles:
         merged = {}
         for item in incoming:
             previous = old.get(item["id"])
+            incoming_vision = item.get("supports_vision")
             if previous and previous.get("context_source") == "manual":
-                item = previous
+                item = {
+                    **previous,
+                    **({"supports_vision": incoming_vision}
+                       if isinstance(incoming_vision, bool) else {}),
+                }
             elif previous and previous.get("context_window") and not item.get("context_window"):
-                item = previous
+                item = {
+                    **previous,
+                    **({"supports_vision": incoming_vision}
+                       if isinstance(incoming_vision, bool) else {}),
+                }
+            elif (
+                isinstance(previous, dict)
+                and isinstance(previous.get("supports_vision"), bool)
+                and not isinstance(incoming_vision, bool)
+            ):
+                item = {**item, "supports_vision": previous["supports_vision"]}
             merged[item["id"]] = item
         return sorted(merged.values(), key=lambda item: item["id"].lower())
 
@@ -290,8 +311,34 @@ class ApiProfiles:
     def profile(self, profile_id):
         return next((p for p in self.data["profiles"] if p["id"] == profile_id), None)
 
+    def _vision_companion_fallback(self, selection):
+        profile = self.profile(selection["profile_id"])
+        entry = self.model_entry(selection["profile_id"], selection["model"])
+        if not profile or entry.get("supports_vision") is not False:
+            return selection
+        candidates = [
+            model for model in profile.get("models", [])
+            if model.get("supports_vision") is True
+        ]
+        if not candidates:
+            return selection
+        best = sorted(
+            candidates,
+            key=lambda model: (
+                _fast_model_rank(model["id"]) if _fast_model_rank(model["id"]) is not None else 99,
+                model["id"].lower(),
+            ),
+        )[0]
+        return {"profile_id": profile["id"], "model": best["id"]}
+
     def _model_selection(self, mode):
         selections = self.data["selections"]
+        if mode == "companion":
+            explicit = selections.get("companion")
+            if explicit:
+                return explicit
+            fallback = selections.get("chat") or selections.get("writing")
+            return self._vision_companion_fallback(fallback) if fallback else None
         if mode == "code":
             return selections.get("code") or selections.get("writing") or selections.get("chat")
         return selections.get(mode) or selections.get("chat") or selections.get("writing")
@@ -302,16 +349,40 @@ class ApiProfiles:
             raise ValueError(tr("请先选择 API 和模型。"))
         profile = self.profile(selection["profile_id"])
         entry = self.model_entry(selection["profile_id"], selection["model"])
-        return {
+        result = {
             **profile["values"],
             "FIREFLY_MODEL": selection["model"],
             "FIREFLY_CONTEXT_WINDOW": str(
                 entry["context_window"] or DEFAULT_CONTEXT_WINDOW
             ),
         }
+        if isinstance(entry.get("supports_vision"), bool):
+            result["FIREFLY_SUPPORTS_VISION"] = "true" if entry["supports_vision"] else "false"
+        return result
 
     def companion_selection(self):
         return self.data["selections"].get("companion")
+
+    def effective_companion_selection(self):
+        explicit = self.data["selections"].get("companion")
+        if explicit:
+            entry = self.model_entry(explicit["profile_id"], explicit["model"])
+            supports_vision = entry.get("supports_vision")
+            return explicit, False, supports_vision if isinstance(supports_vision, bool) else None
+        fallback = (
+            self.data["selections"].get("chat")
+            or self.data["selections"].get("writing")
+        )
+        if not fallback:
+            return None, False, None
+        selection = self._vision_companion_fallback(fallback)
+        entry = self.model_entry(selection["profile_id"], selection["model"])
+        supports_vision = entry.get("supports_vision")
+        return (
+            selection,
+            selection != fallback,
+            supports_vision if isinstance(supports_vision, bool) else None,
+        )
 
     def fast_translation_settings(self, mode="chat"):
         selection = self._model_selection(mode)

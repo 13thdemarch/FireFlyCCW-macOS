@@ -484,12 +484,31 @@ def screen_companion_model_key(model):
         return None
 
 
+_DEEPSEEK_TEXT_ONLY_MODELS = frozenset({
+    "deepseek-v4-pro",
+    "deepseek-chat",
+    "deepseek-reasoner",
+})
+
+
+def _default_screen_companion_capabilities(key) -> dict:
+    caps = {"reasoning_effort": True, "detail": True, "response_format": True, "vision": True}
+    if key:
+        base_url = (key[1] or "").lower()
+        model_name = (key[2] or "").lower()
+        if "api.deepseek.com" in base_url or "deepseek" in model_name:
+            caps["response_format"] = False
+        if "api.deepseek.com" in base_url and model_name in _DEEPSEEK_TEXT_ONLY_MODELS:
+            caps["vision"] = False
+    return caps
+
+
 def screen_companion_capabilities(key):
     with _SCREEN_MODEL_LOCK:
         caps = _SCREEN_MODEL_CAPABILITIES.get(key)
         if caps is not None:
             _SCREEN_MODEL_CAPABILITIES.move_to_end(key)
-        return dict(caps or {"reasoning_effort": True, "detail": True, "response_format": True})
+        return dict(caps or _default_screen_companion_capabilities(key))
 
 
 def mark_screen_companion_capability(key, name, supported=False):
@@ -497,7 +516,7 @@ def mark_screen_companion_capability(key, name, supported=False):
         return
     with _SCREEN_MODEL_LOCK:
         caps = _SCREEN_MODEL_CAPABILITIES.setdefault(
-            key, {"reasoning_effort": True, "detail": True, "response_format": True}
+            key, _default_screen_companion_capabilities(key)
         )
         _SCREEN_MODEL_CAPABILITIES.move_to_end(key)
         caps[name] = bool(supported)
@@ -514,7 +533,11 @@ def make_screen_companion_model(settings=None, *, timeout=120):
     settings = _model_settings("companion", settings)
     key = _screen_model_key(settings)
     with _SCREEN_MODEL_LOCK:
-        caps = dict(_SCREEN_MODEL_CAPABILITIES.get(key, {"reasoning_effort": True, "detail": True, "response_format": True}))
+        caps = dict(_SCREEN_MODEL_CAPABILITIES.get(key, _default_screen_companion_capabilities(key)))
+        explicit_vision = str(settings.get("FIREFLY_SUPPORTS_VISION", "")).strip().lower()
+        if explicit_vision in {"true", "false"}:
+            caps["vision"] = explicit_vision == "true"
+            _SCREEN_MODEL_CAPABILITIES[key] = dict(caps)
         if key in _SCREEN_MODEL_CAPABILITIES:
             _SCREEN_MODEL_CAPABILITIES.move_to_end(key)
         cache_key = (key, bool(caps.get("reasoning_effort", True)), int(timeout))
@@ -531,7 +554,7 @@ def make_screen_companion_model(settings=None, *, timeout=120):
                 settings=settings,
                 timeout=timeout,
                 max_retries=0,
-                max_tokens=512,
+                max_tokens=1536,
                 reasoning_effort="low" if key[0] == "openai" and caps.get("reasoning_effort", True) else None,
             )
         except (TypeError, ValueError) as error:
@@ -546,7 +569,7 @@ def make_screen_companion_model(settings=None, *, timeout=120):
                 settings=settings,
                 timeout=timeout,
                 max_retries=0,
-                max_tokens=512,
+                max_tokens=1536,
             )
         _SCREEN_MODEL_CACHE[cache_key] = model
         _SCREEN_MODEL_CACHE.move_to_end(cache_key)

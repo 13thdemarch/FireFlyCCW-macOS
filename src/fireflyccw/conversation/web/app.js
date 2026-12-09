@@ -2454,10 +2454,15 @@ function renderAvatarCompanionModel() {
   if (!label || !settingsState) return;
   const selections = settingsState.selections || {};
   const explicit = selections.companion;
+  const findModel = (profile, modelId) =>
+    (profile?.models || []).find(item => item.id === modelId);
   if (explicit?.model) {
     const profile = (settingsState.profiles || []).find(item => item.id === explicit.profile_id);
+    const entry = findModel(profile, explicit.model);
     label.textContent = profile
-      ? `${profile.name} · ${explicit.model}`
+      ? entry?.supports_vision === false
+        ? `${profile.name} · ${explicit.model}${t("（该模型仅支持纯文本，无法看屏，建议切换支持视觉的模型）")}`
+        : `${profile.name} · ${explicit.model}`
       : t("互动模型提供商不可用 · {model}", {model: explicit.model});
     follow.hidden = false;
     translateSurface($("avatar-settings"));
@@ -2465,9 +2470,28 @@ function renderAvatarCompanionModel() {
   }
   const chat = selections.chat;
   const profile = (settingsState.profiles || []).find(item => item.id === chat?.profile_id);
-  label.textContent = chat?.model && profile
-    ? t("跟随对话模型（当前：{provider} · {model}）", {provider: profile.name, model: chat.model})
-    : t("跟随对话模型（未配置对话模型）");
+  const entry = findModel(profile, chat?.model);
+  const entry = findModel(profile, chat?.model);
+  if (chat?.model && profile && entry?.supports_vision === false) {
+    const fastModelRank = id => {
+      if (/(?:^|[-_/.@])(xhigh|high|thinking|reasoner|pro|opus|embed|embedding|rerank|whisper|tts|audio|image|vision|dall|sora|veo)(?:$|[-_/.@0-9])/i.test(id)) return 99;
+      if (/(?:^|[-_/.@])flash(?:$|[-_/.@0-9])/i.test(id)) return 0;
+      if (/(?:^|[-_/.@])mini(?:$|[-_/.@0-9])/i.test(id)) return 1;
+      if (/(?:^|[-_/.@])lite(?:$|[-_/.@0-9])/i.test(id)) return 2;
+      if (/(?:^|[-_/.@])haiku(?:$|[-_/.@0-9])/i.test(id)) return 3;
+      return 99;
+    };
+    const visionModel = (profile.models || [])
+      .filter(item => item?.supports_vision === true)
+      .sort((a, b) => fastModelRank(a.id) - fastModelRank(b.id) || a.id.toLowerCase().localeCompare(b.id.toLowerCase()))[0];
+    label.textContent = visionModel
+      ? t("跟随对话模型（{model} 仅支持纯文本，已自动改用视觉模型：{provider} · {vision}）", {model: chat.model, provider: profile.name, vision: visionModel.id})
+      : t("跟随对话模型（当前：{provider} · {model}，仅支持纯文本，无法看屏）", {provider: profile.name, model: chat.model});
+  } else {
+    label.textContent = chat?.model && profile
+      ? t("跟随对话模型（当前：{provider} · {model}）", {provider: profile.name, model: chat.model})
+      : t("跟随对话模型（未配置对话模型）");
+  }
   follow.hidden = true;
   translateSurface($("avatar-settings"));
 }

@@ -488,6 +488,36 @@ class SettingsWorker(QThread):
                 return {"id": model, "context_window": None, "context_source": "unknown"}
             values = model if isinstance(model, dict) else model.model_dump()
             get = values.get
+            modalities = get("input_modalities")
+            if not isinstance(modalities, (list, tuple)):
+                arch = get("architecture")
+                if isinstance(arch, dict):
+                    modalities = arch.get("input_modalities")
+                elif arch is not None:
+                    modalities = getattr(arch, "input_modalities", None)
+            if not isinstance(modalities, (list, tuple)):
+                modalities = get("modalities")
+                if isinstance(modalities, dict):
+                    modalities = modalities.get("input")
+            supports_vision = None
+            if isinstance(modalities, (list, tuple)) and any(
+                isinstance(item, str) and item.strip() for item in modalities
+            ):
+                lower_mods = {
+                    item.strip().lower()
+                    for item in modalities
+                    if isinstance(item, str) and item.strip()
+                }
+                if lower_mods:
+                    supports_vision = bool(
+                        lower_mods & {"image", "vision", "multimodal"}
+                    )
+            else:
+                caps = get("capabilities")
+                if isinstance(caps, dict) and isinstance(caps.get("vision"), bool):
+                    supports_vision = caps["vision"]
+                elif isinstance(get("vision"), bool):
+                    supports_vision = get("vision")
             context = next(
                 (
                     get(name)
@@ -518,6 +548,7 @@ class SettingsWorker(QThread):
                 "id": model_id,
                 "context_window": context,
                 "context_source": "api" if context else "unknown",
+                "supports_vision": supports_vision,
             })
 
         provider = self.values["FIREFLY_PROVIDER"]
