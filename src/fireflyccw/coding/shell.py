@@ -302,11 +302,7 @@ def shell_tool(workspace_root: Path, *, permission_state: SessionPermissionState
 
     @tool
     def run_command(command: str, cwd: str = "", timeout: int = DEFAULT_TIMEOUT, reason: str = "") -> str:
-        """Run one approved shell command inside the current repository.
-
-        On Windows, commands run in Windows PowerShell, not bash: do not use bash
-        heredocs such as <<'EOF' or && chaining; use ; and keep command strings concise.
-        """
+        """Run one approved shell command inside the current repository."""
         call_id = uuid4().hex[:12]
         try:
             target_cwd = resolve_path(root, cwd)
