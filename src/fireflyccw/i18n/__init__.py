@@ -9,6 +9,7 @@ can be completed later.
 
 from __future__ import annotations
 
+import configparser
 import json
 import re
 from pathlib import Path
@@ -58,6 +59,28 @@ def set_language(code: str) -> None:
 
 def current_language() -> str:
     return _language
+
+
+def saved_language(path: str | Path) -> str:
+    """Read ``ui_language`` from a QSettings INI file without constructing Qt.
+
+    Native chrome is built before :class:`PreferencesBridge` exists, so the
+    startup path reads the same ``preferences.ini`` file directly. Missing,
+    unreadable or unsupported values fall back to the default language.
+    """
+    parser = configparser.RawConfigParser()
+    try:
+        parser.read(path, encoding="utf-8")
+        value = parser.get("General", "ui_language", fallback=None)
+    except (OSError, UnicodeError, configparser.Error):
+        return DEFAULT_LANGUAGE
+    return value if value in SUPPORTED else DEFAULT_LANGUAGE
+
+
+def apply_saved_language(path: str | Path) -> str:
+    """Set the active language from the persisted preference and return it."""
+    set_language(saved_language(path))
+    return current_language()
 
 
 def catalog() -> dict[str, str]:

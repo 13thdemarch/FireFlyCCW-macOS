@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from .i18n import tr
+from .i18n import apply_saved_language, tr
 
 if sys.platform == "win32":
     import ctypes.wintypes
@@ -116,6 +116,12 @@ ACTION_ITEMS = [
     ("笑一笑", "smile"),
     ("一起看", "watch"),
     ("很可爱", "cute"),
+]
+# i18n: not-user-visible — catalogue keys, translated where the menu renders them.
+MIRROR_ITEMS = [
+    ("自动", "auto", "根据屏幕左右区域自动镜像"),
+    ("默认", "normal", "固定保持默认朝向"),
+    ("镜像", "mirrored", "手动固定为水平镜像"),
 ]
 PERSISTENT_MOODS = frozenset({"idle", "thinking", "cat", "sunglasses"})
 ACTION_RESET_MS = {
@@ -317,7 +323,11 @@ class FireflyDesktopMenu(QWidget):
         self.accent = accent
         self.mood_buttons: dict[str, QPushButton] = {}
         self.mirror_buttons: dict[str, QPushButton] = {}
+        self._mood_labels = {mood: label for label, mood in MOOD_ITEMS + ACTION_ITEMS}
         self._active_mood = getattr(owner, "current_mood", "idle")
+        preferences = getattr(getattr(owner, "conversation_window", None), "preferences", None)
+        if preferences is not None:
+            preferences.languageChanged.connect(self.retranslate)
         self.sync_timer = QTimer(self)
         self.sync_timer.setInterval(350)
         self.sync_timer.timeout.connect(self._poll_mood)
@@ -356,9 +366,9 @@ class FireflyDesktopMenu(QWidget):
         avatar.setPixmap(_rounded_avatar_pixmap(22, t["ring"]))
         self.avatar = avatar
         header.addWidget(avatar)
-        name = QLabel(tr("流萤"), card)
-        name.setObjectName("menuTitle")
-        header.addWidget(name)
+        self.name_label = QLabel("", card)
+        self.name_label.setObjectName("menuTitle")
+        header.addWidget(self.name_label)
         badge = QLabel("CCW", card)
         badge.setObjectName("menuBadge")
         header.addWidget(badge)
@@ -368,7 +378,7 @@ class FireflyDesktopMenu(QWidget):
         header.addWidget(self.status_label)
         layout.addLayout(header)
 
-        self.primary_btn = QPushButton(tr("打开对话"), card)
+        self.primary_btn = QPushButton("", card)
         self.primary_btn.setObjectName("menuPrimaryBtn")
         self.primary_btn.setFixedHeight(32)
         self.primary_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -378,30 +388,30 @@ class FireflyDesktopMenu(QWidget):
         companion_row = QHBoxLayout()
         companion_row.setContentsMargins(0, 0, 0, 0)
         companion_row.setSpacing(6)
-        look_btn = QPushButton(tr("看看屏幕"), card)
-        look_btn.setObjectName("menuSmallBtn")
-        look_btn.setFixedHeight(28)
-        look_btn.setToolTip(tr("让流萤看一眼当前屏幕并搭话"))
-        look_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        look_btn.clicked.connect(self._look_screen_now)
+        self.look_btn = QPushButton("", card)
+        self.look_btn.setObjectName("menuSmallBtn")
+        self.look_btn.setFixedHeight(28)
+        self.look_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.look_btn.clicked.connect(self._look_screen_now)
         companion_on = getattr(self.owner, "is_screen_companion_active", lambda: False)()
-        self.companion_btn = QPushButton(tr("屏幕陪伴"), card)
+        self.companion_btn = QPushButton("", card)
         self.companion_btn.setObjectName("menuChip")
         self.companion_btn.setFixedHeight(28)
         self.companion_btn.setProperty("active", companion_on)
-        self.companion_btn.setToolTip(tr("开启或暂停自动屏幕陪伴互动"))
         self.companion_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.companion_btn.clicked.connect(self._toggle_screen_companion)
-        companion_row.addWidget(look_btn, 1)
+        companion_row.addWidget(self.look_btn, 1)
         companion_row.addWidget(self.companion_btn, 1)
         layout.addLayout(companion_row)
 
-        for title, items, columns in ((tr("表情"), MOOD_ITEMS, 4), (tr("动作"), ACTION_ITEMS, 2)):
+        self.section_labels: list[tuple[QLabel, str]] = []
+        for title, items, columns in (("表情", MOOD_ITEMS, 4), ("动作", ACTION_ITEMS, 2)):  # i18n: not-user-visible — catalogue keys
             section_layout = QVBoxLayout()
             section_layout.setContentsMargins(0, 0, 0, 0)
             section_layout.setSpacing(4)
-            section = QLabel(title, card)
+            section = QLabel("", card)
             section.setObjectName("menuSectionLabel")
+            self.section_labels.append((section, title))
             section_layout.addWidget(section)
             section_layout.addWidget(self._chip_tray(card, items, columns))
             layout.addLayout(section_layout)
@@ -409,9 +419,9 @@ class FireflyDesktopMenu(QWidget):
         scale_row = QHBoxLayout()
         scale_row.setContentsMargins(0, 0, 0, 0)
         scale_row.setSpacing(6)
-        size_title = QLabel(tr("大小"), card)
-        size_title.setObjectName("menuControlLabel")
-        scale_row.addWidget(size_title)
+        self.size_title = QLabel("", card)
+        self.size_title.setObjectName("menuControlLabel")
+        scale_row.addWidget(self.size_title)
         scale_row.addStretch(1)
         stepper = QFrame(card)
         stepper.setObjectName("menuStepper")
@@ -420,33 +430,31 @@ class FireflyDesktopMenu(QWidget):
         stepper_layout = QHBoxLayout(stepper)
         stepper_layout.setContentsMargins(2, 2, 2, 2)
         stepper_layout.setSpacing(0)
-        shrink_btn = QPushButton("−", stepper)
-        shrink_btn.setObjectName("menuStepperBtn")
-        shrink_btn.setFixedSize(28, 22)
-        shrink_btn.setToolTip(tr("缩小"))
-        shrink_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        shrink_btn.clicked.connect(lambda: self._scale_by(1 / 1.15))
+        self.shrink_btn = QPushButton("−", stepper)
+        self.shrink_btn.setObjectName("menuStepperBtn")
+        self.shrink_btn.setFixedSize(28, 22)
+        self.shrink_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.shrink_btn.clicked.connect(lambda: self._scale_by(1 / 1.15))
         self.size_label = QLabel(f"{self.owner.width()}px", stepper)
         self.size_label.setObjectName("menuSizeLabel")
         self.size_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        grow_btn = QPushButton("+", stepper)
-        grow_btn.setObjectName("menuStepperBtn")
-        grow_btn.setFixedSize(28, 22)
-        grow_btn.setToolTip(tr("放大"))
-        grow_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        grow_btn.clicked.connect(lambda: self._scale_by(1.15))
-        stepper_layout.addWidget(shrink_btn)
+        self.grow_btn = QPushButton("+", stepper)
+        self.grow_btn.setObjectName("menuStepperBtn")
+        self.grow_btn.setFixedSize(28, 22)
+        self.grow_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.grow_btn.clicked.connect(lambda: self._scale_by(1.15))
+        stepper_layout.addWidget(self.shrink_btn)
         stepper_layout.addWidget(self.size_label, 1)
-        stepper_layout.addWidget(grow_btn)
+        stepper_layout.addWidget(self.grow_btn)
         scale_row.addWidget(stepper)
         layout.addLayout(scale_row)
 
         theme_row = QHBoxLayout()
         theme_row.setContentsMargins(0, 0, 0, 0)
         theme_row.setSpacing(6)
-        theme_title = QLabel(tr("主题"), card)
-        theme_title.setObjectName("menuControlLabel")
-        theme_row.addWidget(theme_title)
+        self.theme_title = QLabel("", card)
+        self.theme_title.setObjectName("menuControlLabel")
+        theme_row.addWidget(self.theme_title)
         theme_row.addStretch(1)
         theme_switch = QFrame(card)
         theme_switch.setObjectName("menuStepper")
@@ -455,13 +463,13 @@ class FireflyDesktopMenu(QWidget):
         theme_layout = QHBoxLayout(theme_switch)
         theme_layout.setContentsMargins(2, 2, 2, 2)
         theme_layout.setSpacing(2)
-        self.dark_theme_btn = QPushButton(tr("深色"), theme_switch)
+        self.dark_theme_btn = QPushButton("", theme_switch)
         self.dark_theme_btn.setObjectName("menuThemeBtn")
         self.dark_theme_btn.setFixedHeight(20)
         self.dark_theme_btn.setProperty("active", self.theme_name == "dark")
         self.dark_theme_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.dark_theme_btn.clicked.connect(lambda: self._set_theme("dark"))
-        self.light_theme_btn = QPushButton(tr("明亮"), theme_switch)
+        self.light_theme_btn = QPushButton("", theme_switch)
         self.light_theme_btn.setObjectName("menuThemeBtn")
         self.light_theme_btn.setFixedHeight(20)
         self.light_theme_btn.setProperty("active", self.theme_name == "light")
@@ -475,9 +483,9 @@ class FireflyDesktopMenu(QWidget):
         mirror_row = QHBoxLayout()
         mirror_row.setContentsMargins(0, 0, 0, 0)
         mirror_row.setSpacing(6)
-        mirror_title = QLabel(tr("朝向"), card)
-        mirror_title.setObjectName("menuControlLabel")
-        mirror_row.addWidget(mirror_title)
+        self.mirror_title = QLabel("", card)
+        self.mirror_title.setObjectName("menuControlLabel")
+        mirror_row.addWidget(self.mirror_title)
         mirror_row.addStretch(1)
         mirror_switch = QFrame(card)
         mirror_switch.setObjectName("menuStepper")
@@ -487,19 +495,16 @@ class FireflyDesktopMenu(QWidget):
         mirror_layout.setContentsMargins(2, 2, 2, 2)
         mirror_layout.setSpacing(2)
         active_mirror_mode = getattr(self.owner, "mirror_mode", "auto")
-        for label, mode, tip in (
-            (tr("自动"), "auto", tr("根据屏幕左右区域自动镜像")),
-            (tr("默认"), "normal", tr("固定保持默认朝向")),
-            (tr("镜像"), "mirrored", tr("手动固定为水平镜像")),
-        ):
-            btn = QPushButton(label, mirror_switch)
+        self.mirror_text: dict[str, tuple[str, str]] = {}
+        for label, mode, tip in MIRROR_ITEMS:
+            btn = QPushButton("", mirror_switch)
             btn.setObjectName("menuThemeBtn")
             btn.setFixedHeight(20)
             btn.setProperty("active", active_mirror_mode == mode)
-            btn.setToolTip(tip)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(lambda _checked=False, value=mode: self._set_mirror_mode(value))
             self.mirror_buttons[mode] = btn
+            self.mirror_text[mode] = (label, tip)
             mirror_layout.addWidget(btn, 1)
         mirror_row.addWidget(mirror_switch)
         layout.addLayout(mirror_row)
@@ -507,42 +512,73 @@ class FireflyDesktopMenu(QWidget):
         quick_row = QHBoxLayout()
         quick_row.setContentsMargins(0, 0, 0, 0)
         quick_row.setSpacing(6)
-        self.top_btn = QPushButton(tr("置顶"), card)
+        self.top_btn = QPushButton("", card)
         self.top_btn.setObjectName("menuChip")
         self.top_btn.setFixedHeight(26)
         self.top_btn.setProperty("active", bool(self.owner.always_on_top))
         self.top_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.top_btn.clicked.connect(self._toggle_on_top)
-        reset_btn = QPushButton(tr("归位"), card)
-        reset_btn.setObjectName("menuSmallBtn")
-        reset_btn.setFixedHeight(26)
-        reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        reset_btn.clicked.connect(self._reset_position)
+        self.reset_btn = QPushButton("", card)
+        self.reset_btn.setObjectName("menuSmallBtn")
+        self.reset_btn.setFixedHeight(26)
+        self.reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.reset_btn.clicked.connect(self._reset_position)
         quick_row.addWidget(self.top_btn, 1)
-        quick_row.addWidget(reset_btn, 1)
+        quick_row.addWidget(self.reset_btn, 1)
         layout.addLayout(quick_row)
 
         layout.addWidget(self._divider(card))
         footer = QHBoxLayout()
         footer.setContentsMargins(0, 0, 0, 0)
         footer.setSpacing(6)
-        restart_btn = QPushButton(tr("重启"), card)
-        restart_btn.setObjectName("menuFooterBtn")
-        restart_btn.setFixedHeight(26)
-        restart_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        restart_btn.clicked.connect(self._restart)
-        quit_btn = QPushButton(tr("退出"), card)
-        quit_btn.setObjectName("menuDangerBtn")
-        quit_btn.setFixedHeight(26)
-        quit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        quit_btn.clicked.connect(self._quit)
-        footer.addWidget(restart_btn, 1)
-        footer.addWidget(quit_btn, 1)
+        self.restart_btn = QPushButton("", card)
+        self.restart_btn.setObjectName("menuFooterBtn")
+        self.restart_btn.setFixedHeight(26)
+        self.restart_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.restart_btn.clicked.connect(self._restart)
+        self.quit_btn = QPushButton("", card)
+        self.quit_btn.setObjectName("menuDangerBtn")
+        self.quit_btn.setFixedHeight(26)
+        self.quit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.quit_btn.clicked.connect(self._quit)
+        footer.addWidget(self.restart_btn, 1)
+        footer.addWidget(self.quit_btn, 1)
         layout.addLayout(footer)
 
         outer.addWidget(card)
         self.setStyleSheet(self._stylesheet(t))
         self.setFixedWidth(self._CARD_WIDTH + self._OUTER_MARGINS[0] + self._OUTER_MARGINS[2])
+        self.retranslate()
+        self.adjustSize()
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to every label and action in the card."""
+        self.name_label.setText(tr("流萤"))
+        self.status_label.setText(self._mood_label(self._active_mood))
+        self.primary_btn.setText(tr("打开对话"))
+        self.look_btn.setText(tr("看看屏幕"))
+        self.look_btn.setToolTip(tr("让流萤看一眼当前屏幕并搭话"))
+        self.companion_btn.setText(tr("屏幕陪伴"))
+        self.companion_btn.setToolTip(tr("开启或暂停自动屏幕陪伴互动"))
+        for label, title in self.section_labels:
+            label.setText(tr(title))
+        for mood, button in self.mood_buttons.items():
+            button.setText(tr(self._mood_labels.get(mood, "")))
+        self.size_title.setText(tr("大小"))
+        self.shrink_btn.setToolTip(tr("缩小"))
+        self.grow_btn.setToolTip(tr("放大"))
+        self.theme_title.setText(tr("主题"))
+        self.dark_theme_btn.setText(tr("深色"))
+        self.light_theme_btn.setText(tr("明亮"))
+        self.mirror_title.setText(tr("朝向"))
+        for mode, button in self.mirror_buttons.items():
+            label, tip = self.mirror_text[mode]
+            button.setText(tr(label))
+            button.setToolTip(tr(tip))
+        self.top_btn.setText(tr("置顶"))
+        self.reset_btn.setText(tr("归位"))
+        self.restart_btn.setText(tr("重启"))
+        self.quit_btn.setText(tr("退出"))
         self.adjustSize()
 
     def _chip_tray(self, parent, items, columns):
@@ -1587,7 +1623,6 @@ class Live2DWindow(QWidget):
             saved_mirror_mode if saved_mirror_mode in {"auto", "normal", "mirrored"} else "auto"
         )
         self.mirrored = False
-        self.setWindowTitle(tr("FireFlyCCW · 流萤"))
         if sys.platform == "darwin":
             flags = _darwin_pet_flags(always_on_top=self.always_on_top)
         else:
@@ -1597,7 +1632,7 @@ class Live2DWindow(QWidget):
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setMouseTracking(True)
-        self.setToolTip(tr("单击互动 · 双击对话 · 左键拖动 · 滚轮缩放 · 右键菜单"))
+        self.retranslate()
         width = 430 if check else int(self.settings.value("width", 430))
         self.resize(max(240, min(900, width)), round(max(240, min(900, width)) * 0.7))
         screen = QApplication.primaryScreen().availableGeometry()
@@ -1646,6 +1681,11 @@ class Live2DWindow(QWidget):
             self.screen_companion.bubbleReplyStarted.connect(self._on_bubble_reply_started)
             self.screen_companion.bubbleReplyStatus.connect(self._on_bubble_reply_status)
             self.screen_companion.bubbleReplyFailed.connect(self._on_bubble_reply_failed)
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to the desktop pet's native chrome."""
+        self.setWindowTitle(tr("FireFlyCCW · 流萤"))
+        self.setToolTip(tr("单击互动 · 双击对话 · 左键拖动 · 滚轮缩放 · 右键菜单"))
 
     def _on_companion_memory_updated(self, _kind: str):
         conv = self.conversation_window
@@ -2538,6 +2578,9 @@ def _configure_webengine_profile() -> None:
 
 
 def run_desktop(*, check: bool = False, screenshot: Path | None = None) -> int:
+    # Native chrome (window titles, menu bar, pet controls) is built as soon as
+    # QApplication exists, before PreferencesBridge can publish its language.
+    apply_saved_language(DATA_ROOT / "preferences.ini")
     DATA_ROOT.mkdir(parents=True, exist_ok=True)
     lock = QLockFile(str(DATA_ROOT / ("live2d-check.lock" if check else "desktop.lock")))
     if not lock.tryLock(0):
@@ -2590,6 +2633,7 @@ def run_desktop(*, check: bool = False, screenshot: Path | None = None) -> int:
             if window is not None:
                 window.conversation_window = conv
                 window.conversation_requested.connect(conv.reveal)
+                conv.preferences.languageChanged.connect(window.retranslate)
                 conv.bridge.mood.connect(window.set_mood)
                 conv.preferences.screenCompanionChanged.connect(
                     lambda raw: window.configure_screen_companion(json.loads(raw))

@@ -14,7 +14,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from fireflyccw import runtime
-from .i18n import tr
+from .i18n import apply_saved_language, tr
 
 
 _SECRET_PATTERNS = (
@@ -98,6 +98,7 @@ def main() -> int:
         dotenv_path = Path.cwd() / ".env"
     load_dotenv(dotenv_path, override=False)
     runtime.configure_paths()
+    apply_saved_language(runtime.DATA_ROOT / "preferences.ini")
     try:
         if args.command == "desktop":
             if args.screenshot and not args.check:

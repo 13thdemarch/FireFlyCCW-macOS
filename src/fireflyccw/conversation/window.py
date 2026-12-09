@@ -2620,7 +2620,7 @@ class ConversationWindow(QMainWindow):
     def __init__(self, *, root: Path = DATA_ROOT, model_factory=None, settings_path=None, settings_environ=None, desktop=None):
         super().__init__()
         self.restart_requested = False
-        self.setWindowTitle("FireFlyCCW")  # i18n: not-user-visible — brand name
+        self.setWindowTitle(tr("FireFlyCCW"))
         for icon_name in ("firefly_avatar.ico", "firefly_avatar.png"):
             icon_path = WEB / "assets" / icon_name
             if icon_path.is_file():
@@ -2649,6 +2649,7 @@ class ConversationWindow(QMainWindow):
         self.preferences = PreferencesBridge(self, root=root, desktop=desktop)
         self.bridge.preferences = self.preferences
         self.bridge.preferences_bridge = self.preferences
+        self.preferences.languageChanged.connect(self.retranslate)
         self.bridge.apply_code_preferences()
         self.preferences.themeChanged.connect(self._apply_window_theme)
         self._palette_changed = lambda _payload: self._apply_window_theme(self.preferences.current())
@@ -2695,6 +2696,10 @@ class ConversationWindow(QMainWindow):
         self.view.page().setWebChannel(self.channel)
         self.setCentralWidget(self.view)
         self.view.load(QUrl.fromLocalFile(str(WEB / "index.html")))
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to native window chrome."""
+        self.setWindowTitle(tr("FireFlyCCW"))
 
     def _apply_window_theme(self, theme):
         prefs = theme if isinstance(theme, dict) else self.preferences.current()
