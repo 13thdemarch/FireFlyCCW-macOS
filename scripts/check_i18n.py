@@ -14,7 +14,8 @@ Catalogue (``src/fireflyccw/i18n/en-US.json``):
   * keys are in Python-sorted order and contain no duplicates;
   * no value contains CJK text (a value of ``""`` means intentionally
     identical in both languages);
-  * every value has exactly the same ``{placeholder}`` set as its key.
+  * every value has exactly the same placeholders, including unnamed ``{}`` /
+    ``{0}``, as its key.
 
 Coverage:
   * every literal first argument of a ``tr(...)`` / ``i18n.tr(...)`` call in
@@ -29,13 +30,16 @@ Sinks:
   * string literals passed directly to user-visible Qt APIs without ``tr()``
     are reported: ``QMessageBox`` static helpers, ``setText``,
     ``setWindowTitle``, ``setTitle``, ``setPlaceholderText``, ``setToolTip``,
-    ``addItem``, ``setTabText`` and the ``text=`` argument of ``QAction`` /
-    ``addAction``.
-  * A literal is exempt when its line, or the nearest enclosing statement /
-    assignment / definition line, carries ``# i18n: not-user-visible``, when
-    it is wrapped in ``tr()``, when it contains no CJK and is clearly
-    technical (matches :data:`TECHNICAL_RE`), or when it lives under
-    ``src/fireflyccw/i18n/``.
+    ``addItem``, ``setTabText`` and the positional text or ``text=`` keyword of
+    ``QAction`` / ``addAction``.
+  * A literal is exempt only when it is wrapped in ``tr()``; when a
+    ``# i18n: not-user-visible`` pragma covers the literal's own statement
+    (or assignment) line, that line's comment line above, or the nearest
+    enclosing ``def`` / ``class`` line; when it is structural (empty,
+    digits/punctuation only, a pure ``%s`` / ``{}`` / ``{0}`` / ``{name}``
+    format placeholder, or a keyboard shortcut such as ``Ctrl+N`` / ``F5``);
+    or when it lives under ``src/fireflyccw/i18n/``. English UI prose is never
+    exempt by being ASCII.
 
 Exit status is 1 when anything is reported. On success the checker prints
 ``i18n ok: <n> keys, <m> tr() sites, <k> sinks``.
@@ -54,10 +58,28 @@ from pathlib import Path
 
 CATALOG_REL = Path("src/fireflyccw/i18n/en-US.json")
 PACKAGE_REL = Path("src/fireflyccw")
+I18N_PREFIX = "src/fireflyccw/i18n/"
 CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
-PLACEHOLDER_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
-# ASCII UI copy that cannot need translating (ids, paths, format strings).
-TECHNICAL_RE = re.compile(r"^[A-Za-z0-9 _./:%+*()\[\]{}<>|,~^$#@&=\\-]+$")
+# ``{name}``, ``{0}`` and ``{}`` (Python ``str.format``); ``{0}`` is treated as
+# the same unnamed placeholder as ``{}`` for parity purposes.
+PLACEHOLDER_RE = re.compile(r"\{\d*\}|\{([A-Za-z_][A-Za-z0-9_]*)\}")
+# Structural strings that cannot need translating at a sink: format
+# placeholders (``%s``, ``%1$s``, ``{}``, ``{0}``, ``{name}``), keyboard
+# shortcuts (``Ctrl+N``, ``⌘Q``, ``F5``). Anything containing prose words is
+# deliberately not covered, even when ASCII.
+_FORMAT_PLACEHOLDER = (
+    r"(?:%(?:\d+\$)?[-#0 +]*\d*(?:\.\d+)?[diouxXeEfFgGcrsa%]"
+    r"|\{\d*\}"
+    r"|\{[A-Za-z_][A-Za-z0-9_]*\})"
+)
+FORMAT_ONLY_RE = re.compile(
+    rf"^{_FORMAT_PLACEHOLDER}(?:[\s,/:|.+\-]*{_FORMAT_PLACEHOLDER})*$"
+)
+SHORTCUT_RE = re.compile(
+    r"^(?:(?:Ctrl|Alt|Shift|Cmd|Command|Meta|Super|Win|⌘|⌥|⇧|⌃)"
+    r"(?:\+(?:Ctrl|Alt|Shift|Cmd|Meta|⇧|⌥|⌃|[A-Za-z0-9]|F(?:[1-9]|1[0-2])))*"
+    r"|F(?:[1-9]|1[0-2]))$"
+)
 PRAGMA = "# i18n: not-user-visible"
 
 SINK_METHODS = frozenset({
@@ -77,7 +99,6 @@ MESSAGE_BOX_METHODS = frozenset({
     "about",
     "aboutQt",
 })
-ACTION_CALLS = frozenset({"QAction", "addAction"})
 
 
 @dataclass
@@ -158,31 +179,76 @@ def _inside_tr(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> bool:
     return False
 
 
+def _is_structural(text: str) -> bool:
+    """True for strings that are not UI prose at all.
+
+    Exempt: empty/whitespace-only strings, strings without an ASCII letter
+    (digits and punctuation), pure format placeholders, and keyboard
+    shortcuts. English UI copy such as ``"Clear cache"`` is intentionally
+    *not* exempt — it must be translated and would otherwise pass silently.
+    """
+    if not text.strip():
+        return True
+    if CJK_RE.search(text):
+        return False
+    if not any(character.isalpha() for character in text):
+        return True
+    return bool(FORMAT_ONLY_RE.fullmatch(text) or SHORTCUT_RE.fullmatch(text))
+
+
+def _placeholders(text: str) -> dict[str, int]:
+    """Count ``{name}`` / ``{0}`` / ``{}`` placeholders, unnamed merged."""
+    counts: dict[str, int] = {}
+    for match in PLACEHOLDER_RE.finditer(text):
+        name = match.group(1)
+        token = f"{{{name}}}" if name else "{}"
+        counts[token] = counts.get(token, 0) + 1
+    return counts
+
+
 def _has_pragma(
     node: ast.AST,
     parents: dict[ast.AST, ast.AST],
     lines: list[str],
 ) -> bool:
-    """True when the node or an enclosing statement/definition is marked.
+    """True when the pragma covers ``node``.
 
-    The pragma is written either as a trailing comment on the statement line
-    or on the comment line directly above it, a style already used throughout
-    the package.
+    The scope is deliberately narrow: the literal's own statement line (which
+    is also its assignment line), that line's comment line directly above, and
+    the nearest enclosing ``def`` / ``class`` line (plus its comment line).
+    Intermediate ``if`` / ``for`` / ``with`` lines do not exempt the body.
     """
 
     def marked(lineno: int) -> bool:
-        for candidate in (lineno, lineno - 1):
-            if 0 < candidate <= len(lines) and PRAGMA in lines[candidate - 1]:
+        if 0 < lineno <= len(lines) and PRAGMA in lines[lineno - 1]:
+            return True
+        # A pragma above the statement only counts when that line is a
+        # comment-only line, so a trailing pragma on an unrelated previous
+        # statement cannot leak forward.
+        above = lineno - 1
+        if 0 < above <= len(lines):
+            line = lines[above - 1].strip()
+            if line.startswith("#") and PRAGMA in line:
                 return True
         return False
 
-    cursor: ast.AST | None = node
+    statement: ast.AST | None = node
+    while statement is not None and not isinstance(statement, ast.stmt):
+        statement = parents.get(statement)
+    scope: list[ast.AST] = []
+    if statement is not None:
+        scope.append(statement)
+    cursor = statement if statement is not None else node
     while cursor is not None:
-        lineno = getattr(cursor, "lineno", None)
-        if lineno is not None and marked(lineno):
-            return True
         cursor = parents.get(cursor)
-    return False
+        if isinstance(cursor, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            scope.append(cursor)
+            break
+    return any(
+        marked(lineno)
+        for lineno in (getattr(item, "lineno", None) for item in scope)
+        if lineno is not None
+    )
 
 
 def _is_tr_call(node: ast.Call) -> bool:
@@ -250,13 +316,9 @@ def _sink_literals(node: ast.Call) -> list[ast.Constant]:
                     literals.insert(0, first)
         return literals
     if name == "addAction":
-        found: list[ast.Constant] = []
-        for keyword in node.keywords:
-            if keyword.arg == "text":
-                value = keyword.value
-                if isinstance(value, ast.Constant) and isinstance(value.value, str):
-                    found.append(value)
-        return found
+        # ``addAction(text)`` and ``addAction(icon, text)`` both pass the copy
+        # positionally; ``text=`` covers the keyword form.
+        return _literal_args(node)
     return []
 
 
@@ -323,12 +385,13 @@ def _check_catalogue(root: Path, report: Report) -> dict[str, str] | None:
             report.catalogue.append(
                 f"{relative}: CJK value for {key!r}: {value!r}"
             )
-        expected = set(PLACEHOLDER_RE.findall(key))
-        actual = set(PLACEHOLDER_RE.findall(value))
+        expected = _placeholders(key)
+        actual = _placeholders(value)
         if expected != actual:
             report.catalogue.append(
                 f"{relative}: placeholder mismatch for {key!r}: "
-                f"{sorted(expected)} != {sorted(actual)}"
+                f"{dict(sorted(expected.items()))} != "
+                f"{dict(sorted(actual.items()))}"
             )
         catalogue[key] = value
 
@@ -353,6 +416,10 @@ def _scan_python(
     constants: set[str] = set()
     for path in _python_files(root):
         relative = _relative(path, root)
+        if relative.startswith(I18N_PREFIX):
+            # The catalogue and loader contain translation data and the key
+            # list itself; their literals are not user-facing UI sites.
+            continue
         try:
             source = path.read_text(encoding="utf-8-sig")
             tree = ast.parse(source, filename=relative)
@@ -385,7 +452,7 @@ def _scan_python(
                 if _has_pragma(literal, parents, lines):
                     continue
                 value = literal.value
-                if not CJK_RE.search(value) and TECHNICAL_RE.match(value):
+                if _is_structural(value):
                     continue
                 report.sinks.append(
                     Sink(

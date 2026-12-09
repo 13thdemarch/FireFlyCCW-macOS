@@ -137,18 +137,94 @@ class CheckerTest(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.assertIn("i18n ok", output)
 
-    def test_technical_literal_is_exempt(self) -> None:
+    def test_ascii_sink_is_reported(self) -> None:
         self.make_tree(
             {},
             {
                 "widget.py": (
                     "def build(widget):\n"
-                    '    widget.setWindowTitle("FireFlyCCW")\n'
+                    '    widget.setText("Error: file not found")\n'
+                    '    widget.setToolTip("Clear cache")\n'
+                )
+            },
+        )
+        code, output = self.run_checker()
+        self.assertEqual(code, 1)
+        self.assert_finding(output, "widget.py:2", "Error: file not found")
+        self.assert_finding(output, "widget.py:3", "Clear cache")
+
+    def test_structural_strings_are_exempt(self) -> None:
+        self.make_tree(
+            {},
+            {
+                "widget.py": (
+                    "def build(widget):\n"
+                    '    widget.setText("")\n'
+                    '    widget.setText("3")\n'
+                    '    widget.setText("Ctrl+N")\n'
+                    '    widget.setText("%s")\n'
+                    '    widget.setText("%1$s")\n'
+                    '    widget.setText("{0}")\n'
+                    '    widget.setText("{name}")\n'
                 )
             },
         )
         code, output = self.run_checker()
         self.assertEqual(code, 0, output)
+        self.assertIn("i18n ok", output)
+
+    def test_i18n_directory_is_skipped(self) -> None:
+        self.make_tree(
+            {},
+            {
+                "i18n/loader.py": (
+                    "def build(widget):\n"
+                    '    widget.setText("Error: file not found")\n'
+                )
+            },
+        )
+        code, output = self.run_checker()
+        self.assertEqual(code, 0, output)
+
+    def test_unnamed_placeholder_mismatch_is_reported(self) -> None:
+        self.make_tree(
+            {"Delete {}": "Delete"},
+            {"sample.py": PROGRAM + 'MESSAGE = tr("Delete {}")\n'},
+        )
+        code, output = self.run_checker()
+        self.assertEqual(code, 1)
+        self.assert_finding(output, "placeholder", "Delete {}")
+
+    def test_pragma_does_not_cover_if_body(self) -> None:
+        self.make_tree(
+            {},
+            {
+                "widget.py": (
+                    "def build(widget):\n"
+                    "    # i18n: not-user-visible — scoped to the if\n"
+                    "    if True:\n"
+                    '        widget.setText("Error: file not found")\n'
+                )
+            },
+        )
+        code, output = self.run_checker()
+        self.assertEqual(code, 1)
+        self.assert_finding(output, "widget.py:4", "Error: file not found")
+
+    def test_pragma_does_not_leak_from_previous_statement(self) -> None:
+        self.make_tree(
+            {},
+            {
+                "widget.py": (
+                    "def build(widget):\n"
+                    "    marker = 1  # i18n: not-user-visible — unrelated\n"
+                    '    widget.setText("Error: file not found")\n'
+                )
+            },
+        )
+        code, output = self.run_checker()
+        self.assertEqual(code, 1)
+        self.assert_finding(output, "widget.py:3", "Error: file not found")
 
     def test_translated_sink_literal_is_exempt(self) -> None:
         self.make_tree(

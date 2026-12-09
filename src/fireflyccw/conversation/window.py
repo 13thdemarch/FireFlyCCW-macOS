@@ -2617,7 +2617,7 @@ class ConversationWindow(QMainWindow):
     def __init__(self, *, root: Path = DATA_ROOT, model_factory=None, settings_path=None, settings_environ=None, desktop=None):
         super().__init__()
         self.restart_requested = False
-        self.setWindowTitle("FireFlyCCW")
+        self.setWindowTitle("FireFlyCCW")  # i18n: not-user-visible — brand name
         for icon_name in ("firefly_avatar.ico", "firefly_avatar.png"):
             icon_path = WEB / "assets" / icon_name
             if icon_path.is_file():
