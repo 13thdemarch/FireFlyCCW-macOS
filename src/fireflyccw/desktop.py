@@ -2563,6 +2563,7 @@ def run_desktop(*, check: bool = False, screenshot: Path | None = None) -> int:
     restart_requested = False
     window = None
     conv = None
+    menu_bar = None
     result = 1
     try:
         if live2d_enabled:
@@ -2594,12 +2595,18 @@ def run_desktop(*, check: bool = False, screenshot: Path | None = None) -> int:
             conv.show()
         if window is not None:
             window.show()
+        if conv is not None and platform_support.IS_MACOS:
+            from fireflyccw.menu_bar import install_menu_bar
+
+            menu_bar = install_menu_bar(conversation=conv, pet=window, app=app)
         result = app.exec()
         restart_requested = bool(
             (window and window.restart_requested)
             or (conv and getattr(conv, "restart_requested", False))
         )
     finally:
+        if menu_bar is not None:
+            menu_bar.close()
         if conv is not None:
             conv.shutdown()
             conv.close()

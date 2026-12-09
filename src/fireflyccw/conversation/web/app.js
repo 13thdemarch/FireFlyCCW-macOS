@@ -1473,6 +1473,7 @@ function render(raw) {
     drafts.delete(draftKey(state));
   }
   state = next;
+  renderShortcutLabels();
   window.FireflyCode?.syncState?.(state);
   document.body.dataset.appMode = state.mode;
   window.FireflyCode.syncMode(state.mode);
@@ -1841,7 +1842,7 @@ function applyPreferences(raw) {
     $("launch-at-startup").checked = supported && preferencesState.launch_at_startup === true;
     $("launch-at-startup").disabled = !supported;
     $("launch-at-startup-help").textContent = supported
-      ? "登录 Windows 时自动启动 FireFlyCCW 桌面端。"
+      ? "登录系统时自动启动 FireFlyCCW 桌面端。"
       : "当前系统暂不支持开机自启。"
   }
   if ($("update-current-version")) $("update-current-version").textContent = `v${preferencesState.app_version || "0.1.0"}`;
@@ -3007,6 +3008,14 @@ function updateCurrentModelLabel() {
   label.textContent = selection?.model && profile ? `${profile.name} · ${selection.model}` : (state?.model || "选择模型");
   $("model").title = `当前模型：${label.textContent} · 点击切换`;
 }
+function renderShortcutLabels() {
+  const platform = state?.platform;
+  window.FireflyPlatform?.apply?.(platform);
+  const option = document.querySelector('#send-key option[value="ctrl_enter"]');
+  if (!option) return;
+  const mac = window.FireflyPlatform?.isMac?.(platform) === true;
+  option.textContent = mac ? "⌘+Enter 发送" : "Ctrl + Enter 发送";
+}
 function openProviderModelPicker(mode, anchor) {
   if (settingsBusy) return;
   if (!settingsState.profiles.length) {
@@ -3533,7 +3542,7 @@ new QWebChannel(qt.webChannelTransport, channel => {
   $("companion-card").onclick = () => openSettings("avatar");
   $("model").onclick = openComposerModel;
   document.addEventListener("keydown", event => {
-    if (event.ctrlKey && event.key.toLowerCase() === "n" && !$("settings-dialog").open && !$("model-picker").open) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "n" && !$("settings-dialog").open && !$("model-picker").open) {
       event.preventDefault(); bridge.newConversation(); $("input").focus();
     }
   });
