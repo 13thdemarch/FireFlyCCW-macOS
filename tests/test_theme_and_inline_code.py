@@ -25,6 +25,7 @@ class ThemeAndInlineCodeTests(unittest.TestCase):
     def test_markdown_inline_semantics_and_xss_safety(self):
         script = r'''
 import fs from "node:fs";
+import path from "node:path";
 import vm from "node:vm";
 
 class Node {
@@ -71,7 +72,9 @@ const document = {
   createDocumentFragment: () => { const node = new Node("#fragment"); node.nodeType = 11; return node; },
 };
 const window = {};
-vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), {document, window, console});
+const sandbox = {document, window, console};
+vm.runInNewContext(fs.readFileSync(path.join(path.dirname(process.argv[1]), "i18n.js"), "utf8"), sandbox);
+vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), sandbox);
 function render(source) {
   const root = new Node("div");
   window.fireflyMarkdown.render(root, source);
@@ -133,8 +136,11 @@ const document = {
   addEventListener: () => {},
 };
 const window = {addEventListener: () => {}, FireflyBridgeUtils: {}};
-vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), {document, window, console});
-vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), {document, window, console});
+const sandbox = {document, window, console};
+const i18n = fs.readFileSync(path.join(path.dirname(process.argv[1]), "i18n.js"), "utf8");
+vm.runInNewContext(i18n, sandbox);
+vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), sandbox);
+vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), sandbox);
 const root = new Node("div");
 const source = ["段落一", "", "```js", "const x = 1;", "```", "", "| A | B |", "| --- | --- |", "| 1 | 2 |", "", "$$", "x^2", "$$", "", "```firefly-ui", '{"type":"kv","items":{"x":"y"}}', "```"].join("\n");
 window.fireflyMarkdown.renderStreaming(root, source);
@@ -146,7 +152,9 @@ const parserSource = fs.readFileSync(process.argv[3], "utf8");
 vm.runInNewContext(parserSource.slice(0, parserSource.indexOf("window.fireflyUI =")), {window, console});
 if (window.FireflyBridgeUtils.parseBridgeJson("{bad", {ok: false}).ok !== false) throw new Error("malformed bridge JSON");
 if (window.FireflyBridgeUtils.parseBridgeJson('{"ok":true}').ok !== true) throw new Error("bridge JSON");
-vm.runInNewContext(fs.readFileSync(process.argv[4], "utf8"), {document, window, console, innerWidth: 1000, innerHeight: 800, Option: class {}});
+const pickerSandbox = {document, window, console, innerWidth: 1000, innerHeight: 800, Option: class {}};
+vm.runInNewContext(i18n, pickerSandbox);
+vm.runInNewContext(fs.readFileSync(process.argv[4], "utf8"), pickerSandbox);
 if (!window.FireflyModelPicker || typeof window.FireflyModelPicker.refresh !== "function") throw new Error("picker API missing");
 if (window.picker !== undefined) throw new Error("picker leaked globally");
 '''

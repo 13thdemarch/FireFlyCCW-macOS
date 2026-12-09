@@ -626,7 +626,7 @@ class MemoryUIContractTests(unittest.TestCase):
                         self.html.index('id="writing-charter-form"'))
         self.assertIn('call("writingBackfill"', self.js)
         self.assertIn('call("chatBackfill"', self.js)
-        self.assertIn('result.message || "操作成功。"', self.js)
+        self.assertIn('result.message || t("操作成功。")', self.js)
         branch = self.js.split("if (!state) {", 1)[1].split("\n    const charter", 1)[0]
         for key in ("writing-charter-summary", "writing-charter-history", "writing-sections",
                     "writing-gaps", "writing-terms", "writing-facts", "writing-claims",
@@ -671,6 +671,8 @@ const FormData = class {
   forEach(fn) { Object.entries(this.form.elements).forEach(([key, field]) => fn(field.value, key)); }
 };
 const sandbox = {document, window, FormData, clearTimeout, MutationObserver: class { observe() {} }};
+const path = require("node:path");
+vm.runInNewContext(fs.readFileSync(path.join(path.dirname(process.argv[1]), "i18n.js"), "utf8"), sandbox);
 vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), sandbox);
 const api = window.FireflyMemory, reads = [], calls = [];
 const memory = {
@@ -855,18 +857,20 @@ const bridge = {
 const window = {fireflyUI: {confirm: () => ({then: callback => callback(true)})}};
 const source = fs.readFileSync(process.argv[1], "utf8");
 const sandbox = {document, window, $, state, bridge};
+const path = require("node:path");
+vm.runInNewContext(fs.readFileSync(path.join(path.dirname(process.argv[1]), "i18n.js"), "utf8"), sandbox);
 const actionStart = source.indexOf("function conversationAction(");
 const renderStart = source.indexOf("function renderHistory(");
 const parseJsonStart = source.indexOf("function parseBridgeJson(");
 if (parseJsonStart >= 0) {
-  vm.runInNewContext(source.slice(parseJsonStart, actionStart), sandbox);
+  vm.runInNewContext("var t = window.FlyI18n.t;\n" + source.slice(parseJsonStart, actionStart), sandbox);
 } else {
   const parsePayloadStart = source.indexOf("const parseBridgePayload =");
   if (parsePayloadStart >= 0) {
-    vm.runInNewContext(source.slice(parsePayloadStart, source.indexOf("let bridge", parsePayloadStart)), sandbox);
+    vm.runInNewContext("var t = window.FlyI18n.t;\n" + source.slice(parsePayloadStart, source.indexOf("let bridge", parsePayloadStart)), sandbox);
   }
 }
-vm.runInNewContext(source.slice(actionStart, renderStart), sandbox);
+vm.runInNewContext("var t = window.FlyI18n.t;\n" + source.slice(actionStart, renderStart), sandbox);
 const reply = (request, items) => request.cb(JSON.stringify({ok: true, mode: request.mode, items}));
 const item1 = {id: "one", title: "<img onerror=alert(1)>", project_name: "项目甲"};
 const item2 = {id: "two", title: "第二篇草稿", project_name: "项目甲"};

@@ -471,10 +471,10 @@ const bridge = {setReadingMode: mode => modes.push(mode)};
 const sandbox = {document, window, $, bridge, state, clearTimeout, setTimeout, MutationObserver: class { observe() {} },
   Event: class {constructor(type) { this.type = type; }}};
 vm.createContext(sandbox);
-for (const file of ["workspace.js", "memory.js", "reading.js"])
+for (const file of ["i18n.js", "workspace.js", "memory.js", "reading.js"])
   vm.runInContext(fs.readFileSync(`${process.argv[2]}/${file}`, "utf8"), sandbox);
 const app = fs.readFileSync(`${process.argv[2]}/app.js`, "utf8");
-vm.runInContext(app.slice(app.indexOf("function renderReadingMode()"), app.indexOf("function render(raw)")), sandbox);
+vm.runInContext("var t = window.FlyI18n.t;\n" + app.slice(app.indexOf("function renderReadingMode()"), app.indexOf("function render(raw)")), sandbox);
 sandbox.bindReadingModes();
 $("input").addEventListener("input", () => inputEvents++);
 const memory = {

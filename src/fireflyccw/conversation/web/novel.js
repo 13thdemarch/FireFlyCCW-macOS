@@ -1,13 +1,14 @@
 "use strict";
 
 window.FireflyNovel = (() => {
+  const t = window.FlyI18n.t;
   const $ = id => document.getElementById(id);
-  const bibleFields = {
-    title: "故事名", genre: "题材", pov: "叙事视角", tone_style: "文风基调",
-    premise: "核心梗概", world_rules: "世界观铁律", style_taboos: "避雷禁区",
+  const bibleFields = { // i18n: keep (catalog key; translated when rendered)
+    title: "故事名", genre: "题材", pov: "叙事视角", tone_style: "文风基调", // i18n: keep (catalog keys; translated when rendered)
+    premise: "核心梗概", world_rules: "世界观铁律", style_taboos: "避雷禁区", // i18n: keep (catalog keys; translated when rendered)
   };
-  const threadStates = {open: "待回收", progressed: "推进中", resolved: "已回收"};
-  const chapterStates = {planned: "待写", drafted: "已起草", polished: "已润色"};
+  const threadStates = {open: "待回收", progressed: "推进中", resolved: "已回收"}; // i18n: keep (catalog key; translated at use site)
+  const chapterStates = {planned: "待写", drafted: "已起草", polished: "已润色"}; // i18n: keep (catalog key; translated at use site)
   const forms = ["char", "thread", "chapter", "bible"];
   let novel, chat, result = null, open = false, generation = 0, request = 0;
 
@@ -29,7 +30,7 @@ window.FireflyNovel = (() => {
   }
   function call(name, args, done) {
     if (typeof novel?.[name] !== "function") {
-      done({ok: false, error: "小说桥接不可用，请重新打开窗口。"});
+      done({ok: false, error: t("小说桥接不可用，请重新打开窗口。")});
       return;
     }
     try {
@@ -37,9 +38,9 @@ window.FireflyNovel = (() => {
         let value;
         try { value = JSON.parse(raw); } catch { value = null; }
         done(value && typeof value === "object" && !Array.isArray(value)
-          ? value : {ok: false, error: "无法读取小说数据，请刷新重试。"});
+          ? value : {ok: false, error: t("无法读取小说数据，请刷新重试。")});
       });
-    } catch (error) { done({ok: false, error: error.message || "小说操作失败。"}); }
+    } catch (error) { done({ok: false, error: error.message || t("小说操作失败。")}); }
   }
   function start(mode, prompt = "") {
     document.querySelector(`[data-novel-mode="${mode}"]`)?.click();
@@ -51,23 +52,23 @@ window.FireflyNovel = (() => {
   function empty(target, message) {
     const box = node("div", "", "novel-empty"), actions = node("div", "", "novel-card-actions");
     actions.append(
-      button("建立故事总纲", () => start("bible")),
-      button("推演第一章大纲", () => start("outline"))
+      button(t("建立故事总纲"), () => start("bible")),
+      button(t("推演第一章大纲"), () => start("outline"))
     );
-    box.append(node("p", chat?.active_project ? message : "选择一个写作项目，让人物与伏笔随故事沉淀。"), actions);
+    box.append(node("p", chat?.active_project ? message : t("选择一个写作项目，让人物与伏笔随故事沉淀。")), actions);
     target.append(box);
   }
   function fields(entries) {
     const list = node("dl", "", "novel-fields");
     for (const [label, value] of entries) {
-      list.append(node("dt", label), node("dd", value || "尚待补充"));
+      list.append(node("dt", label), node("dd", value || t("尚待补充")));
     }
     return list;
   }
   function mutate(control, epoch, name, args, done = () => {}) {
     if (epoch !== generation || control.disabled) return;
     if (chat?.mode !== "writing" || !chat.active_project) {
-      status("请先选择写作项目。", true); return;
+      status(t("请先选择写作项目。"), true); return;
     }
     control.disabled = true;
     call(name, args, value => {
@@ -80,7 +81,7 @@ window.FireflyNovel = (() => {
         saveChapterCard: "chapter_card",
       }[name] || "deleted";
       if (!value.ok || !value[field]) {
-        status(value.error || "操作未完成，条目可能已被删除，请刷新重试。", true); return;
+        status(value.error || t("操作未完成，条目可能已被删除，请刷新重试。"), true); return;
       }
       done();
       refresh();
@@ -100,16 +101,16 @@ window.FireflyNovel = (() => {
     const epoch = generation, card = node("article", "", "novel-card");
     card.dataset.charKey = item.char_key;
     const heading = node("div", "", "novel-card-heading");
-    heading.append(node("h3", item.name), node("span", item.role || "角色", "novel-chip"));
+    heading.append(node("h3", item.name), node("span", item.role || t("角色"), "novel-chip"));
     card.append(heading, fields([
-      ["性格", item.personality], ["口癖", item.speech_style], ["当前状态", item.current_state],
+      [t("性格"), item.personality], [t("口癖"), item.speech_style], [t("当前状态"), item.current_state],
     ]));
     const boundary = node("div", "", "novel-knowledge");
-    boundary.append(node("strong", "知情边界"), node("p", item.knowledge_boundary || "尚待明确"));
+    boundary.append(node("strong", t("知情边界")), node("p", item.knowledge_boundary || t("尚待明确")));
     const actions = node("div", "", "novel-card-actions");
-    actions.append(button("写TA戏份", () => {
-      if (epoch === generation) start("draft", `请撰写${item.name}的戏份（char_key: ${item.char_key}），遵循人物性格、口癖与当前状态，严格核对知情边界：${item.knowledge_boundary || "请先查询设定集"}。`);
-    }), deleteButton(epoch, "deleteCharacter", item.char_key, "删除人物"));
+    actions.append(button(t("写TA戏份"), () => {
+      if (epoch === generation) start("draft", `请撰写${item.name}的戏份（char_key: ${item.char_key}），遵循人物性格、口癖与当前状态，严格核对知情边界：${item.knowledge_boundary || "请先查询设定集"}。`); // i18n: keep (model prompt)
+    }), deleteButton(epoch, "deleteCharacter", item.char_key, t("删除人物")));
     card.append(boundary, actions);
     return card;
   }
@@ -117,13 +118,13 @@ window.FireflyNovel = (() => {
     const epoch = generation, card = node("article", "", "novel-card");
     card.dataset.threadId = String(item.id);
     if (item.thread_type === "foreshadowing" && item.status !== "resolved") card.classList.add("novel-unresolved");
-    card.append(node("h3", item.title), node("span", threadStates[item.status] || item.status, "novel-chip"),
-      fields([["类型", {foreshadowing: "伏笔", arc: "角色弧光", timeline: "时间线"}[item.thread_type]],
-        ["埋设章节", item.setup_chapter], ["回收章节", item.payoff_chapter], ["详情", item.detail]]));
-    const next = {open: ["推进", "progressed"], progressed: ["标记回收", "resolved"], resolved: ["重开", "open"]}[item.status];
+    card.append(node("h3", item.title), node("span", t(threadStates[item.status] || item.status), "novel-chip"),
+      fields([[t("类型"), t({foreshadowing: "伏笔", arc: "角色弧光", timeline: "时间线"}[item.thread_type])], // i18n: keep (catalog key; translated when rendered)
+        [t("埋设章节"), item.setup_chapter], [t("回收章节"), item.payoff_chapter], [t("详情"), item.detail]]));
+    const next = {open: ["推进", "progressed"], progressed: ["标记回收", "resolved"], resolved: ["重开", "open"]}[item.status]; // i18n: keep (catalog key; translated when rendered)
     const actions = node("div", "", "novel-card-actions");
-    if (next) actions.append(button(next[0], control => mutate(control, epoch, "setPlotThreadStatus", [item.id, next[1]])));
-    actions.append(deleteButton(epoch, "deletePlotThread", item.id, "删除伏笔"));
+    if (next) actions.append(button(t(next[0]), control => mutate(control, epoch, "setPlotThreadStatus", [item.id, next[1]])));
+    actions.append(deleteButton(epoch, "deletePlotThread", item.id, t("删除伏笔")));
     card.append(actions);
     return card;
   }
@@ -131,12 +132,12 @@ window.FireflyNovel = (() => {
     const epoch = generation, card = node("article", "", "novel-card");
     card.dataset.chapterKey = item.chapter_key;
     card.append(node("h3", `${item.order_index} · ${item.title}`),
-      node("span", chapterStates[item.status] || item.status, "novel-chip"),
-      fields([["章节标识", item.chapter_key], ["POV", item.pov_character], ["目标冲突", item.goal_conflict], ["章末钩子", item.hook]]));
+      node("span", t(chapterStates[item.status] || item.status), "novel-chip"),
+      fields([[t("章节标识"), item.chapter_key], ["POV", item.pov_character], [t("目标冲突"), item.goal_conflict], [t("章末钩子"), item.hook]]));
     const actions = node("div", "", "novel-card-actions");
-    actions.append(button("按纲续写", () => {
-      if (epoch === generation) start("draft", `请按章节细纲续写《${item.title}》（chapter_key: ${item.chapter_key}），POV：${item.pov_character || "按设定"}，目标冲突：${item.goal_conflict || "查询章节卡"}，章末钩子：${item.hook || "查询章节卡"}。先核对人物知情边界与待回收伏笔。`);
-    }), deleteButton(epoch, "deleteChapterCard", item.chapter_key, "删除章节"));
+    actions.append(button(t("按纲续写"), () => {
+      if (epoch === generation) start("draft", `请按章节细纲续写《${item.title}》（chapter_key: ${item.chapter_key}），POV：${item.pov_character || "按设定"}，目标冲突：${item.goal_conflict || "查询章节卡"}，章末钩子：${item.hook || "查询章节卡"}。先核对人物知情边界与待回收伏笔。`); // i18n: keep (model prompt)
+    }), deleteButton(epoch, "deleteChapterCard", item.chapter_key, t("删除章节")));
     card.append(actions);
     return card;
   }
@@ -146,12 +147,12 @@ window.FireflyNovel = (() => {
   }
   function render() {
     const state = result?.state;
-    $("writing-novel-project").textContent = result?.project_name || "尚未选择项目";
+    $("writing-novel-project").textContent = result?.project_name || t("尚未选择项目");
     let count = 0;
     for (const [id, key, card, message] of [
-      ["character", "characters", characterCard, "还没有人物卡。先为故事登记一位人物。"],
-      ["thread", "plot_threads", threadCard, "还没有伏笔或时间线。把值得回收的线索记下来。"],
-      ["chapter", "chapter_cards", chapterCard, "还没有章节细纲。从第一章的目标冲突开始。"],
+      ["character", "characters", characterCard, t("还没有人物卡。先为故事登记一位人物。")],
+      ["thread", "plot_threads", threadCard, t("还没有伏笔或时间线。把值得回收的线索记下来。")],
+      ["chapter", "chapter_cards", chapterCard, t("还没有章节细纲。从第一章的目标冲突开始。")],
     ]) {
       const target = $(`writing-novel-${id}-list`), items = Array.isArray(state?.[key]) ? state[key] : [];
       target.replaceChildren();
@@ -166,9 +167,9 @@ window.FireflyNovel = (() => {
     summary.replaceChildren();
     if (bible && Object.keys(bibleFields).some(key => bible[key])) {
       const card = node("article", "", "novel-card");
-      card.append(fields(Object.entries(bibleFields).map(([key, label]) => [label, bible[key]])));
+      card.append(fields(Object.entries(bibleFields).map(([key, label]) => [t(label), bible[key]])));
       summary.append(card);
-    } else empty(summary, "还没有故事总纲。先定下故事的方向与铁律。");
+    } else empty(summary, t("还没有故事总纲。先定下故事的方向与铁律。"));
     window.FireflyWritingPane?.sync();
   }
   function refresh() {
@@ -176,13 +177,13 @@ window.FireflyNovel = (() => {
     if (chat?.mode !== "writing" || !chat.active_project) {
       result = null; status(); render(); return;
     }
-    status("正在读取小说设定集…");
+    status(t("正在读取小说设定集…"));
     call("novelState", [], value => {
       if (current !== request || epoch !== generation) return;
       if (value.project_id !== undefined && value.project_id !== chat.active_project) return;
       result = value.ok ? value : null;
       render();
-      status(value.ok ? "" : value.error || "读取小说设定集失败。", !value.ok);
+      status(value.ok ? "" : value.error || t("读取小说设定集失败。"), !value.ok);
     });
   }
   function setNovelOpen(next) {

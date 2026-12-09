@@ -1,5 +1,21 @@
 "use strict";
 const $ = id => document.getElementById(id);
+// Compose JS-built copy through the runtime; i18n.js loads before this file.
+const t = window.FlyI18n.t;
+// The page starts hidden so the catalog is applied before the first paint.
+// This safety net is registered before the rest of the wiring: an uncaught
+// error anywhere below must not leave the window permanently blank.
+let i18nBootFallback = 0;
+let pageRevealed = false;
+function revealPageAfterI18n() {
+  if (pageRevealed) return;
+  pageRevealed = true;
+  window.clearTimeout(i18nBootFallback);
+  document.documentElement.hidden = false;
+}
+i18nBootFallback = window.setTimeout(revealPageAfterI18n, 3000);
+window.addEventListener("error", revealPageAfterI18n);
+window.addEventListener("unhandledrejection", revealPageAfterI18n);
 const isProjectMode = mode => window.FireflyCode?.isProjectMode ? window.FireflyCode.isProjectMode(mode) : (mode === "writing" || mode === "code");
 const parseBridgePayload = (raw, fallback = null) => window.FireflyBridgeUtils
   ? window.FireflyBridgeUtils.parseBridgeJson(raw, fallback)
@@ -17,15 +33,15 @@ function invokeBridge(method, args, callback) {
   const done = raw => {
     if (settled) return;
     settled = true;
-    callback(parseBridgePayload(raw, {ok: false, error: "操作失败。"}));
+    callback(parseBridgePayload(raw, {ok: false, error: t("操作失败。")}));
   };
   try {
     const result = method(...args, done);
-    if (result?.then) result.then(done, () => done({ok: false, error: "操作失败。"}));
+    if (result?.then) result.then(done, () => done({ok: false, error: t("操作失败。")}));
     else if (result && typeof result === "object") done(result);
     else if (typeof result === "string") done(result);
   } catch (_) {
-    done({ok: false, error: "操作失败。"});
+    done({ok: false, error: t("操作失败。")});
   }
   return true;
 }
@@ -40,13 +56,13 @@ function revealNotice(message) {
 }
 window.fireflyRevealFile = payload => new Promise(resolve => {
   if (!bridge?.revealInFileManager) {
-    revealNotice("当前环境不支持在文件管理器中打开。");
-    resolve({ok: false, error: "当前环境不支持在文件管理器中打开。"});
+    revealNotice(t("当前环境不支持在文件管理器中打开。"));
+    resolve({ok: false, error: t("当前环境不支持在文件管理器中打开。")});
     return;
   }
   invokeBridge(bridge.revealInFileManager.bind(bridge), [JSON.stringify(payload || {})], result => {
-    if (!result?.ok) revealNotice(result?.error || "无法在文件管理器中打开。");
-    resolve(result || {ok: false, error: "操作失败。"});
+    if (!result?.ok) revealNotice(result?.error || t("无法在文件管理器中打开。"));
+    resolve(result || {ok: false, error: t("操作失败。")});
   });
 });
 window.fireflyContextMenu = (() => {
@@ -111,7 +127,7 @@ window.fireflyContextMenu = (() => {
   return {
     open,
     close,
-    revealItem: payload => ({label: "在文件管理器中打开", icon: folderIcon(), action: () => window.fireflyRevealFile(payload)}),
+    revealItem: payload => ({label: t("在文件管理器中打开"), icon: folderIcon(), action: () => window.fireflyRevealFile(payload)}),
   };
 })();
 let settingsState, settingsBusy = false;
@@ -301,13 +317,13 @@ let compactingView = null;
 function thinkingSummary(value, live = false) {
   const trace = value?.trace && typeof value.trace === "object" ? value.trace : value;
   const steps = Array.isArray(value?.steps) ? value.steps : Array.isArray(trace?.steps) ? trace.steps : [];
-  const parts = ["思考过程"];
+  const parts = [t("思考过程")];
   if (live) {
     const running = steps.find(step => step.status === "running");
-    parts.push(running ? `正在调用：${running.label}` : value.content ? "正在回复…" : "正在思考…");
+    parts.push(running ? t("正在调用：{label}", {label: running.label}) : value.content ? t("正在回复…") : t("正在思考…"));
   }
-  if (steps.length) parts.push(`${steps.length} 步`);
-  parts.push(`${((value.duration_ms || 0) / 1000).toFixed(1)} 秒`);
+  if (steps.length) parts.push(t("{count} 步", {count: steps.length}));
+  parts.push(t("{seconds} 秒", {seconds: ((value.duration_ms || 0) / 1000).toFixed(1)}));
   return parts.join(" · ");
 }
 function hasThinkingTrace(value) {
@@ -315,12 +331,12 @@ function hasThinkingTrace(value) {
   return Boolean(value?.reasoning || value?.steps?.length || trace?.steps?.length || trace?.todos?.length);
 }
 function timeGreeting(hour = new Date().getHours()) {
-  if (hour < 6) return "深夜也别忘了给自己留一点温柔。";
-  if (hour < 9) return "早安，今天也慢慢来就好。";
-  if (hour < 12) return "上午好，灵感正在悄悄靠近。";
-  if (hour < 18) return "午后好，和我一起把思绪理清吧。";
-  if (hour < 22) return "晚上好，今天辛苦了，我在这里。";
-  return "夜深了，先让心绪安静下来吧。";
+  if (hour < 6) return t("深夜也别忘了给自己留一点温柔。");
+  if (hour < 9) return t("早安，今天也慢慢来就好。");
+  if (hour < 12) return t("上午好，灵感正在悄悄靠近。");
+  if (hour < 18) return t("午后好，和我一起把思绪理清吧。");
+  if (hour < 22) return t("晚上好，今天辛苦了，我在这里。");
+  return t("夜深了，先让心绪安静下来吧。");
 }
 function updateCompanionPresence(next) {
   const card = $("companion-card");
@@ -333,12 +349,12 @@ function updateCompanionPresence(next) {
   const compacting = Boolean(next.compacting);
   card.dataset.state = compacting ? "compacting" : busy ? "busy" : code ? "code" : writing ? "writing" : "idle";
   const texts = [
-    [badge, code ? "伴码中" : writing ? "伴写中" : "陪伴中"],
-    [message, compacting ? "整理记忆…" :
-      busy ? (code ? "推演代码中…" : writing ? "梳理文稿…" : "认真思索…") : code ? "星光伴码" : writing ? "暖灯候你" : "微光常在"],
-    [$("greeting"), code ? window.FireflyCode.copy.greeting : writing ? "把想法，写成下一段。" : timeGreeting()],
-    [$("subtitle"), code ? window.FireflyCode.copy.subtitle : writing ? "流萤陪你搭建提纲、打磨论证，让每一页更清晰。" : "从一个念头开始，流萤在这里。"],
-    [$("welcome-atmosphere"), code ? "星光下，和流萤一起把每一行写好。" : writing ? "暖灯下，和流萤一起把这一页写好。" : "「会找到的，属于我的梦…」"],
+    [badge, code ? t("伴码中") : writing ? t("伴写中") : t("陪伴中")],
+    [message, compacting ? t("整理记忆…") :
+      busy ? (code ? t("推演代码中…") : writing ? t("梳理文稿…") : t("认真思索…")) : code ? t("星光伴码") : writing ? t("暖灯候你") : t("微光常在")],
+    [$("greeting"), code ? window.FireflyCode.copy.greeting : writing ? t("把想法，写成下一段。") : timeGreeting()],
+    [$("subtitle"), code ? window.FireflyCode.copy.subtitle : writing ? t("流萤陪你搭建提纲、打磨论证，让每一页更清晰。") : t("从一个念头开始，流萤在这里。")],
+    [$("welcome-atmosphere"), code ? t("星光下，和流萤一起把每一行写好。") : writing ? t("暖灯下，和流萤一起把这一页写好。") : t("「会找到的，属于我的梦…」")],
   ];
   for (const [element, text] of texts) {
     if (element.textContent !== text) element.textContent = text;
@@ -379,12 +395,12 @@ function assistantLabel(mode) {
   label.append(avatar);
   const name = document.createElement("span");
   name.className = "message-author-name";
-  name.textContent = mode === "code" ? "编程助手" : "流萤";
+  name.textContent = mode === "code" ? t("编程助手") : t("流萤");
   label.append(name);
   if (project) {
     const badge = document.createElement("span");
     badge.className = "message-mode-badge";
-    badge.textContent = mode === "code" ? "编程" : "写作陪伴";
+    badge.textContent = mode === "code" ? t("编程") : t("写作陪伴");
     label.append(badge);
   }
   return label;
@@ -402,7 +418,7 @@ function reviewCard(review, conversationId = "") {
   toggle.className = "inline-review-toggle";
   toggle.setAttribute("aria-expanded", String(Boolean(reviewCardExpanded.get(reviewKey))));
   const title = document.createElement("strong");
-  title.textContent = `${review.change_count ?? review.files.length} 个文件已改动`;
+  title.textContent = t("{count} 个文件已改动", {count: review.change_count ?? review.files.length});
   const added = document.createElement("span");
   added.className = "inline-review-add";
   added.textContent = `+${review.added_lines || 0}`;
@@ -431,11 +447,11 @@ function reviewCard(review, conversationId = "") {
     item.className = "inline-review-file";
     item.dataset.path = file.path || "";
     item.dataset.runId = review.run_id || "";
-    item.title = `审视 ${file.path}`;
+    item.title = t("审视 {path}", {path: file.path});
     const badge = document.createElement("span");
     const kind = file.kind || "modified";
     badge.className = `inline-review-kind inline-review-kind-${kind}`;
-    badge.textContent = kind === "added" ? "新增" : kind === "deleted" ? "删除" : "修改";
+    badge.textContent = kind === "added" ? t("新增") : kind === "deleted" ? t("删除") : t("修改");
     const name = document.createElement("span");
     name.className = "inline-review-file-path";
     name.textContent = file.path;
@@ -464,7 +480,7 @@ function reviewCard(review, conversationId = "") {
   const open = document.createElement("button");
   open.type = "button";
   open.className = "inline-review-open";
-  open.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h5"/></svg><span>审视</span>`;
+  open.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h5"/></svg><span>${t("审视")}</span>`;
   open.onclick = () => window.reviewUI?.openAt(review.run_id, review.files[0]?.path || "");
   bar.append(toggle, open);
   card.append(bar, files);
@@ -499,7 +515,7 @@ function thinkingCard(value, key, live = false) {
   const reasoning = document.createElement("div");
   reasoning.className = "thinking-reasoning";
   reasoning.tabIndex = 0;
-  reasoning.setAttribute("aria-label", "模型推理文字");
+  reasoning.setAttribute("aria-label", t("模型推理文字"));
   body.append(todos, steps, reasoning);
   card.append(summary, body);
   let disclosureAnimation = null, expanding = card.open;
@@ -548,7 +564,7 @@ function updateThinking(card, value, live) {
       const completed = todos.filter(todo => todo?.status === "completed").length;
       const heading = document.createElement("div");
       heading.className = "trace-todos-heading";
-      heading.textContent = `任务规划 (${completed}/${todos.length})`;
+      heading.textContent = t("任务规划 ({done}/{total})", {done: completed, total: todos.length});
       const list = document.createElement("ul");
       list.className = "trace-todos-list";
       for (const todo of todos) {
@@ -584,12 +600,12 @@ function updateThinking(card, value, live) {
       if (step.subgraph) {
         const badge = document.createElement("span");
         badge.className = "trace-agent-badge";
-        badge.textContent = step.agent_label || "子代理";
+        badge.textContent = step.agent_label || t("子代理");
         heading.append(badge);
       }
       const status = document.createElement("span");
       status.className = "thinking-step-status";
-      status.textContent = step.status === "running" ? "进行中" : step.status === "done" ? "完成" : "失败";
+      status.textContent = step.status === "running" ? t("进行中") : step.status === "done" ? t("完成") : t("失败");
       heading.append(label, status);
       row.append(heading);
       if (step.detail || step.result) {
@@ -731,7 +747,7 @@ function renderModelCatalog() {
   catalog.replaceChildren();
   const heading = document.createElement("div");
   heading.className = "model-catalog-row model-catalog-heading";
-  for (const text of ["模型 ID", "上下文", "来源"]) {
+  for (const text of [t("模型 ID"), t("上下文"), t("来源")]) {
     const label = document.createElement("span");
     label.textContent = text;
     heading.append(label);
@@ -750,25 +766,25 @@ function renderModelCatalog() {
       ? (capacity >= 1000000 ? `${capacity / 1000000}M` : capacity >= 1000 ? `${capacity / 1000}K` : String(capacity)) : "";
     input.maxLength = 24;
     input.spellcheck = false;
-    input.placeholder = "例如 500K";
-    input.title = "上下文窗口";
-    input.setAttribute("aria-label", `${id.textContent} 上下文窗口`);
+    input.placeholder = t("例如 500K");
+    input.title = t("上下文窗口");
+    input.setAttribute("aria-label", t("{id} 上下文窗口", {id: id.textContent}));
     const source = document.createElement("span");
     source.className = "model-context-source";
     const showSource = () => {
-      source.textContent = model.context_source === "manual" ? "手动" : model.context_source === "api" ? "接口" : "未配置";
+      source.textContent = model.context_source === "manual" ? t("手动") : model.context_source === "api" ? t("接口") : t("未配置");
     };
     input.oninput = () => {
       const parsed = parseContext(input.value);
       if (input.value.trim() && !parsed) {
-        input.setCustomValidity("请输入正整数，或使用 K/M 格式，例如 500K、1M、1.05M。");
+        input.setCustomValidity(t("请输入正整数，或使用 K/M 格式，例如 500K、1M、1.05M。"));
         return;
       }
       input.setCustomValidity("");
       model.context_window = parsed;
       model.context_source = parsed ? "manual" : "unknown";
       showSource();
-      settingsStatus("有未保存的更改。");
+      settingsStatus(t("有未保存的更改。"));
     };
     showSource();
     row.append(id, input, source);
@@ -785,7 +801,7 @@ function renderAttachments(container, attachments, editable = false) {
     card.title = `${attachment.name}\n${formatBytes(attachment.size)} · ${attachment.mime}`;
     const icon = document.createElement("span");
     icon.className = "attachment-icon";
-    icon.textContent = attachment.name.includes(".") ? attachment.name.split(".").pop().slice(0, 8).toUpperCase() : "文件";
+    icon.textContent = attachment.name.includes(".") ? attachment.name.split(".").pop().slice(0, 8).toUpperCase() : t("文件");
     const info = document.createElement("div");
     info.className = "attachment-info";
     const name = document.createElement("span");
@@ -802,7 +818,7 @@ function renderAttachments(container, attachments, editable = false) {
       image.className = "attachment-preview";
       image.dataset.attachmentId = attachment.id;
       image.alt = attachment.name;
-      image.title = `${attachment.name} · 点击放大查看`;
+      image.title = t("{name} · 点击放大查看", {name: attachment.name});
       image.tabIndex = 0;
       image.setAttribute("role", "button");
       image.draggable = false;
@@ -816,8 +832,8 @@ function renderAttachments(container, attachments, editable = false) {
       remove.type = "button";
       remove.className = "attachment-remove";
       remove.textContent = "×";
-      remove.title = `删除 ${attachment.name}`;
-      remove.setAttribute("aria-label", `删除附件 ${attachment.name}`);
+      remove.title = t("删除 {name}", {name: attachment.name});
+      remove.setAttribute("aria-label", t("删除附件 {name}", {name: attachment.name}));
       remove.onclick = event => {
         event.stopPropagation();
         bridge.removeAttachment(attachment.id);
@@ -837,10 +853,10 @@ function conversationAction(label, title, callback) {
   action.type = "button";
   action.className = "history-action";
   const paths = {
-    "重命名": "M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3ZM13.5 6.5l4 4",
-    "归档": "M4 9v11h16V9M3 4h18v5H3ZM12 11v6m-3-3 3 3 3-3",
-    "恢复": "M4 9v11h16V9M3 4h18v5H3ZM12 17v-6m-3 3 3-3 3 3",
-    "删除": "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
+    "重命名": "M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3ZM13.5 6.5l4 4", // i18n: keep (icon lookup key)
+    "归档": "M4 9v11h16V9M3 4h18v5H3ZM12 11v6m-3-3 3 3 3-3", // i18n: keep (icon lookup key)
+    "恢复": "M4 9v11h16V9M3 4h18v5H3ZM12 17v-6m-3 3 3-3 3 3", // i18n: keep (icon lookup key)
+    "删除": "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7", // i18n: keep (icon lookup key)
     "+": "M12 5v14M5 12h14",
   };
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -850,13 +866,13 @@ function conversationAction(label, title, callback) {
   path.setAttribute("d", paths[label]);
   svg.append(path);
   action.append(svg);
-  if (label === "删除") action.classList.add("danger");
+  if (label === "删除") action.classList.add("danger"); // i18n: keep (action key)
   action.title = title;
   action.setAttribute("aria-label", title);
-  action.disabled = label !== "重命名" && Boolean(state?.busy);
+  action.disabled = label !== "重命名" && Boolean(state?.busy); // i18n: keep (action key)
   action.onclick = event => {
     event.stopPropagation();
-    if (label !== "重命名" && state?.busy) return;
+    if (label !== "重命名" && state?.busy) return; // i18n: keep (action key)
     callback();
   };
   return action;
@@ -872,7 +888,7 @@ function beginConversationRename(item, row, title, renameState = null) {
   input.type = "text";
   input.className = "history-rename-input";
   input.maxLength = 36;
-  input.setAttribute("aria-label", "重命名会话");
+  input.setAttribute("aria-label", t("重命名会话"));
   const currentRename = activeRename = renameState || {
     id: item.id,
     originalTitle: item.title,
@@ -944,22 +960,22 @@ function conversationActions(item, archived) {
   const actions = document.createElement("span");
   actions.className = archived ? "archived-item-actions" : "history-actions";
   if (!archived) {
-    actions.append(conversationAction("重命名", "重命名", () => {
+    actions.append(conversationAction("重命名", t("重命名"), () => { // i18n: keep (first arg is the icon key)
       const row = actions.parentElement;
       beginConversationRename(item, row, row.querySelector(".history-title"));
     }));
   }
   actions.append(archived
-    ? conversationAction("恢复", "恢复", () => bridge.restore(item.id))
-    : conversationAction("归档", "归档", () => bridge.archive(item.id)));
-  actions.append(conversationAction("删除", "删除", () => {
-    const legacyPrompt = `确定要永久删除“${item.title}”吗？`;
+    ? conversationAction("恢复", t("恢复"), () => bridge.restore(item.id)) // i18n: keep (first arg is the icon key)
+    : conversationAction("归档", t("归档"), () => bridge.archive(item.id))); // i18n: keep (first arg is the icon key)
+  actions.append(conversationAction("删除", t("删除"), () => { // i18n: keep (first arg is the icon key)
+    const legacyPrompt = t("确定要永久删除“{title}”吗？", {title: item.title});
     window.fireflyUI.confirm({
-      title: "删除会话",
+      title: t("删除会话"),
       message: legacyPrompt,
-      detail: "删除后将无法恢复此会话的聊天记录与附件。",
-      confirmText: "永久删除",
-      cancelText: "取消",
+      detail: t("删除后将无法恢复此会话的聊天记录与附件。"),
+      confirmText: t("永久删除"),
+      cancelText: t("取消"),
       danger: true,
       legacyPrompt,
     }).then(ok => { if (ok) bridge.delete(item.id); });
@@ -1015,11 +1031,11 @@ function syncArchivedToolbar(mode) {
   toolbar.hidden = false;
   selectAll.checked = count === total;
   selectAll.indeterminate = count > 0 && count < total;
-  label.textContent = count ? `已选 ${count} / ${total} 项` : "全选";
+  label.textContent = count ? t("已选 {selected} / {total} 项", {selected: count, total}) : t("全选");
   clear.hidden = count === 0;
   remove.disabled = count === 0 || Boolean(state?.busy);
   const text = remove.querySelector?.("span");
-  if (text) text.textContent = count ? `删除所选 (${count})` : "删除所选";
+  if (text) text.textContent = count ? t("删除所选 ({count})", {count}) : t("删除所选");
   const list = $(`${mode}-archived-list`);
   for (const row of Array.from(list?.children || [])) {
     const checked = selected.has(row.dataset.conversationId);
@@ -1074,11 +1090,11 @@ function bindArchivedToolbars() {
         .filter(id => archivedSelected[mode].has(id));
       if (!ids.length || state?.busy) return;
       window.fireflyUI.confirm({
-        title: `永久删除 ${ids.length} 条已归档会话？`,
-        message: "删除后对话记录无法恢复。",
-        detail: mode === "writing" ? "不会删除本地写作项目文件夹和正文文件。" : "",
-        confirmText: `永久删除 ${ids.length} 条`,
-        cancelText: "取消",
+        title: t("永久删除 {count} 条已归档会话？", {count: ids.length}),
+        message: t("删除后对话记录无法恢复。"),
+        detail: mode === "writing" ? t("不会删除本地写作项目文件夹和正文文件。") : "",
+        confirmText: t("永久删除 {count} 条", {count: ids.length}),
+        cancelText: t("取消"),
         danger: true,
       }).then(ok => {
         if (!ok) return;
@@ -1113,7 +1129,7 @@ function refreshArchived(mode) {
       $(`${mode}-archived-count`).textContent = "—";
       const error = document.createElement("p");
       error.className = "archived-empty";
-      error.textContent = result?.error || "归档列表读取失败，请重新打开此设置页。";
+      error.textContent = result?.error || t("归档列表读取失败，请重新打开此设置页。");
       list.append(error);
       syncArchivedToolbar(mode);
       return;
@@ -1127,7 +1143,7 @@ function refreshArchived(mode) {
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.className = "archived-checkbox archived-item-checkbox";
-      checkbox.setAttribute("aria-label", `选择会话 ${item.title}`);
+      checkbox.setAttribute("aria-label", t("选择会话 {title}", {title: item.title}));
       checkbox.checked = archivedSelected[mode].has(item.id);
       let pendingShift = false;
       checkbox.onclick = event => { pendingShift = Boolean(event?.shiftKey); };
@@ -1148,7 +1164,7 @@ function refreshArchived(mode) {
       if (mode === "writing") {
         const project = document.createElement("div");
         project.className = "archived-item-project";
-        project.textContent = item.project_name || "未关联项目";
+        project.textContent = item.project_name || t("未关联项目");
         project.title = project.textContent;
         identity.append(project);
       }
@@ -1158,7 +1174,7 @@ function refreshArchived(mode) {
     if (!result.items.length) {
       const empty = document.createElement("p");
       empty.className = "archived-empty";
-      empty.textContent = `暂无已归档的${mode === "writing" ? "写作" : mode === "code" ? "编程" : "聊天"}会话。`;
+      empty.textContent = mode === "writing" ? t("暂无已归档的写作会话。") : mode === "code" ? t("暂无已归档的编程会话。") : t("暂无已归档的聊天会话。");
       list.append(empty);
     }
     syncArchivedToolbar(mode);
@@ -1200,7 +1216,7 @@ function renderHistory() {
       toggle.textContent = expanded ? "⌄" : "›";
       toggle.setAttribute("aria-expanded", String(expanded));
       toggle.setAttribute("aria-controls", sessions.id);
-      toggle.setAttribute("aria-label", `${expanded ? "折叠" : "展开"} ${project.name}`);
+      toggle.setAttribute("aria-label", t("{action} {name}", {action: expanded ? t("折叠") : t("展开"), name: project.name}).trim());
       toggle.onclick = () => { expandedProjects.set(project.id, !expanded); renderHistory(); };
       const name = document.createElement("button");
       name.type = "button";
@@ -1208,7 +1224,7 @@ function renderHistory() {
       name.title = project.workspace_path || project.name;
       if (project.custom && project.exists === false) {
         group.classList.add("missing-workspace");
-        name.title += "（本地目录不存在）";
+        name.title += t("（本地目录不存在）");
       }
       const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       icon.setAttribute("viewBox", "0 0 24 24");
@@ -1223,18 +1239,18 @@ function renderHistory() {
       header.append(toggle, name);
       const actions = document.createElement("span");
       actions.className = "project-actions";
-      actions.append(conversationAction("+", `在 ${project.name} 中新建会话`, () => {
+      actions.append(conversationAction("+", t("在 {name} 中新建会话", {name: project.name}), () => {
         expandedProjects.set(project.id, true);
         bridge.newProjectConversation(project.id);
       }));
-      const remove = conversationAction("删除", "删除项目", () => {
-        const legacyPrompt = `确定移除项目“${project.name}”及其全部会话吗？不会删除本地文件夹。`;
+      const remove = conversationAction("删除", t("删除项目"), () => { // i18n: keep (first arg is the icon key)
+        const legacyPrompt = t("确定移除项目“{name}”及其全部会话吗？不会删除本地文件夹。", {name: project.name});
         window.fireflyUI.confirm({
-          title: state.mode === "code" ? "移除代码项目" : "移除写作项目",
-          message: `确定移除项目“${project.name}”及其全部会话吗？`,
-          detail: "仅移除 FireFlyCCW 中的项目记录与对话，不会删除本地磁盘上的文件夹。",
-          confirmText: "确认移除",
-          cancelText: "取消",
+          title: state.mode === "code" ? t("移除代码项目") : t("移除写作项目"),
+          message: t("确定移除项目“{name}”及其全部会话吗？", {name: project.name}),
+          detail: t("仅移除 FireFlyCCW 中的项目记录与对话，不会删除本地磁盘上的文件夹。"),
+          confirmText: t("确认移除"),
+          cancelText: t("取消"),
           danger: true,
           legacyPrompt,
         }).then(ok => { if (ok) bridge.deleteProject(project.id); });
@@ -1248,7 +1264,7 @@ function renderHistory() {
         const empty = document.createElement("button");
         empty.type = "button";
         empty.className = "project-empty";
-        empty.textContent = "暂无会话，点击新建";
+        empty.textContent = t("暂无会话，点击新建");
         empty.disabled = Boolean(state.busy);
         empty.onclick = () => bridge.newProjectConversation(project.id);
         sessions.append(empty);
@@ -1260,7 +1276,7 @@ function renderHistory() {
   if (!history.children.length) {
     const empty = document.createElement("div");
     empty.className = "empty-history";
-    empty.textContent = state.mode === "code" ? "还没有代码项目" : state.mode === "writing" ? "还没有写作项目" : "还没有对话，开始聊聊吧";
+    empty.textContent = state.mode === "code" ? t("还没有代码项目") : state.mode === "writing" ? t("还没有写作项目") : t("还没有对话，开始聊聊吧");
     history.append(empty);
   }
   if (suspendedRename) {
@@ -1315,8 +1331,8 @@ function messageBlock(item, mode, enter) {
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "message-retry";
-    retry.textContent = "发送失败 · 重试";
-    retry.title = "使用当前选择的模型重新发送这条消息及附件";
+    retry.textContent = t("发送失败 · 重试");
+    retry.title = t("使用当前选择的模型重新发送这条消息及附件");
     retry.onclick = () => bridge.retry(item.id);
     block.append(retry);
   }
@@ -1333,14 +1349,14 @@ function renderReadingMode() {
     button.tabIndex = active ? 0 : -1;
   });
   const placeholders = {
-    "": "说说主题、文稿类型和要求，或上传资料开始撰写…",
-    map: "输入想入门的方向、上传综述或粘贴多篇文献，快速建立知识体系与实验行规…",
-    deconstruct: "指定项目 PDF 或粘贴论文，按“问题 → 切入点 → 方法机制 → 效果水位”拆解…",
-    critique: "指定核心对标论文，按方法工程/机理实证双视角查消融、代价账与创新切口…",
-    figure: "上传论文 PDF 或指定图号，逐图核对坐标轴、对照、误差棒、统计口径与正文主张…",
-    polish: "贴入论文段落或指定项目文档，按要求润色降重，保护数据、术语、引文与 LaTeX…",
+    "": t("说说主题、文稿类型和要求，或上传资料开始撰写…"),
+    map: t("输入想入门的方向、上传综述或粘贴多篇文献，快速建立知识体系与实验行规…"),
+    deconstruct: t("指定项目 PDF 或粘贴论文，按“问题 → 切入点 → 方法机制 → 效果水位”拆解…"),
+    critique: t("指定核心对标论文，按方法工程/机理实证双视角查消融、代价账与创新切口…"),
+    figure: t("上传论文 PDF 或指定图号，逐图核对坐标轴、对照、误差棒、统计口径与正文主张…"),
+    polish: t("贴入论文段落或指定项目文档，按要求润色降重，保护数据、术语、引文与 LaTeX…"),
   };
-  $("input").placeholder = state?.mode === "code" ? window.FireflyCode.copy.placeholder : writing ? (placeholders[mode] || placeholders[""]) : "和流萤说点什么…";
+  $("input").placeholder = state?.mode === "code" ? window.FireflyCode.copy.placeholder : writing ? (placeholders[mode] || placeholders[""]) : t("和流萤说点什么…");
   renderWritingTrack();
 }
 
@@ -1369,9 +1385,9 @@ function renderWritingTrack() {
       button.tabIndex = active ? 0 : -1;
     });
   }
-  const academicNames = {"": "普通写作", map: "建图", deconstruct: "拆解", critique: "审读", figure: "图表分析", polish: "润色降重"};
-  const novelNames = {draft: "正文续写", outline: "大纲推演", bible: "设定档案", polish: "去AI味润色"};
-  if ($("writing-mode-track-label")) $("writing-mode-track-label").textContent = novel ? "小说" : "学术";
+  const academicNames = {"": t("普通写作"), map: t("建图"), deconstruct: t("拆解"), critique: t("审读"), figure: t("图表分析"), polish: t("润色降重")};
+  const novelNames = {draft: t("正文续写"), outline: t("大纲推演"), bible: t("设定档案"), polish: t("去AI味润色")};
+  if ($("writing-mode-track-label")) $("writing-mode-track-label").textContent = novel ? t("小说") : t("学术");
   if ($("writing-mode-sub-label")) {
     $("writing-mode-sub-label").textContent = novel
       ? (novelNames[mode] || novelNames.draft)
@@ -1379,10 +1395,10 @@ function renderWritingTrack() {
   }
   if (state?.mode === "writing" && novel) {
     const placeholders = {
-      draft: "描述下一段剧情、出场人物或直接输入“续写下一章”，流萤会自动核对设定与知情边界…",
-      outline: "说说想推演的卷纲、章纲或卡文节点，流萤会给出不同方向的冲突分支与伏笔建议…",
-      bible: "聊聊故事创意、人物性格与口癖、世界观规则或伏笔，流萤帮你沉淀进设定集…",
-      polish: "贴入草稿段落或指定项目章节，流萤帮你清除 AI 套话、增强镜头感与对话辨识度…",
+      draft: t("描述下一段剧情、出场人物或直接输入“续写下一章”，流萤会自动核对设定与知情边界…"),
+      outline: t("说说想推演的卷纲、章纲或卡文节点，流萤会给出不同方向的冲突分支与伏笔建议…"),
+      bible: t("聊聊故事创意、人物性格与口癖、世界观规则或伏笔，流萤帮你沉淀进设定集…"),
+      polish: t("贴入草稿段落或指定项目章节，流萤帮你清除 AI 套话、增强镜头感与对话辨识度…"),
     };
     $("input").placeholder = placeholders[mode] || placeholders.draft;
   }
@@ -1493,11 +1509,11 @@ function render(raw) {
   });
   renderReadingMode();
   $("input").value = drafts.get(key) || "";
-  $("list-heading").textContent = state.mode === "code" ? window.FireflyCode.copy.heading : project ? "写作项目" : "聊天记录";
-  $("new").querySelector("span").textContent = project ? "新会话" : "新对话";
+  $("list-heading").textContent = state.mode === "code" ? window.FireflyCode.copy.heading : project ? t("写作项目") : t("聊天记录");
+  $("new").querySelector("span").textContent = project ? t("新会话") : t("新对话");
   const modelLabel = $("model").querySelector(".model-label") || $("model");
   modelLabel.textContent = state.model;
-  $("model").title = `当前模型：${state.model} · 点击切换`;
+  $("model").title = t("当前模型：{model} · 点击切换", {model: state.model});
   $("notice").textContent = state.notice;
   const context = state.context || {};
   const contextStatus = $("context-status");
@@ -1505,23 +1521,23 @@ function render(raw) {
   const contextPercent = contextStatus.querySelector(".context-status-percent");
   const contextPopover = $("context-status-popover");
   const used = context.used != null ? formatContext(context.used) : "—";
-  const total = context.total != null ? formatContext(context.total) : "默认上限";
+  const total = context.total != null ? formatContext(context.total) : t("默认上限");
   const percent = Number.isFinite(Number(context.percent)) ? Math.max(0, Math.min(100, Number(context.percent))) : 0;
   const compact = context.used != null && context.total != null
-    ? `上下文 ${used} / ${total} · ${context.percent ?? 0}%`
-    : "上下文用量暂无法估算";
+    ? t("上下文 {used} / {total} · {percent}%", {used, total, percent: context.percent ?? 0})
+    : t("上下文用量暂无法估算");
   contextLabel.textContent = compact;
   if (contextPercent) contextPercent.textContent = context.used != null && context.total != null ? `${Math.round(percent)}%` : "";
   contextStatus.style.setProperty("--context-progress", `${percent}%`);
-  contextStatus.setAttribute("aria-label", `${compact}，点击查看详情`);
+  contextStatus.setAttribute("aria-label", t("{label}，点击查看详情", {label: compact}));
   contextStatus.title = compact;
   contextPopover.textContent = [
-    "背景信息窗口：",
-    context.used != null ? `${context.percent ?? 0}% 已用` : "用量暂无法估算",
-    context.used != null && context.total != null ? `已用 ${used} 标记，共 ${total}` : "",
-    !context.measured ? "完整指令开销在首次请求后计入。" : "",
-    context.api_input != null ? `上次请求 API 报告的输入量：${context.api_input} tokens。` : "",
-    context.configured === false ? "当前上限为本地默认值，请到模型设置中填写 API 实际支持的上下文。" : "",
+    t("背景信息窗口："),
+    context.used != null ? t("{percent}% 已用", {percent: context.percent ?? 0}) : t("用量暂无法估算"),
+    context.used != null && context.total != null ? t("已用 {used} 标记，共 {total}", {used, total}) : "",
+    !context.measured ? t("完整指令开销在首次请求后计入。") : "",
+    context.api_input != null ? t("上次请求 API 报告的输入量：{count} tokens。", {count: context.api_input}) : "",
+    context.configured === false ? t("当前上限为本地默认值，请到模型设置中填写 API 实际支持的上下文。") : "",
   ].filter(Boolean).join("\n");
   contextPopover.setAttribute("aria-label", contextPopover.textContent);
   renderAttachments($("attachments"), state.attachments, true);
@@ -1590,7 +1606,7 @@ function render(raw) {
   } else if (state.busy === state.active && state.compacting) {
     compactingView = document.createElement("div");
     compactingView.className = "thinking";
-    compactingView.textContent = "正在压缩上下文…";
+    compactingView.textContent = t("正在压缩上下文…");
     messages.append(compactingView);
   }
   if (previousKey !== key || (nearBottom && previousCount !== state.messages.length)) messages.scrollTop = messages.scrollHeight;
@@ -1633,7 +1649,7 @@ function readPastedFiles(files) {
   if (!pending) return;
   for (const file of files) {
     if (file.size > PASTE_MAX_SIZE) {
-      $("notice").textContent = `${file.name || "文件"}：单个文件不能超过 50 MB。`;
+      $("notice").textContent = t("{name}：单个文件不能超过 50 MB。", {name: file.name || t("文件")});
       if (!--pending && items.length) bridge.addPastedFiles(JSON.stringify(items));
       continue;
     }
@@ -1648,7 +1664,7 @@ function readPastedFiles(files) {
       if (!--pending && items.length) bridge.addPastedFiles(JSON.stringify(items));
     };
     reader.onerror = () => {
-      $("notice").textContent = `无法读取 ${file.name || "粘贴文件"}。`;
+      $("notice").textContent = t("无法读取 {name}。", {name: file.name || t("粘贴文件")});
       if (!--pending && items.length) bridge.addPastedFiles(JSON.stringify(items));
     };
     reader.readAsDataURL(file);
@@ -1832,8 +1848,9 @@ function applyPreferences(raw) {
     applyFontSize(preferencesState.font_size ?? 15);
   }
   if ($("theme-select")) $("theme-select").value = theme;
+  if ($("ui-language")) $("ui-language").value = preferencesState.ui_language || "zh-CN";
   if ($("theme-toggle")) {
-    const label = theme === "dark" ? "切换浅色主题" : "切换深色主题";
+    const label = theme === "dark" ? t("切换浅色主题") : t("切换深色主题");
     $("theme-toggle").title = label;
     $("theme-toggle").setAttribute("aria-label", label);
   }
@@ -1842,8 +1859,8 @@ function applyPreferences(raw) {
     $("launch-at-startup").checked = supported && preferencesState.launch_at_startup === true;
     $("launch-at-startup").disabled = !supported;
     $("launch-at-startup-help").textContent = supported
-      ? "登录系统时自动启动 FireFlyCCW 桌面端。"
-      : "当前系统暂不支持开机自启。"
+      ? t("登录系统时自动启动 FireFlyCCW 桌面端。")
+      : t("当前系统暂不支持开机自启。")
   }
   if ($("update-current-version")) $("update-current-version").textContent = `v${preferencesState.app_version || "0.1.0"}`;
   if ($("update-feed-url") && document.activeElement !== $("update-feed-url")) {
@@ -1881,14 +1898,14 @@ function applyPreferences(raw) {
     $("avatar-screen-mode").value = preferencesState.screen_companion_mode || "smart";
     const interval = Number(preferencesState.screen_companion_interval) || 90;
     $("avatar-screen-interval").value = String(Math.max(20, Math.min(1800, interval)));
-    $("avatar-screen-interval-value").textContent = `${interval} 秒`;
+    $("avatar-screen-interval-value").textContent = t("{seconds} 秒", {seconds: interval});
     $("avatar-screen-style").value = preferencesState.screen_companion_style || "canon";
     const memoryMode = ["off", "replies_only", "replies_and_habits"].includes(preferencesState.screen_companion_memory_mode)
       ? preferencesState.screen_companion_memory_mode : "replies_and_habits";
     if ($("avatar-screen-memory-mode")) $("avatar-screen-memory-mode").value = memoryMode;
     const bubbleDuration = Number(preferencesState.screen_companion_bubble_duration) || 11;
     $("avatar-screen-bubble-duration").value = String(Math.max(4, Math.min(60, bubbleDuration)));
-    $("avatar-screen-bubble-duration-value").textContent = `${bubbleDuration} 秒`;
+    $("avatar-screen-bubble-duration-value").textContent = t("{seconds} 秒", {seconds: bubbleDuration});
     $("avatar-screen-random-interval").checked = Boolean(preferencesState.screen_companion_random_interval);
     $("avatar-screen-interval-min").value = String(preferencesState.screen_companion_interval_min ?? 120);
     $("avatar-screen-interval-max").value = String(preferencesState.screen_companion_interval_max ?? 600);
@@ -1911,7 +1928,7 @@ function applyPreferences(raw) {
   }
   const bg = preferencesState.custom_bg || "";
   if ($("custom-bg-color")) $("custom-bg-color").value = bg || (theme === "light" ? "#f9f7f2" : "#0b0f17");
-  if ($("custom-bg-hex")) $("custom-bg-hex").textContent = bg || "主题默认";
+  if ($("custom-bg-hex")) $("custom-bg-hex").textContent = bg || t("主题默认");
   if ($("clear-custom-bg")) $("clear-custom-bg").hidden = !bg;
   if ($("reset-theme-colors")) $("reset-theme-colors").hidden =
     colorPreset === "firefly" && !preferencesState.custom_accent && !preferencesState.custom_code && !bg;
@@ -1925,20 +1942,60 @@ function applyPreferences(raw) {
   }
   if ($("storage-paper-stats")) {
     $("storage-paper-stats").textContent =
-      `${storage.paper_count || 0} 篇 · ${storage.paper_files || 0} 个文件 · ${formatBytes(storage.paper_bytes || 0)}`;
+      t("{papers} 篇 · {files} 个文件 · {size}", {papers: storage.paper_count || 0, files: storage.paper_files || 0, size: formatBytes(storage.paper_bytes || 0)});
   }
   if ($("storage-figure-stats")) {
     $("storage-figure-stats").textContent =
-      `${storage.figure_count || 0} 张 · ${formatBytes(storage.figure_bytes || 0)} · 未引用 ${storage.orphan_figure_count || 0} 张（${formatBytes(storage.orphan_figure_bytes || 0)}）`;
+      t("{figures} 张 · {size} · 未引用 {orphans} 张（{orphanSize}）", {figures: storage.figure_count || 0, size: formatBytes(storage.figure_bytes || 0), orphans: storage.orphan_figure_count || 0, orphanSize: formatBytes(storage.orphan_figure_bytes || 0)});
   }
   if ($("clear-paper-cache")) $("clear-paper-cache").disabled = !(storage.paper_files > 0);
   if ($("clear-orphan-figures")) $("clear-orphan-figures").disabled = !(storage.orphan_figure_count > 0);
   if ($("clear-all-figures")) $("clear-all-figures").disabled = !(storage.figure_count > 0);
 }
+// Re-render the JS-composed settings surfaces into their Chinese source
+// strings. The document-wide DOM walk then translates them, so this must run
+// before the new catalog is installed. Only idempotent repaint helpers run:
+// renderSearchSettings/renderLiteratureSettings also reset the key inputs, so
+// their non-destructive sub-renderers are used instead of discarding drafts.
+function repaintTranslatedSurfaces() {
+  if (!settingsState) return;
+  renderAvatarCompanionModel();
+  if (settingsState.search) {
+    for (const provider of ["keenable", "tavily"]) renderSearchKey(provider);
+  }
+  if (settingsState.literature) {
+    for (const id of Object.keys(literatureProviders)) renderLiteratureKey(id);
+  }
+  renderModelRouting();
+  renderProviders();
+  updateCurrentModelLabel();
+  refreshStorageLists();
+}
+// Settings panels are composed on demand, long after the boot-time apply(), so
+// every render helper translates the surface it just rebuilt. apply() is
+// idempotent and remembers each node's Chinese original for the way back.
+function translateSurface(container) {
+  if (container && window.FlyI18n) FlyI18n.apply(container);
+}
+// Switch sequence: repaint into Chinese first, then install the catalog and
+// translate the whole document. The other order would translate the nodes and
+// immediately overwrite them with the repainted Chinese source.
+function applyI18nCatalog(payload) {
+  let data;
+  try {
+    data = JSON.parse(payload);
+  } catch (error) {
+    // A corrupt catalog keeps the current language rather than breaking the switch.
+    return;
+  }
+  repaintTranslatedSurfaces();
+  FlyI18n.setCatalog(data);
+  FlyI18n.apply();
+}
 function updateStatusText(message, tone = "") {
   const status = $("update-status"); if (status) status.textContent = message || "";
   const badge = $("update-status-badge"); if (!badge) return;
-  const labels = {busy: "处理中", success: "待重启", available: "发现新版", ok: "已是最新", error: "失败", neutral: "未检查"};
+  const labels = {busy: t("处理中"), success: t("待重启"), available: t("发现新版"), ok: t("已是最新"), error: t("失败"), neutral: t("未检查")};
   badge.textContent = labels[tone] || (message ? labels.busy : labels.neutral);
   badge.dataset.tone = tone || "neutral";
 }
@@ -1975,7 +2032,7 @@ function renderReleaseNotesDom(container, rawText) {
   const normalized = String(rawText || "").replace(/\r\n?/g, "\n").trim();
   if (!normalized) {
     const empty = document.createElement("p");
-    empty.textContent = "暂无详细更新说明。";
+    empty.textContent = t("暂无详细更新说明。");
     container.append(empty);
     return;
   }
@@ -2037,10 +2094,10 @@ function openUpdateNotesDialog(result) {
   const latest = result.latest_version ? `v${result.latest_version}` : "";
   const current = result.current_version ? `v${result.current_version}` : `v${preferencesState.app_version || "0.1.0"}`;
   const published = formatReleaseDate(result.published_at || result.manifest?.published_at || "");
-  $("update-dialog-title").textContent = latest ? `发现新版本 ${latest}` : "发现新版本";
-  $("update-dialog-badge").textContent = latest || "新版本";
-  const metaParts = [`当前版本 ${current}`];
-  if (published) metaParts.push(`发布于 ${published}`);
+  $("update-dialog-title").textContent = latest ? t("发现新版本 {version}", {version: latest}) : t("发现新版本");
+  $("update-dialog-badge").textContent = latest || t("新版本");
+  const metaParts = [t("当前版本 {version}", {version: current})];
+  if (published) metaParts.push(t("发布于 {date}", {date: published}));
   $("update-dialog-meta").textContent = metaParts.join(" · ");
   renderReleaseNotesDom($("update-dialog-notes"), result.notes);
   const hint = $("update-dialog-hint");
@@ -2070,7 +2127,7 @@ function openUpdateNotesDialog(result) {
 }
 function renderUpdateProgress(payload) {
   const value = payload ? Math.max(0, Math.min(100, Number(payload.progress_percent) || 0)) : 0;
-  const stageText = payload ? (payload.message || payload.stage || "处理中") : "";
+  const stageText = payload ? (payload.message || payload.stage || t("处理中")) : "";
   for (const [wrapId, progressId, stageId, percentId] of [
     ["update-progress-wrap", "update-progress", "update-stage", "update-progress-percent"],
     ["update-dialog-progress-wrap", "update-dialog-progress", "update-dialog-stage", "update-dialog-progress-percent"],
@@ -2093,12 +2150,12 @@ function renderUpdateResult(result) {
     updateCheckResult = result;
     $("update-available").hidden = !result.available;
     $("update-latest-version").textContent = result.latest_version ? `v${result.latest_version}` : "";
-    $("update-notes").textContent = result.notes || "暂无发布说明。";
+    $("update-notes").textContent = result.notes || t("暂无发布说明。");
     $("update-notes").hidden = !result.available;
     $("hot-update").hidden = !result.available || !result.can_hot_update;
     if ($("view-update-notes")) $("view-update-notes").hidden = !result.available;
     $("open-release-page").hidden = !result.available || !updateReleaseUrl;
-    updateStatusText(result.available ? "发现新版本" : "当前已是最新版本", result.available ? "available" : "ok");
+    updateStatusText(result.available ? t("发现新版本") : t("当前已是最新版本"), result.available ? "available" : "ok");
     if (result.available) {
       const skipped = String(preferencesState.skipped_update_version || "").trim().replace(/^v/i, "");
       const latest = String(result.latest_version || "").trim().replace(/^v/i, "");
@@ -2116,7 +2173,7 @@ function renderUpdateResult(result) {
     if ($("update-dialog-skip")) $("update-dialog-skip").hidden = true;
     if ($("update-dialog-later")) $("update-dialog-later").disabled = false;
     if ($("update-dialog-close")) $("update-dialog-close").disabled = false;
-    const msg = result.message || "更新完成，请重启生效。";
+    const msg = result.message || t("更新完成，请重启生效。");
     updateStatusText(msg, "success");
     setUpdateDialogStatus(msg, "success");
     renderUpdateProgress({stage: "completed", progress_percent: 100, message: msg});
@@ -2127,7 +2184,7 @@ function renderUpdateResult(result) {
     if (result.operation === "check" && mode === "auto") {
       return;
     }
-    const errMsg = result.message || "更新操作失败。";
+    const errMsg = result.message || t("更新操作失败。");
     if (result.operation === "apply") {
       if ($("update-dialog-apply")) $("update-dialog-apply").disabled = false;
       if ($("update-dialog-skip")) $("update-dialog-skip").disabled = false;
@@ -2149,12 +2206,12 @@ function startUpdateCheck({silent = false} = {}) {
     resetUpdateUi();
     $("check-updates").disabled = true;
     $("hot-update").disabled = true;
-    updateStatusText("正在检查更新…", "busy");
+    updateStatusText(t("正在检查更新…"), "busy");
   } else {
     $("check-updates").disabled = true;
   }
   preferencesBridge.checkForUpdates(raw => {
-    const result = parseBridgePayload(raw, {ok: false, operation: "check", message: "检查更新失败。"});
+    const result = parseBridgePayload(raw, {ok: false, operation: "check", message: t("检查更新失败。")});
     if (!result.ok) {
       $("check-updates").disabled = false;
       $("hot-update").disabled = false;
@@ -2175,10 +2232,10 @@ function startHotUpdate() {
   if ($("update-dialog-skip")) $("update-dialog-skip").disabled = true;
   if ($("update-dialog-later")) $("update-dialog-later").disabled = true;
   if ($("update-dialog-close")) $("update-dialog-close").disabled = true;
-  updateStatusText("正在准备更新…", "busy");
-  setUpdateDialogStatus("正在准备更新…", "");
+  updateStatusText(t("正在准备更新…"), "busy");
+  setUpdateDialogStatus(t("正在准备更新…"), "");
   preferencesBridge.applyHotUpdate("", raw => {
-    const result = parseBridgePayload(raw, {ok: false, operation: "apply", message: "启动更新失败。"});
+    const result = parseBridgePayload(raw, {ok: false, operation: "apply", message: t("启动更新失败。")});
     if (!result.ok) {
       updateInstalling = false;
       $("check-updates").disabled = false;
@@ -2235,14 +2292,15 @@ if ($("reset-update-feed")) $("reset-update-feed").onclick = () => {
 };
 
 function renderPaperCacheList(raw) {
-  const result = parseBridgePayload(raw, {ok: false, message: "无法读取文献缓存列表。"});
+  const result = parseBridgePayload(raw, {ok: false, message: t("无法读取文献缓存列表。")});
   const list = $("storage-paper-list");
   list.replaceChildren();
   if (!result.ok || !result.items?.length) {
     const empty = document.createElement("p");
     empty.className = "storage-item-empty";
-    empty.textContent = result.ok ? "当前没有在线文献缓存。" : result.message || "无法读取文献缓存列表。";
+    empty.textContent = result.ok ? t("当前没有在线文献缓存。") : result.message || t("无法读取文献缓存列表。");
     list.append(empty);
+    translateSurface(list);
     return;
   }
   for (const item of result.items) {
@@ -2258,20 +2316,20 @@ function renderPaperCacheList(raw) {
     project.textContent = item.project_name;
     const meta = document.createElement("span");
     meta.className = "storage-item-meta";
-    meta.textContent = `${item.page_count || 0} 页 · ${item.size_text} · ${item.has_pdf ? "含原 PDF" : "仅文本缓存"}`;
+    meta.textContent = t("{pages} 页 · {size} · {kind}", {pages: item.page_count || 0, size: item.size_text, kind: item.has_pdf ? t("含原 PDF") : t("仅文本缓存")});
     info.append(title, project, meta);
     const actions = document.createElement("div");
     actions.className = "storage-item-actions";
     const open = document.createElement("button");
     open.type = "button";
     open.className = "secondary-button";
-    open.textContent = item.has_pdf ? "打开 PDF" : "打开目录";
+    open.textContent = item.has_pdf ? t("打开 PDF") : t("打开目录");
     open.onclick = () => preferencesBridge.openPaperCacheItem(item.project_id, item.digest, preferenceResult);
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "secondary-button";
-    remove.textContent = "删除";
-    remove.setAttribute("aria-label", `删除文献缓存 ${item.canonical_id}`);
+    remove.textContent = t("删除");
+    remove.setAttribute("aria-label", t("删除文献缓存 {id}", {id: item.canonical_id}));
     remove.onclick = () => {
       remove.disabled = true;
       preferencesBridge.deletePaperCacheItem(item.project_id, item.digest, preferenceResult);
@@ -2280,6 +2338,7 @@ function renderPaperCacheList(raw) {
     row.append(info, actions);
     list.append(row);
   }
+  translateSurface(list);
 }
 let paperCacheListRequest = 0;
 function loadPaperCacheList() {
@@ -2290,14 +2349,15 @@ function loadPaperCacheList() {
   });
 }
 function renderFigureCacheList(raw) {
-  const result = parseBridgePayload(raw, {ok: false, message: "无法读取配图列表。"});
+  const result = parseBridgePayload(raw, {ok: false, message: t("无法读取配图列表。")});
   const list = $("storage-figure-list");
   list.replaceChildren();
   if (!result.ok || !result.items?.length) {
     const empty = document.createElement("p");
     empty.className = "storage-item-empty";
-    empty.textContent = result.ok ? "当前没有论文配图缓存。" : result.message || "无法读取配图列表。";
+    empty.textContent = result.ok ? t("当前没有论文配图缓存。") : result.message || t("无法读取配图列表。");
     list.append(empty);
+    translateSurface(list);
     return;
   }
   for (const item of result.items) {
@@ -2309,18 +2369,18 @@ function renderFigureCacheList(raw) {
     image.alt = item.figure_id;
     image.tabIndex = 0;
     image.setAttribute("role", "button");
-    image.setAttribute("aria-label", `放大配图 ${item.figure_id}`);
+    image.setAttribute("aria-label", t("放大配图 {id}", {id: item.figure_id}));
     const badge = document.createElement("span");
     badge.className = `storage-figure-badge${item.referenced === false ? " orphan" : ""}`;
-    badge.textContent = item.referenced === false ? "未引用" : item.referenced === true ? "引用中" : "引用状态未知";
+    badge.textContent = item.referenced === false ? t("未引用") : item.referenced === true ? t("引用中") : t("引用状态未知");
     const meta = document.createElement("span");
     meta.className = "storage-item-meta";
     meta.textContent = item.size_text;
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "secondary-button";
-    remove.textContent = "删除";
-    remove.setAttribute("aria-label", `删除配图 ${item.figure_id}`);
+    remove.textContent = t("删除");
+    remove.setAttribute("aria-label", t("删除配图 {id}", {id: item.figure_id}));
     remove.onclick = () => {
       remove.disabled = true;
       figureCache.delete(item.figure_id);
@@ -2330,6 +2390,7 @@ function renderFigureCacheList(raw) {
     list.append(card);
   }
   window.fireflyHydrateFigures(list);
+  translateSurface(list);
 }
 let figureCacheListRequest = 0;
 function loadFigureCacheList() {
@@ -2348,7 +2409,7 @@ function figureCacheResult(raw) {
   preferenceResult(raw);
 }
 function preferenceResult(raw) {
-  const result = parseBridgePayload(raw, {ok: false, message: "偏好设置返回数据无效。"});
+  const result = parseBridgePayload(raw, {ok: false, message: t("偏好设置返回数据无效。")});
   applyPreferences(result.preferences);
   $("preferences-status").textContent = result.message;
   $("preferences-status").dataset.tone = result.ok ? "success" : "error";
@@ -2362,7 +2423,7 @@ function codeSettingsStatus(message, tone = "") {
 }
 function saveCodeSetting(key, value) {
   const done = raw => {
-    const result = parseBridgePayload(raw, {ok: false, message: "编程设置保存失败。"});
+    const result = parseBridgePayload(raw, {ok: false, message: t("编程设置保存失败。")});
     if (result.preferences) applyPreferences(result.preferences);
     codeSettingsStatus(result.message, result.ok ? "success" : "error");
   };
@@ -2371,7 +2432,7 @@ function saveCodeSetting(key, value) {
   } else if (typeof preferencesBridge?.setValue === "function") {
     preferencesBridge.setValue(key, String(value), done);
   } else {
-    codeSettingsStatus("当前环境不支持保存编程设置。", "error");
+    codeSettingsStatus(t("当前环境不支持保存编程设置。"), "error");
   }
 }
 function updateRandomIntervalControls(source = "", {commit = false} = {}) {
@@ -2396,8 +2457,8 @@ function updateRandomIntervalControls(source = "", {commit = false} = {}) {
   $("avatar-screen-random-range").hidden = !random.checked;
   $("avatar-screen-interval").disabled = random.checked;
   const preview = min < 60
-    ? `每次在 ${min}–${max} 秒之间随机触发`
-    : `每次在 ${min}–${max} 秒（约 ${Math.round(min / 60)}–${Math.round(max / 60)} 分钟）之间随机触发`;
+    ? t("每次在 {min}–{max} 秒之间随机触发", {min, max})
+    : t("每次在 {min}–{max} 秒（约 {minMinutes}–{maxMinutes} 分钟）之间随机触发", {min, max, minMinutes: Math.round(min / 60), maxMinutes: Math.round(max / 60)});
   $("avatar-screen-random-preview").textContent = preview;
 }
 function renderAvatarCompanionModel() {
@@ -2410,22 +2471,24 @@ function renderAvatarCompanionModel() {
     const profile = (settingsState.profiles || []).find(item => item.id === explicit.profile_id);
     label.textContent = profile
       ? `${profile.name} · ${explicit.model}`
-      : `互动模型提供商不可用 · ${explicit.model}`;
+      : t("互动模型提供商不可用 · {model}", {model: explicit.model});
     follow.hidden = false;
+    translateSurface($("avatar-settings"));
     return;
   }
   const chat = selections.chat;
   const profile = (settingsState.profiles || []).find(item => item.id === chat?.profile_id);
   label.textContent = chat?.model && profile
-    ? `跟随对话模型（当前：${profile.name} · ${chat.model}）`
-    : "跟随对话模型（未配置对话模型）";
+    ? t("跟随对话模型（当前：{provider} · {model}）", {provider: profile.name, model: chat.model})
+    : t("跟随对话模型（未配置对话模型）");
   follow.hidden = true;
+  translateSurface($("avatar-settings"));
 }
 function focusSettingsTitle() {
   $("settings-title")?.focus({preventScroll: true});
 }
 function setSettingsPage(section) {
-  const titles = {general: "常规", models: "模型服务", search: "联网搜索", usage: "Token 统计", chat: "聊天模式", writing: "写作模式", code: "编程模式", avatar: "桌面角色", storage: "数据与存储"};
+  const titles = {general: t("常规"), models: t("模型服务"), search: t("联网搜索"), usage: t("Token 统计"), chat: t("聊天模式"), writing: t("写作模式"), code: t("编程模式"), avatar: t("桌面角色"), storage: t("数据与存储")};
   for (const [key, id] of Object.entries({general: "general-settings", models: "provider-home", search: "search-settings", usage: "usage-settings", chat: "chat-settings", writing: "writing-settings", code: "code-settings", avatar: "avatar-settings", storage: "storage-settings"})) {
     $(id).hidden = key !== section;
   }
@@ -2478,6 +2541,25 @@ function selectSettingsSection(section) {
   }
 }
 if ($("theme-select")) $("theme-select").onchange = () => preferencesBridge.setValue("theme", $("theme-select").value, preferenceResult);
+if ($("ui-language")) {
+  $("ui-language").onchange = () => {
+    const value = $("ui-language").value === "en-US" ? "en-US" : "zh-CN";
+    const previous = window.FlyI18n ? window.FlyI18n.language() : "zh-CN";
+    preferencesBridge.setValue("ui_language", value, raw => {
+      const result = parseBridgePayload(raw, {ok: false, message: t("界面语言保存失败。")});
+      preferenceResult(raw);
+      if (!result.ok || value === previous) return;
+      if (typeof preferencesBridge.i18nCatalog === "function") {
+        preferencesBridge.i18nCatalog(applyI18nCatalog);
+      }
+      const status = $("preferences-status");
+      if (status) {
+        status.textContent = t("界面语言已切换；部分系统提示将在下次启动时切换。");
+        status.dataset.tone = "success";
+      }
+    });
+  };
+}
 function saveThemeColors(prefs) {
   preferencesBridge?.setThemeColors(JSON.stringify({
     color_preset: prefs.color_preset || "firefly",
@@ -2581,11 +2663,11 @@ if ($("avatar-screen-enabled")) {
   $("avatar-screen-style").onchange = saveScreenCompanion;
   $("avatar-screen-memory-mode").onchange = () => saveScreenCompanion();
   $("avatar-screen-bubble-duration").oninput = () => {
-    $("avatar-screen-bubble-duration-value").textContent = `${$("avatar-screen-bubble-duration").value} 秒`;
+    $("avatar-screen-bubble-duration-value").textContent = t("{seconds} 秒", {seconds: $("avatar-screen-bubble-duration").value});
   };
   $("avatar-screen-bubble-duration").onchange = saveScreenCompanion;
   $("avatar-screen-interval").oninput = () => {
-    $("avatar-screen-interval-value").textContent = `${$("avatar-screen-interval").value} 秒`;
+    $("avatar-screen-interval-value").textContent = t("{seconds} 秒", {seconds: $("avatar-screen-interval").value});
   };
   $("avatar-screen-interval").onchange = saveScreenCompanion;
   $("avatar-screen-random-interval").onchange = () => {
@@ -2612,7 +2694,7 @@ $("avatar-screen-model-follow").onclick = () => {
   settingsLoading(true);
   settingsBridge.clearModel("companion", raw => {
     settingsLoading(false);
-    const result = parseBridgePayload(raw, {ok: false, message: "清除模型失败。"});
+    const result = parseBridgePayload(raw, {ok: false, message: t("清除模型失败。")});
     if (result.ok) {
       settingsState = result.settings;
       renderAvatarCompanionModel();
@@ -2638,7 +2720,7 @@ if ($("toggle-paper-cache-list")) {
   $("toggle-paper-cache-list").onclick = () => {
     const list = $("storage-paper-list");
     list.hidden = !list.hidden;
-    $("toggle-paper-cache-list").textContent = list.hidden ? "查看列表" : "收起列表";
+    $("toggle-paper-cache-list").textContent = list.hidden ? t("查看列表") : t("收起列表");
     $("toggle-paper-cache-list").setAttribute("aria-expanded", String(!list.hidden));
     loadPaperCacheList();
   };
@@ -2660,7 +2742,7 @@ if ($("toggle-figure-cache-list")) {
   $("toggle-figure-cache-list").onclick = () => {
     const list = $("storage-figure-list");
     list.hidden = !list.hidden;
-    $("toggle-figure-cache-list").textContent = list.hidden ? "查看配图" : "收起配图";
+    $("toggle-figure-cache-list").textContent = list.hidden ? t("查看配图") : t("收起配图");
     $("toggle-figure-cache-list").setAttribute("aria-expanded", String(!list.hidden));
     loadFigureCacheList();
   };
@@ -2692,7 +2774,7 @@ function searchStatus(message, tone = "") {
 function resetSearchKey(provider) {
   $(`search-${provider}-key`).value = "";
   $(`search-${provider}-key`).type = "password";
-  $(`search-${provider}-toggle`).textContent = "显示";
+  $(`search-${provider}-toggle`).textContent = t("显示");
   $(`search-${provider}-toggle`).setAttribute("aria-pressed", "false");
 }
 function resetSearchKeys() {
@@ -2707,25 +2789,26 @@ function renderSearchKey(provider) {
   const input = $(`search-${provider}-key`);
   const badge = $(`search-${provider}-badge`);
   const enteredKey = input.value.trim();
-  badge.textContent = clear ? "待清除（保存后生效）" : enteredKey ? "新密钥待保存" :
-    ({saved: "已保存密钥", env: "环境变量", none: "未配置"}[saved?.key_source] || "未配置");
+  badge.textContent = clear ? t("待清除（保存后生效）") : enteredKey ? t("新密钥待保存") :
+    ({saved: t("已保存密钥"), env: t("环境变量"), none: t("未配置")}[saved?.key_source] || t("未配置"));
   badge.dataset.configured = String(Boolean(!clear && (saved?.has_key || enteredKey)));
-  input.placeholder = clear ? "保存后清除本地密钥" : saved?.has_key ? "已有密钥，留空保持不变" : "输入 API 密钥";
+  input.placeholder = clear ? t("保存后清除本地密钥") : saved?.has_key ? t("已有密钥，留空保持不变") : t("输入 API 密钥");
   $(`search-${provider}-clear`).disabled = settingsBusy || clear || saved?.key_source !== "saved";
   renderSearchQuotaControl(provider);
+  translateSurface($("search-settings"));
 }
 function renderSearchQuota(provider, value) {
   const state = searchQuotaState[provider] = value;
   const element = $(`search-${provider}-quota`);
   if (!element) return;
-  const text = state.status === "loading" ? "查询中…" :
+  const text = state.status === "loading" ? t("查询中…") :
     state.status === "ok" ? state.summary :
-    state.status === "unconfigured" ? "未配置密钥" :
-    state.status === "error" ? (state.message || "查询失败") : "未查询";
+    state.status === "unconfigured" ? t("未配置密钥") :
+    state.status === "error" ? (state.message || t("查询失败")) : t("未查询");
   element.textContent = text;
   element.dataset.tone = state.status === "ok" ? "ok" :
     state.status === "error" ? "error" : "muted";
-  element.title = state.fetched_at ? `${text}\n更新时间：${state.fetched_at}` : text;
+  element.title = state.fetched_at ? `${text}\n${t("更新时间：{time}", {time: state.fetched_at})}` : text;
   renderSearchQuotaControl(provider);
 }
 function renderSearchQuotaControl(provider) {
@@ -2781,7 +2864,7 @@ for (const provider of ["keenable", "tavily"]) {
     const input = $(`search-${provider}-key`);
     const visible = input.type === "password";
     input.type = visible ? "text" : "password";
-    $(`search-${provider}-toggle`).textContent = visible ? "隐藏" : "显示";
+    $(`search-${provider}-toggle`).textContent = visible ? t("隐藏") : t("显示");
     $(`search-${provider}-toggle`).setAttribute("aria-pressed", String(visible));
   };
   $(`search-${provider}-clear`).onclick = () => {
@@ -2789,7 +2872,7 @@ for (const provider of ["keenable", "tavily"]) {
     resetSearchKey(provider);
     invalidateSearchQuota(provider);
     renderSearchKey(provider);
-    searchStatus("保存后清除本地密钥；环境变量中的密钥仍然有效。");
+    searchStatus(t("保存后清除本地密钥；环境变量中的密钥仍然有效。"));
   };
   $(`search-${provider}-key`).oninput = () => {
     searchClearKeys[provider] = false;
@@ -2801,13 +2884,13 @@ for (const provider of ["keenable", "tavily"]) {
   };
 }
 $("search-keenable-mode").addEventListener("change", () => invalidateSearchQuota("keenable"));
-$("search-settings").addEventListener("input", () => searchStatus("有未保存的更改。"));
+$("search-settings").addEventListener("input", () => searchStatus(t("有未保存的更改。")));
 $("save-search").onclick = () => {
   if (settingsBusy) return;
   settingsLoading(true);
   settingsBridge.saveSearch(searchPayload(), raw => {
     settingsLoading(false);
-    const result = parseBridgePayload(raw, {ok: false, message: "保存搜索设置失败。"});
+    const result = parseBridgePayload(raw, {ok: false, message: t("保存搜索设置失败。")});
     if (result.ok) {
       settingsState = result.settings;
       renderSearchSettings();
@@ -2820,17 +2903,17 @@ $("test-search").onclick = () => {
   if (settingsBusy) return;
   settingsOperation = "search_test";
   settingsLoading(true);
-  searchStatus("正在测试当前搜索设置（最长 20 秒，可取消）…");
+  searchStatus(t("正在测试当前搜索设置（最长 20 秒，可取消）…"));
   settingsBridge.request("search_test", searchPayload());
 };
 $("cancel-search").onclick = () => {
-  searchStatus("正在取消请求…");
+  searchStatus(t("正在取消请求…"));
   settingsBridge.cancelRequest();
 };
 function resetKey() {
   $("api-key").value = "";
   $("api-key").type = "password";
-  $("key-visibility").textContent = "显示";
+  $("key-visibility").textContent = t("显示");
   $("key-visibility").setAttribute("aria-pressed", "false");
 }
 function literatureStatus(message, tone = "") {
@@ -2840,7 +2923,7 @@ function literatureStatus(message, tone = "") {
 function resetLiteratureKey(id) {
   $(`literature-${id}-key`).value = "";
   $(`literature-${id}-key`).type = "password";
-  $(`literature-${id}-toggle`).textContent = "显示";
+  $(`literature-${id}-toggle`).textContent = t("显示");
   $(`literature-${id}-toggle`).setAttribute("aria-pressed", "false");
 }
 function resetLiteratureKeys() {
@@ -2855,11 +2938,12 @@ function renderLiteratureKey(id) {
   const input = $(`literature-${id}-key`);
   const badge = $(`literature-${id}-badge`);
   const enteredKey = input.value.trim();
-  badge.textContent = clear ? "待清除（保存后生效）" : enteredKey ? "新密钥待保存" :
-    ({saved: "已保存密钥", env: "环境变量", none: "免 Key"}[saved?.key_source] || "免 Key");
+  badge.textContent = clear ? t("待清除（保存后生效）") : enteredKey ? t("新密钥待保存") :
+    ({saved: t("已保存密钥"), env: t("环境变量"), none: t("免 Key")}[saved?.key_source] || t("免 Key"));
   badge.dataset.configured = String(Boolean(!clear && (saved?.has_key || enteredKey)));
-  input.placeholder = clear ? "保存后清除本地密钥" : saved?.has_key ? "已有密钥，留空保持不变" : "选填，不填可免 Key 使用";
+  input.placeholder = clear ? t("保存后清除本地密钥") : saved?.has_key ? t("已有密钥，留空保持不变") : t("选填，不填可免 Key 使用");
   $(`literature-${id}-clear`).disabled = settingsBusy || clear || saved?.key_source !== "saved";
+  translateSurface($("writing-settings"));
 }
 function renderLiteratureSettings() {
   const literature = settingsState.literature;
@@ -2885,27 +2969,27 @@ for (const id of Object.keys(literatureProviders)) {
     const input = $(`literature-${id}-key`);
     const visible = input.type === "password";
     input.type = visible ? "text" : "password";
-    $(`literature-${id}-toggle`).textContent = visible ? "隐藏" : "显示";
+    $(`literature-${id}-toggle`).textContent = visible ? t("隐藏") : t("显示");
     $(`literature-${id}-toggle`).setAttribute("aria-pressed", String(visible));
   };
   $(`literature-${id}-clear`).onclick = () => {
     literatureClearKeys[id] = true;
     resetLiteratureKey(id);
     renderLiteratureKey(id);
-    literatureStatus("保存后清除本地密钥；环境变量中的密钥仍然有效。");
+    literatureStatus(t("保存后清除本地密钥；环境变量中的密钥仍然有效。"));
   };
   $(`literature-${id}-key`).oninput = () => {
     literatureClearKeys[id] = false;
     renderLiteratureKey(id);
   };
 }
-$("writing-settings").addEventListener("input", () => literatureStatus("有未保存的更改。"));
+$("writing-settings").addEventListener("input", () => literatureStatus(t("有未保存的更改。")));
 $("save-literature").onclick = () => {
   if (settingsBusy) return;
   settingsLoading(true);
   settingsBridge.saveLiterature(literaturePayload(), raw => {
     settingsLoading(false);
-    const result = parseBridgePayload(raw, {ok: false, message: "保存文献设置失败。"});
+    const result = parseBridgePayload(raw, {ok: false, message: t("保存文献设置失败。")});
     if (result.ok) {
       settingsState = result.settings;
       renderLiteratureSettings();
@@ -2917,26 +3001,26 @@ $("test-literature").onclick = () => {
   if (settingsBusy) return;
   settingsOperation = "literature_test";
   settingsLoading(true);
-  literatureStatus("正在测试当前文献设置（最长 20 秒，可取消）…");
+  literatureStatus(t("正在测试当前文献设置（最长 20 秒，可取消）…"));
   settingsBridge.request("literature_test", literaturePayload());
 };
 $("cancel-literature").onclick = () => {
-  literatureStatus("正在取消请求…");
+  literatureStatus(t("正在取消请求…"));
   settingsBridge.cancelRequest();
 };
 function providerFields() {
   const openai = $("api-provider").value === "openai";
-  $("api-url-help").textContent = openai ? "填写 API 基础地址（云端接口建议用 https://；仅填域名时自动补全 /v1）。" : "填写 Anthropic API 根地址，例如 https://api.anthropic.com。";
+  $("api-url-help").textContent = openai ? t("填写 API 基础地址（云端接口建议用 https://；仅填域名时自动补全 /v1）。") : t("填写 Anthropic API 根地址，例如 https://api.anthropic.com。");
   $("api-advanced").hidden = !openai;
   const saved = settingsState.profiles.find(p => p.id === editingApi);
   const hasKey = saved?.provider === $("api-provider").value && saved.has_key;
-  $("api-key").placeholder = hasKey ? "已保存密钥，留空保持不变" : "输入 API 密钥";
-  $("api-key-help").textContent = hasKey ? "密钥不会回显。留空保持当前 API 的密钥，输入新值可替换。" : "每个 API 使用独立密钥，仅保存在本机。";
+  $("api-key").placeholder = hasKey ? t("已保存密钥，留空保持不变") : t("输入 API 密钥");
+  $("api-key-help").textContent = hasKey ? t("密钥不会回显。留空保持当前 API 的密钥，输入新值可替换。") : t("每个 API 使用独立密钥，仅保存在本机。");
 }
 function cacheStatus() {
-  $("api-cache-status").textContent = cacheTime ? `已缓存 ${settingsModels.length} 个模型 · ${new Date(cacheTime).toLocaleString()} 更新。切换无需联网。` : "尚无已获取的列表。可手动输入模型 ID，或主动刷新一次。";
+  $("api-cache-status").textContent = cacheTime ? t("已缓存 {count} 个模型 · {updated} 更新。切换无需联网。", {count: settingsModels.length, updated: new Date(cacheTime).toLocaleString()}) : t("尚无已获取的列表。可手动输入模型 ID，或主动刷新一次。");
   const state = $("api-model-options")?.querySelector(".editor-summary-state");
-  if (state) state.textContent = settingsModels.length ? `已缓存 ${settingsModels.length} 个模型` : "尚未获取模型列表";
+  if (state) state.textContent = settingsModels.length ? t("已缓存 {count} 个模型", {count: settingsModels.length}) : t("尚未获取模型列表");
 }
 function selectedModel() {
   return selectionChange?.[settingsModelMode] || settingsState.selections?.[settingsModelMode] || null;
@@ -2946,8 +3030,8 @@ function renderModelSelection() {
   const value = selection?.profile_id === editingApi ? selection.model : "";
   const button = $("api-model");
   button.dataset.value = value;
-  button.querySelector("span").textContent = value || "选择模型";
-  button.title = value || "选择此 API 的模型";
+  button.querySelector("span").textContent = value || t("选择模型");
+  button.title = value || t("选择此 API 的模型");
   document.querySelectorAll("[data-model-mode]").forEach(tab => {
     tab.classList.toggle("active", tab.dataset.modelMode === settingsModelMode);
     tab.setAttribute("aria-selected", String(tab.dataset.modelMode === settingsModelMode));
@@ -2991,22 +3075,24 @@ function renderModelRouting() {
     const model = card.querySelector(".model-route-model");
     const provider = card.querySelector(".model-route-provider");
     const configured = Boolean(selection?.model);
-    model.textContent = configured ? selection.model : "未配置模型";
-    model.title = configured ? selection.model : "未配置模型";
+    model.textContent = configured ? selection.model : t("未配置模型");
+    model.title = configured ? selection.model : t("未配置模型");
     model.classList.toggle("is-empty", !configured);
-    provider.textContent = configured ? (profile?.name || "提供商不可用") :
-      (profiles.length ? "点击选择模型" : "请先添加提供商");
+    provider.textContent = configured ? (profile?.name || t("提供商不可用")) :
+      (profiles.length ? t("点击选择模型") : t("请先添加提供商"));
     card.disabled = settingsBusy;
-    card.setAttribute("aria-label", `${card.querySelector(".model-route-label").textContent.trim()}：${model.textContent}`);
+    card.setAttribute("aria-label", t("{label}：{model}", {label: card.querySelector(".model-route-label").textContent.trim(), model: model.textContent}));
   }
+  translateSurface(grid);
 }
 function updateCurrentModelLabel() {
   const label = $("model")?.querySelector(".model-label");
   if (!label) return;
   const selection = settingsState?.selections?.[state?.mode];
   const profile = settingsState?.profiles?.find(item => item.id === selection?.profile_id);
-  label.textContent = selection?.model && profile ? `${profile.name} · ${selection.model}` : (state?.model || "选择模型");
-  $("model").title = `当前模型：${label.textContent} · 点击切换`;
+  label.textContent = selection?.model && profile ? `${profile.name} · ${selection.model}` : (state?.model || t("选择模型"));
+  $("model").title = t("当前模型：{model} · 点击切换", {model: label.textContent});
+  translateSurface($("model"));
 }
 function renderShortcutLabels() {
   const platform = state?.platform;
@@ -3025,13 +3111,13 @@ function openProviderModelPicker(mode, anchor) {
   let profileId = settingsState.selections?.[mode]?.profile_id
     || (mode === "companion" ? settingsState.selections?.chat?.profile_id : null)
     || settingsState.profiles[0].id;
-  const modeLabel = {chat: "聊天模式", writing: "写作模式", code: "编程模式", image: "生图模型", companion: "桌面互动"}[mode] || "模型";
+  const modeLabel = {chat: t("聊天模式"), writing: t("写作模式"), code: t("编程模式"), image: t("生图模型"), companion: t("桌面互动")}[mode] || t("模型");
   const showProfile = () => {
     const profile = settingsState.profiles.find(item => item.id === profileId) || settingsState.profiles[0];
     profileId = profile.id;
     const selected = settingsState.selections?.[mode];
     showModelPicker({
-      anchor, title: `${modeLabel} · 选择模型`, models: profile.models,
+      anchor, title: t("{mode} · 选择模型", {mode: modeLabel}), models: profile.models,
       profiles: settingsState.profiles, profileId,
       selected: selected?.profile_id === profileId ? selected.model : "",
       onProfile: id => { profileId = id; showProfile(); },
@@ -3042,7 +3128,7 @@ function openProviderModelPicker(mode, anchor) {
         updatePicker({loading: true});
         settingsBridge.selectModel(mode, profileId, id, raw => {
           settingsLoading(false);
-          const result = parseBridgePayload(raw, {ok: false, message: "模型选择失败。"});
+          const result = parseBridgePayload(raw, {ok: false, message: t("模型选择失败。")});
           if (result.ok) {
             settingsState = result.settings;
             renderModelRouting();
@@ -3077,18 +3163,18 @@ function openProviderModelPicker(mode, anchor) {
 function renderProviders() {
   const list = $("provider-list");
   const profiles = settingsState?.profiles || [];
-  $("provider-count").textContent = `${profiles.length} 个`;
+  $("provider-count").textContent = t("{count} 个", {count: profiles.length});
   list.replaceChildren();
   if (!profiles.length) {
     const empty = document.createElement("div");
     empty.className = "provider-empty-state";
-    empty.innerHTML = '<span class="provider-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5Z"/><path d="M8 10h8M8 14h5"/></svg></span><strong>尚未配置模型提供商</strong><span>添加一个 API 接口后，就可以为不同模式分配模型。</span>';
+    empty.innerHTML = `<span class="provider-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5Z"/><path d="M8 10h8M8 14h5"/></svg></span><strong>${t("尚未配置模型提供商")}</strong><span>${t("添加一个 API 接口后，就可以为不同模式分配模型。")}</span>`;
     const add = document.createElement("button");
-    add.type = "button"; add.className = "secondary-button provider-empty-add"; add.textContent = "添加模型提供商";
+    add.type = "button"; add.className = "secondary-button provider-empty-add"; add.textContent = t("添加模型提供商");
     add.disabled = settingsBusy; add.onclick = () => openApiEditor("");
-    empty.append(add); list.append(empty); return;
+    empty.append(add); list.append(empty); translateSurface(list); return;
   }
-  const usages = {chat: "聊天", writing: "写作", code: "编程", image: "生图", companion: "桌面互动"};
+  const usages = {chat: t("聊天"), writing: t("写作"), code: t("编程"), image: t("生图"), companion: t("桌面互动")};
   for (const profile of profiles) {
     const card = document.createElement("article");
     card.className = "provider-card"; card.dataset.id = profile.id;
@@ -3099,31 +3185,31 @@ function renderProviders() {
     mark.textContent = profile.provider === "anthropic" ? "A" : "O"; mark.setAttribute("aria-hidden", "true");
     const name = document.createElement("span"); name.className = "provider-name"; name.textContent = profile.name; name.title = profile.name;
     const protocol = document.createElement("span"); protocol.className = "provider-protocol";
-    protocol.textContent = profile.provider === "anthropic" ? "Anthropic" : "OpenAI 兼容";
+    protocol.textContent = profile.provider === "anthropic" ? "Anthropic" : t("OpenAI 兼容");
     const configured = Boolean(profile.has_key);
     const statusPill = document.createElement("span"); statusPill.className = `provider-status-pill${configured ? " configured" : ""}`;
     const dot = document.createElement("span"); dot.className = `provider-dot${configured ? " configured" : ""}`;
-    dot.setAttribute("aria-hidden", "true"); statusPill.append(dot, document.createTextNode(configured ? "已就绪" : "未填密钥"));
+    dot.setAttribute("aria-hidden", "true"); statusPill.append(dot, document.createTextNode(configured ? t("已就绪") : t("未填密钥")));
     identity.append(mark, name, protocol, statusPill);
     const actions = document.createElement("div"); actions.className = "provider-actions";
-    const edit = document.createElement("button"); edit.type = "button"; edit.className = "provider-edit"; edit.textContent = "编辑";
-    edit.setAttribute("aria-label", `编辑 ${profile.name}`); edit.disabled = settingsBusy; edit.onclick = () => openApiEditor(profile.id);
-    const remove = document.createElement("button"); remove.type = "button"; remove.className = "provider-delete"; remove.textContent = "删除";
-    remove.setAttribute("aria-label", `删除 ${profile.name}`); remove.disabled = settingsBusy;
+    const edit = document.createElement("button"); edit.type = "button"; edit.className = "provider-edit"; edit.textContent = t("编辑");
+    edit.setAttribute("aria-label", t("编辑 {name}", {name: profile.name})); edit.disabled = settingsBusy; edit.onclick = () => openApiEditor(profile.id);
+    const remove = document.createElement("button"); remove.type = "button"; remove.className = "provider-delete"; remove.textContent = t("删除");
+    remove.setAttribute("aria-label", t("删除 {name}", {name: profile.name})); remove.disabled = settingsBusy;
     remove.onclick = () => window.fireflyUI.confirm({
-      title: "删除模型提供商", message: `确定删除“${profile.name}”吗？`,
-      detail: "不会删除已产生的聊天记录。删除后需要重新选择其他模型。",
-      confirmText: "确认删除", cancelText: "取消", danger: true,
-      legacyPrompt: `确定删除“${profile.name}”吗？`,
+      title: t("删除模型提供商"), message: t("确定删除“{name}”吗？", {name: profile.name}),
+      detail: t("不会删除已产生的聊天记录。删除后需要重新选择其他模型。"),
+      confirmText: t("确认删除"), cancelText: t("取消"), danger: true,
+      legacyPrompt: t("确定删除“{name}”吗？", {name: profile.name}),
     }).then(ok => { if (ok) removeApiProfile(profile.id); });
     actions.append(edit, remove); head.append(identity, actions);
     const details = document.createElement("div"); details.className = "provider-card-details";
     const meta = document.createElement("span"); meta.className = "provider-meta";
     const fullUrl = (profile.base_url || "").trim();
-    const shortUrl = fullUrl ? fullUrl.replace(/^https?:\/\//i, "") : "默认地址";
-    meta.title = fullUrl || "使用协议默认地址";
-    meta.textContent = `${shortUrl} · 已缓存 ${profile.models?.length || 0} 个模型`;
-    if (profile.fetched_at) meta.textContent += ` · 更新 ${new Date(profile.fetched_at).toLocaleDateString()}`;
+    const shortUrl = fullUrl ? fullUrl.replace(/^https?:\/\//i, "") : t("默认地址");
+    meta.title = fullUrl || t("使用协议默认地址");
+    meta.textContent = t("{url} · 已缓存 {count} 个模型", {url: shortUrl, count: profile.models?.length || 0});
+    if (profile.fetched_at) meta.textContent += t(" · 更新 {date}", {date: new Date(profile.fetched_at).toLocaleDateString()});
     const usage = document.createElement("div"); usage.className = "provider-usage-badges";
     for (const [mode, label] of Object.entries(usages)) {
       if (settingsState.selections?.[mode]?.profile_id !== profile.id) continue;
@@ -3131,6 +3217,7 @@ function renderProviders() {
     }
     details.append(meta, usage); body.append(head, details); card.append(body); list.append(card);
   }
+  translateSurface(list);
 }
 function showProviders(remember = true) {
   if (remember && !$("settings-form").hidden) rememberApiDraft();
@@ -3148,7 +3235,7 @@ function openApiEditor(id) {
   $("provider-home").hidden = true;
   $("settings-form").hidden = false;
   $("settings-back").hidden = false;
-  $("settings-title").textContent = id ? "编辑模型提供商" : "添加模型提供商";
+  $("settings-title").textContent = id ? t("编辑模型提供商") : t("添加模型提供商");
   const saved = settingsState.profiles.find(profile => profile.id === id);
   $("api-model-options").open = Boolean(id && saved?.has_key);
   $("api-advanced").open = false;
@@ -3162,7 +3249,7 @@ function removeApiProfile(id) {
   settingsLoading(true);
   settingsBridge.deleteProfile(id, raw => {
     settingsLoading(false);
-    const result = parseBridgePayload(raw, {ok: false, message: "删除模型提供商失败。"});
+    const result = parseBridgePayload(raw, {ok: false, message: t("删除模型提供商失败。")});
     if (result.ok) {
       apiDrafts.delete(id);
       settingsState = result.settings;
@@ -3181,7 +3268,7 @@ function openSettings(section = "general") {
     $("settings-form").hidden = true;
     settingsState = parseBridgePayload(raw, {});
     if (!Array.isArray(settingsState.profiles)) {
-      settingsStatus("设置快照返回数据无效。", "error");
+      settingsStatus(t("设置快照返回数据无效。"), "error");
       return;
     }
     renderAvatarCompanionModel();
@@ -3241,9 +3328,9 @@ function settingsLoading(busy) {
 }
 function cancelSettingsRequest() {
   if (!settingsBusy) return;
-  settingsStatus("正在取消请求…");
-  if (settingsOperation === "search_test") searchStatus("正在取消请求…");
-  if (settingsOperation === "literature_test") literatureStatus("正在取消请求…");
+  settingsStatus(t("正在取消请求…"));
+  if (settingsOperation === "search_test") searchStatus(t("正在取消请求…"));
+  if (settingsOperation === "literature_test") literatureStatus(t("正在取消请求…"));
   settingsBridge.cancelRequest();
 }
 function requestSettings(operation, raw = settingsPayload(), purpose = null) {
@@ -3251,7 +3338,7 @@ function requestSettings(operation, raw = settingsPayload(), purpose = null) {
   catalogPurpose = purpose;
   settingsOperation = operation;
   settingsLoading(true);
-  settingsStatus(operation === "models" ? "正在刷新模型列表（最长 15 秒，可取消）…" : "正在测试当前 API 的选定模型（最长 45 秒，可取消）…");
+  settingsStatus(operation === "models" ? t("正在刷新模型列表（最长 15 秒，可取消）…") : t("正在测试当前 API 的选定模型（最长 45 秒，可取消）…"));
   settingsBridge.request(operation, raw);
 }
 function openSettingsModel(refresh = false) {
@@ -3259,7 +3346,7 @@ function openSettingsModel(refresh = false) {
   const selection = selectedModel();
   showModelPicker({
     anchor: $("api-model"),
-    title: `${$("api-name").value || "新 API"} · 选择模型`,
+    title: t("{name} · 选择模型", {name: $("api-name").value || t("新 API")}),
     selected: selection?.profile_id === editingApi ? selection.model : "",
     models: settingsModels,
     onCancel: cancelSettingsRequest,
@@ -3270,8 +3357,8 @@ function openSettingsModel(refresh = false) {
         renderModelCatalog();
       }
       renderModelSelection();
-      const modeLabel = {chat: "聊天模式", writing: "写作模式", code: "编程模式", image: "生图模型", companion: "桌面互动"}[settingsModelMode] || "当前模式";
-      settingsStatus(`保存后，${modeLabel}使用此模型。`);
+      const modeLabel = {chat: t("聊天模式"), writing: t("写作模式"), code: t("编程模式"), image: t("生图模型"), companion: t("桌面互动")}[settingsModelMode] || t("当前模式");
+      settingsStatus(t("保存后，{mode}使用此模型。", {mode: modeLabel}));
       closePicker();
     },
     onRefresh: () => {
@@ -3286,7 +3373,7 @@ function openComposerModel() {
   settingsBridge.snapshot(raw => {
     let value = parseBridgePayload(raw, {});
     if (!Array.isArray(value.profiles)) {
-      settingsStatus("模型快照返回数据无效。", "error");
+      settingsStatus(t("模型快照返回数据无效。"), "error");
       return;
     }
     if (!value.profiles.length) { openSettings("models"); return; }
@@ -3306,7 +3393,7 @@ function openComposerModel() {
           updatePicker({loading: true});
           settingsBridge.selectModel(state.mode, profileId, id, saved => {
             settingsLoading(false);
-            const result = parseBridgePayload(saved, {ok: false, message: "模型选择失败。"});
+            const result = parseBridgePayload(saved, {ok: false, message: t("模型选择失败。")});
             if (result.ok) {
               settingsState = result.settings;
               renderAvatarCompanionModel();
@@ -3345,17 +3432,17 @@ $("add-api").onclick = () => openApiEditor("");
 $("api-provider").onchange = () => {
   $("api-url").value = $("api-provider").value === "openai" ? "https://api.openai.com/v1" : "https://api.anthropic.com";
   resetKey(); providerFields(); invalidateCatalog();
-  settingsStatus("已切换协议，请填写此接口的地址、密钥，再刷新或手动选择模型。");
+  settingsStatus(t("已切换协议，请填写此接口的地址、密钥，再刷新或手动选择模型。"));
 };
 function invalidateCatalog() { settingsModels = []; cacheTime = null; cacheStatus(); renderModelCatalog(); }
 $("api-url").addEventListener("input", invalidateCatalog);
 $("api-key").addEventListener("input", invalidateCatalog);
 
-$("settings-fields").addEventListener("input", () => settingsStatus("有未保存的更改。"));
+$("settings-fields").addEventListener("input", () => settingsStatus(t("有未保存的更改。")));
 $("key-visibility").onclick = () => {
   const visible = $("api-key").type === "password";
   $("api-key").type = visible ? "text" : "password";
-  $("key-visibility").textContent = visible ? "隐藏" : "显示";
+  $("key-visibility").textContent = visible ? t("隐藏") : t("显示");
   $("key-visibility").setAttribute("aria-pressed", String(visible));
 };
 $("fetch-models").onclick = () => openSettingsModel(true);
@@ -3383,7 +3470,7 @@ $("test-api").onclick = () => {
   const form = JSON.parse(settingsPayload());
   if (!form.model) {
     $("api-model-options").open = true;
-    settingsStatus("请先选择当前 API 的模型，再测试连接。");
+    settingsStatus(t("请先选择当前 API 的模型，再测试连接。"));
     $("api-model").focus();
     return;
   }
@@ -3395,7 +3482,7 @@ $("settings-form").addEventListener("submit", event => {
   settingsLoading(true);
   settingsBridge.save(settingsPayload(), raw => {
     settingsLoading(false);
-    const result = parseBridgePayload(raw, {ok: false, message: "保存模型提供商失败。"});
+    const result = parseBridgePayload(raw, {ok: false, message: t("保存模型提供商失败。")});
     if (result.ok) {
       apiDrafts.delete(editingApi);
       settingsState = result.settings;
@@ -3406,6 +3493,8 @@ $("settings-form").addEventListener("submit", event => {
     settingsStatus(result.message, result.ok ? "success" : "error");
   });
 });
+// If the bridge never answers (missing or corrupt catalog), the boot safety
+// net registered at the top of this file reveals the page after 3 s.
 new QWebChannel(qt.webChannelTransport, channel => {
   bridge = channel.objects.bridge;
   window.FireflyCode?.bind(bridge);
@@ -3425,11 +3514,26 @@ new QWebChannel(qt.webChannelTransport, channel => {
     renderUpdateProgress(payload);
   });
   preferencesBridge.updateCompleted.connect(raw => {
-    const result = parseBridgePayload(raw, {ok: false, message: "更新操作返回数据无效。"});
+    const result = parseBridgePayload(raw, {ok: false, message: t("更新操作返回数据无效。")});
     $("check-updates").disabled = false;
     $("hot-update").disabled = false;
     renderUpdateResult(result);
   });
+  if (typeof preferencesBridge.i18nCatalog === "function") {
+    preferencesBridge.i18nCatalog(payload => {
+      try {
+        FlyI18n.setCatalog(JSON.parse(payload));
+        FlyI18n.apply();
+      } catch (error) {
+        // An unreadable catalog keeps the Chinese source rather than blocking boot.
+      } finally {
+        revealPageAfterI18n();
+      }
+    });
+  } else {
+    // Older bridges have no catalog; show the Chinese source rather than a blank page.
+    revealPageAfterI18n();
+  }
   preferencesBridge.snapshot(raw => {
     applyPreferences(raw);
     if (!updateAutoChecked && preferencesState.auto_update_check !== false) {
@@ -3440,7 +3544,7 @@ new QWebChannel(qt.webChannelTransport, channel => {
   settingsBridge.busyChanged.connect(settingsLoading);
   settingsBridge.searchQuotaUpdated.connect(raw => {
     if (!$("settings-dialog").open) return;
-    const result = parseBridgePayload(raw, {ok: false, message: "搜索配额返回数据无效。"});
+    const result = parseBridgePayload(raw, {ok: false, message: t("搜索配额返回数据无效。")});
     for (const [provider, value] of Object.entries(result.providers || {})) {
       renderSearchQuota(provider, value);
     }
@@ -3454,11 +3558,11 @@ new QWebChannel(qt.webChannelTransport, channel => {
   });
   settingsBridge.completed.connect(raw => {
     settingsLoading(false);
-    const result = parseBridgePayload(raw, {ok: false, message: "设置请求返回数据无效。"});
+    const result = parseBridgePayload(raw, {ok: false, message: t("设置请求返回数据无效。")});
     if (result.operation === "literature_test") {
       if (result.settings) settingsState = result.settings;
       for (const id of Object.keys(literatureProviders)) renderLiteratureKey(id);
-      const attempts = (result.attempts || []).map(attempt => `${attempt.source}：${attempt.message}`).join(" ");
+      const attempts = (result.attempts || []).map(attempt => t("{source}：{message}", {source: attempt.source, message: attempt.message})).join(" ");
       literatureStatus([result.message, attempts].filter(Boolean).join(" "),
         result.ok ? "success" : result.cancelled ? "" : "error");
       return;
@@ -3466,7 +3570,7 @@ new QWebChannel(qt.webChannelTransport, channel => {
     if (result.operation === "search_test") {
       if (result.settings) settingsState = result.settings;
       for (const provider of ["keenable", "tavily"]) renderSearchKey(provider);
-      const attempts = (result.attempts || []).map(attempt => `${attempt.provider}：${attempt.message}`).join(" ");
+      const attempts = (result.attempts || []).map(attempt => t("{source}：{message}", {source: attempt.provider, message: attempt.message})).join(" ");
       const messages = [result.message];
       if ((result.attempts || []).length > 1) messages.push(attempts);
       searchStatus(messages.join(" "), result.ok ? "success" : result.cancelled ? "" : "error");
@@ -3496,7 +3600,7 @@ new QWebChannel(qt.webChannelTransport, channel => {
       }
     }
     if (!result.operation || !["literature_test", "search_test", "models"].includes(result.operation)) {
-      updatePicker({loading: false, error: result.message || "设置请求返回数据无效。"});
+      updatePicker({loading: false, error: result.message || t("设置请求返回数据无效。")});
     }
     catalogPurpose = null;
     settingsStatus(result.message, result.ok ? "success" : result.cancelled ? "" : "error");

@@ -1,6 +1,7 @@
 "use strict";
 
 window.FireflyWritingPane = (() => {
+  const t = window.FlyI18n.t;
   const $ = id => document.getElementById(id);
   const DEFAULT_WIDTH = 372, MIN_WIDTH = 300, MAX_WIDTH = 960, MIN_CHAT_WIDTH = 320;
   const STORAGE_KEY = "fireflyccw.rightSidebarWidth";
@@ -79,12 +80,12 @@ window.FireflyWritingPane = (() => {
     if ($("code-memory-toggle")) $("code-memory-toggle").hidden = mode !== "code";
     if ($("review-open")) $("review-open").hidden = !isProject;
     if (terminal && mode !== "code") terminal.hidden = true;
-    const panelName = mode === "code" ? "编程" : "写作";
-    sidebar?.setAttribute("aria-label", `${panelName}右侧栏`);
-    $("writing-rail")?.setAttribute("aria-label", `${panelName}功能切换`);
+    const panelName = mode === "code" ? t("编程") : t("写作");
+    sidebar?.setAttribute("aria-label", t("{panel}右侧栏", {panel: panelName}));
+    $("writing-rail")?.setAttribute("aria-label", t("{panel}功能切换", {panel: panelName}));
     const closeButton = $("writing-pane-close");
     if (closeButton) {
-      closeButton.title = `收起右侧${panelName}面板`;
+      closeButton.title = t("收起右侧{panel}面板", {panel: panelName});
       closeButton.setAttribute("aria-label", closeButton.title);
     }
     if (sidebar) sidebar.hidden = !sidebarOpen;
@@ -95,7 +96,7 @@ window.FireflyWritingPane = (() => {
     if (toggle) {
       toggle.hidden = !isProject || reviewing;
       toggle.setAttribute("aria-expanded", String(sidebarOpen));
-      toggle.title = `${sidebarOpen ? "收起" : "展开"}右侧${panelName}面板`;
+      toggle.title = t(sidebarOpen ? "收起右侧{panel}面板" : "展开右侧{panel}面板", {panel: panelName});
       toggle.setAttribute("aria-label", toggle.title);
       toggle.classList.toggle("active", sidebarOpen);
       const count = badgeCount("review-badge") + (writing ? badgeCount("writing-memory-badge") : 0);
@@ -291,6 +292,7 @@ window.FireflyWritingPane = (() => {
 })();
 
 window.workspaceUI = (() => {
+  const t = window.FlyI18n.t;
   const $ = id => document.getElementById(id);
   const isProjectMode = mode => window.FireflyCode?.isProjectMode ? window.FireflyCode.isProjectMode(mode) : (mode === "writing" || mode === "code");
   let bridge = null, review = null, chatState = null;
@@ -370,8 +372,8 @@ window.workspaceUI = (() => {
     }
     bar.hidden = false;
     input.placeholder = chatState?.mode === "code"
-      ? (kind === "folder" ? "新建文件夹路径，如 src 或 tests" : "新建文件路径，如 src/main.py")
-      : (kind === "folder" ? "新建文件夹路径，如 chapters 或 notes" : "新建文档路径，如 outline.md 或 chapters/intro.md");
+      ? (kind === "folder" ? t("新建文件夹路径，如 src 或 tests") : t("新建文件路径，如 src/main.py"))
+      : (kind === "folder" ? t("新建文件夹路径，如 chapters 或 notes") : t("新建文档路径，如 outline.md 或 chapters/intro.md"));
     if (status) status.textContent = "";
     input.focus();
     input.select();
@@ -394,12 +396,12 @@ window.workspaceUI = (() => {
     call(response => {
       if (generation !== treeRequest) return;
       let data;
-      try { data = JSON.parse(response); } catch { data = {ok: false, error: "创建失败。"}; }
+      try { data = JSON.parse(response); } catch { data = {ok: false, error: t("创建失败。")}; }
       if (!data.ok) {
-        if (status) status.textContent = data.error || "创建失败。";
+        if (status) status.textContent = data.error || t("创建失败。");
         return;
       }
-      if (status) status.textContent = kind === "folder" ? `已创建文件夹：${data.path}` : `已创建文件：${data.path}`;
+      if (status) status.textContent = kind === "folder" ? t("已创建文件夹：{path}", {path: data.path}) : t("已创建文件：{path}", {path: data.path});
       setCreateBar("");
       revealCreated(data.path);
     });
@@ -409,7 +411,7 @@ window.workspaceUI = (() => {
     const preview = $("project-template-preview");
     if (!preview || !template) return;
     const files = template.files || [];
-    preview.textContent = files.length ? "将初始化：\n" + files.join("\n") : "不初始化任何文件或目录。";
+    preview.textContent = files.length ? t("将初始化：") + "\n" + files.join("\n") : t("不初始化任何文件或目录。");
   }
 
   function loadAcademicTemplates(selected = "basic") {
@@ -421,7 +423,7 @@ window.workspaceUI = (() => {
       academicTemplates.forEach(template => {
         const option = el("option", template.name);
         option.value = template.id;
-        option.title = template.summary + "；引文：" + template.citation_style;
+        option.title = template.summary + t("；引文：{style}", {style: template.citation_style});
         select.append(option);
       });
       select.value = academicTemplates.some(item => item.id === selected) ? selected : "basic";
@@ -435,8 +437,8 @@ window.workspaceUI = (() => {
     $("project-name-input").value = "";
     $("project-dialog-status").textContent = "";
     const code = chatState?.mode === "code";
-    $("project-dialog-title").textContent = code ? window.FireflyCode.copy.newProject : "新建写作项目";
-    $("project-name-input").placeholder = code ? "例如：my-app 或 cli-tool" : "例如：毕业论文_2026 或 AI综述";
+    $("project-dialog-title").textContent = code ? window.FireflyCode.copy.newProject : t("新建写作项目");
+    $("project-name-input").placeholder = code ? t("例如：my-app 或 cli-tool") : t("例如：毕业论文_2026 或 AI综述");
     document.querySelector('label[for="project-template-select"]').hidden = code;
     $("project-template-select").hidden = code;
     $("project-template-preview").hidden = code;
@@ -452,26 +454,26 @@ window.workspaceUI = (() => {
     const list = $("compliance-issues");
     const result = auditResult || {};
     const filter = $("compliance-filter")?.value || "all";
-    if ($("compliance-target")) $("compliance-target").textContent = "扫描范围：" + (result.target_path || auditTarget);
+    if ($("compliance-target")) $("compliance-target").textContent = t("扫描范围：{target}", {target: result.target_path || auditTarget});
     const summary = result.summary || {};
     const summaryEl = $("compliance-summary");
     if (summaryEl) {
       summaryEl.replaceChildren();
-      [["错误", summary.errors || 0], ["警告", summary.warnings || 0], ["提示", summary.infos || 0], ["文件", (result.scanned_files || []).length]].forEach(([label, value]) => summaryEl.append(el("span", label + " " + value, "compliance-badge")));
+      [["错误", summary.errors || 0], ["警告", summary.warnings || 0], ["提示", summary.infos || 0], ["文件", (result.scanned_files || []).length]].forEach(([label, value]) => summaryEl.append(el("span", t(label) + " " + value, "compliance-badge"))); // i18n: keep (catalog key; translated when rendered)
     }
     if (!list) return;
     list.replaceChildren();
     const allIssues = result.issues || [];
     if ($("compliance-fix")) $("compliance-fix").disabled = Boolean(result.loading) || !allIssues.length;
-    if (result.loading) { list.append(el("p", "正在扫描项目文稿…", "export-target")); return; }
+    if (result.loading) { list.append(el("p", t("正在扫描项目文稿…"), "export-target")); return; }
     const issues = allIssues.filter(issue => filter === "all" || issue.severity === filter);
-    if (!issues.length) { list.append(el("p", result.ok === false ? (result.error || "体检失败") : "当前筛选没有问题。", "export-target")); return; }
+    if (!issues.length) { list.append(el("p", result.ok === false ? (result.error || t("体检失败")) : t("当前筛选没有问题。"), "export-target")); return; }
     issues.forEach(issue => {
       const item = el("article", "", "compliance-issue");
       item.setAttribute("role", "listitem");
       item.append(el("strong", issue.file + ":" + issue.line + " · " + issue.category + " · " + issue.severity));
       item.append(el("div", issue.message));
-      item.append(el("code", "原文：" + (issue.snippet || "") + "\n建议：" + (issue.suggestion || "")));
+      item.append(el("code", t("原文：{text}", {text: issue.snippet || ""}) + "\n" + t("建议：{text}", {text: issue.suggestion || ""})));
       list.append(item);
     });
   }
@@ -489,6 +491,7 @@ window.workspaceUI = (() => {
   function draftAuditFixPrompt() {
     const issues = (auditResult?.issues || []).slice(0, 12);
     if (!issues.length) return;
+    // i18n: keep (model prompt)
     const prompt = "请根据以下学术规范体检结果修改当前项目文件。逐条核对原文和证据边界，不要编造内容；完成后说明实际修改的文件。\n\n" + issues.map((i, n) => (n + 1) + ". " + i.file + ":" + i.line + " [" + i.category + "/" + i.severity + "] " + i.message + "\n原文：" + i.snippet + "\n建议：" + i.suggestion).join("\n\n");
     const input = $("input");
     if (input) { input.value = prompt; input.dispatchEvent(new Event("input", {bubbles: true})); input.focus(); }
@@ -504,18 +507,18 @@ window.workspaceUI = (() => {
 
     if (!data?.ok) {
       container.replaceChildren();
-      if (title) title.textContent = chatState?.mode === "code" ? "代码文件" : "项目文件夹";
+      if (title) title.textContent = chatState?.mode === "code" ? t("代码文件") : t("项目文件夹");
       if (pathEl) {
-        pathEl.textContent = "尚未创建或打开项目";
+        pathEl.textContent = t("尚未创建或打开项目");
         pathEl.title = "";
       }
       const empty = el("div", "", "explorer-empty");
-      empty.append(el("p", chatState?.mode === "code" ? window.FireflyCode.copy.subtitle : "新建或打开一个本地文件夹，Agent 将直接在该目录中撰写、修改与审视文稿。"));
+      empty.append(el("p", chatState?.mode === "code" ? window.FireflyCode.copy.subtitle : t("新建或打开一个本地文件夹，Agent 将直接在该目录中撰写、修改与审视文稿。")));
       const actions = el("div", "", "explorer-empty-actions");
-      const btnNew = el("button", "新建项目", "secondary-button");
+      const btnNew = el("button", t("新建项目"), "secondary-button");
       btnNew.type = "button";
       btnNew.onclick = openProjectDialog;
-      const btnOpen = el("button", "打开本地项目", "secondary-button");
+      const btnOpen = el("button", t("打开本地项目"), "secondary-button");
       btnOpen.type = "button";
       btnOpen.onclick = () => openExistingFolder();
       actions.append(btnNew, btnOpen);
@@ -524,7 +527,7 @@ window.workspaceUI = (() => {
       return;
     }
 
-    if (title) title.textContent = chatState?.mode === "code" ? "代码文件" : data.is_custom ? data.root_name : "默认项目目录";
+    if (title) title.textContent = chatState?.mode === "code" ? t("代码文件") : data.is_custom ? data.root_name : t("默认项目目录");
     if (pathEl) {
       pathEl.textContent = data.root_path || "";
       pathEl.title = data.root_path || "";
@@ -538,10 +541,10 @@ window.workspaceUI = (() => {
         child.remove();
       }
       const empty = el("div", "", "explorer-empty");
-      empty.append(el("p", "当前项目文件夹还是空的。"));
+      empty.append(el("p", t("当前项目文件夹还是空的。")));
       const actions = el("div", "", "explorer-empty-actions");
       if (chatState?.mode === "code") {
-        const create = el("button", "新建文件", "secondary-button");
+        const create = el("button", t("新建文件"), "secondary-button");
         create.type = "button";
         create.onclick = () => setCreateBar("file");
         actions.append(create);
@@ -549,25 +552,25 @@ window.workspaceUI = (() => {
         container.append(empty);
         return;
       }
-      const btnOutline = el("button", "新建 outline.md", "secondary-button");
+      const btnOutline = el("button", t("新建 outline.md"), "secondary-button");
       btnOutline.type = "button";
       btnOutline.onclick = () => {
         const generation = treeRequest;
         review?.createFile("outline.md", raw => {
           if (generation !== treeRequest) return;
           let res;
-          try { res = JSON.parse(raw); } catch { res = {ok: false, error: "创建失败"}; }
-          if (status) status.textContent = res.ok ? "已创建 outline.md" : (res.error || "创建失败");
+          try { res = JSON.parse(raw); } catch { res = {ok: false, error: t("创建失败")}; }
+          if (status) status.textContent = res.ok ? t("已创建 outline.md") : (res.error || t("创建失败"));
           if (res.ok) revealCreated(res.path || "outline.md");
         });
       };
-      const btnImport = el("button", "导入文档", "secondary-button");
+      const btnImport = el("button", t("导入文档"), "secondary-button");
       btnImport.type = "button";
       btnImport.onclick = () => review?.importFiles();
       actions.append(btnOutline, btnImport);
       empty.append(actions);
       container.append(empty);
-      if (data.truncated) container.append(directoryNote("此目录项较多，已显示前 0 项"));
+      if (data.truncated) container.append(directoryNote(t("此目录项较多，已显示前 0 项")));
       return;
     }
     renderDirectory("");
@@ -666,10 +669,10 @@ window.workspaceUI = (() => {
     }
     row.append(el("span", entry.name, "explorer-name"));
     if (chatState?.mode === "writing" && (entry.kind === "file" && /\.(?:md|markdown)$/i.test(entry.name) || entry.kind === "dir")) {
-      const exportAction = el("span", "导出", "explorer-export-action");
+      const exportAction = el("span", t("导出"), "explorer-export-action");
       exportAction.setAttribute("role", "button");
       exportAction.tabIndex = 0;
-      exportAction.title = "导出此文件或文件夹";
+      exportAction.title = t("导出此文件或文件夹");
       exportAction.onclick = event => {
         event.preventDefault();
         event.stopPropagation();
@@ -719,8 +722,8 @@ window.workspaceUI = (() => {
       if (item.node !== cursor) container.insertBefore(item.node, cursor);
       cursor = item.node.nextSibling;
     }
-    if (data.truncated) container.append(directoryNote(`此目录项较多，已显示前 ${data.entries.length} 项`));
-    else if (!data.entries.length) container.append(directoryNote("此文件夹为空"));
+    if (data.truncated) container.append(directoryNote(t("此目录项较多，已显示前 {count} 项", {count: data.entries.length})));
+    else if (!data.entries.length) container.append(directoryNote(t("此文件夹为空")));
   }
 
   function requestDirectory(path) {
@@ -729,7 +732,7 @@ window.workspaceUI = (() => {
         let data;
         try { data = JSON.parse(raw); } catch { data = null; }
         if (!data || typeof data !== "object" || (data.ok && !Array.isArray(data.entries))) {
-          data = {ok: false, error: "读取目录失败。"};
+          data = {ok: false, error: t("读取目录失败。")};
         }
         if (typeof review.listDirectory !== "function" && data.ok) {
           data.entries = (data.entries || []).filter(entry => (entry.parent || "") === path);
@@ -740,7 +743,7 @@ window.workspaceUI = (() => {
         if (typeof review.listDirectory === "function") review.listDirectory(path, callback);
         else review.workspaceTree(callback);
       } catch {
-        resolve({ok: false, error: "读取目录失败。"});
+        resolve({ok: false, error: t("读取目录失败。")});
       }
     });
   }
@@ -758,7 +761,7 @@ window.workspaceUI = (() => {
     container?.setAttribute("aria-busy", "true");
     if (container && !dirCache.has(path)) {
       container.querySelectorAll(":scope > .explorer-note").forEach(note => note.remove());
-      container.append(directoryNote("加载中…"));
+      container.append(directoryNote(t("加载中…")));
     }
     const pending = requestDirectory(path).then(data => {
       if (generation !== treeRequest || pendingLoads.get(path) !== pending) return false;
@@ -773,9 +776,9 @@ window.workspaceUI = (() => {
         if (!path && !dirCache.has("")) renderRoot(data);
         else if (container) {
           container.querySelectorAll(":scope > .explorer-note").forEach(note => note.remove());
-          container.append(directoryNote(data.error || "读取目录失败，请折叠后重试。"));
+          container.append(directoryNote(data.error || t("读取目录失败，请折叠后重试。")));
         }
-        if (!path && $("explorer-status")) $("explorer-status").textContent = data.error || "读取目录失败。";
+        if (!path && $("explorer-status")) $("explorer-status").textContent = data.error || t("读取目录失败。");
       } else {
         dirCache.set(path, {entries: data.entries || [], truncated: Boolean(data.truncated)});
         if (id >= changeRequest) {
@@ -874,7 +877,7 @@ window.workspaceUI = (() => {
       dirty = true;
       window.fireflyWorkspaceTree = null;
       $("explorer-tree")?.replaceChildren();
-      if ($("explorer-title")) $("explorer-title").textContent = state?.mode === "code" ? "代码文件" : state?.workspace?.name || "项目文件";
+      if ($("explorer-title")) $("explorer-title").textContent = state?.mode === "code" ? t("代码文件") : state?.workspace?.name || t("项目文件");
       if ($("explorer-path")) {
         $("explorer-path").textContent = state?.workspace?.path || "";
         $("explorer-path").title = state?.workspace?.path || "";
@@ -886,7 +889,7 @@ window.workspaceUI = (() => {
     for (const id of ["explorer-import", "explorer-audit", "explorer-export"]) {
       if ($(id)) $(id).hidden = state?.mode !== "writing";
     }
-    $("explorer-new-file").title = state?.mode === "code" ? "新建文件" : "新建文档";
+    $("explorer-new-file").title = state?.mode === "code" ? t("新建文件") : t("新建文档");
     $("explorer-new-file").setAttribute("aria-label", $("explorer-new-file").title);
     window.FireflyWritingPane?.setMode(state?.mode);
     const toggle = $("explorer-toggle");
@@ -894,9 +897,9 @@ window.workspaceUI = (() => {
     if (toggle) toggle.hidden = !project;
     if (label) {
       const ws = state?.workspace;
-      label.textContent = "文件";
+      label.textContent = t("文件");
       if (toggle) {
-        toggle.title = state?.mode === "code" ? (ws?.path ? `代码文件：${ws.path}` : "查看或管理代码项目文件夹") : (ws?.path ? `项目文件夹：${ws.path}` : "查看或管理写作项目文件夹");
+        toggle.title = state?.mode === "code" ? (ws?.path ? t("代码文件：{path}", {path: ws.path}) : t("查看或管理代码项目文件夹")) : (ws?.path ? t("项目文件夹：{path}", {path: ws.path}) : t("查看或管理写作项目文件夹"));
         toggle.setAttribute("aria-label", toggle.title);
       }
     }
@@ -921,22 +924,22 @@ window.workspaceUI = (() => {
       if (open && isProjectMode(chatState?.mode)) refreshTimer = setTimeout(refreshTree, 250);
     });
     review?.auditFinished?.connect(raw => {
-      try { auditResult = JSON.parse(raw); } catch { auditResult = {ok: false, error: "体检结果无法读取。", issues: [], summary: {}}; }
+      try { auditResult = JSON.parse(raw); } catch { auditResult = {ok: false, error: t("体检结果无法读取。"), issues: [], summary: {}}; }
       renderAudit();
     });
     review?.exportFinished?.connect(raw => {
       let result;
-      try { result = JSON.parse(raw); } catch { result = {ok: false, error: "导出结果无法读取。"}; }
+      try { result = JSON.parse(raw); } catch { result = {ok: false, error: t("导出结果无法读取。")}; }
       const status = $("export-status");
       if (!result.ok) {
-        if (status) status.textContent = result.error || "导出失败。";
+        if (status) status.textContent = result.error || t("导出失败。");
         $("export-submit").disabled = false;
         $("export-save-as").disabled = false;
         return;
       }
       exportResult = result;
       if (status) {
-        status.textContent = `已完成：${result.bytes} 字节，使用 ${result.engine_used} 引擎。`
+        status.textContent = t("已完成：{bytes} 字节，使用 {engine} 引擎。", {bytes: result.bytes, engine: result.engine_used})
           + (result.fallback_reason ? ` ${result.fallback_reason}` : "");
       }
       $("export-result-text").textContent = result.output_path || result.host_path;
@@ -988,15 +991,15 @@ window.workspaceUI = (() => {
       const template = code ? "none" : $("project-template-select").value || "basic";
       const status = $("project-dialog-status");
       if (!name) {
-        status.textContent = "请输入项目文件夹名称。";
+        status.textContent = t("请输入项目文件夹名称。");
         $("project-name-input").focus();
         return;
       }
       const complete = raw => {
         let res;
-        try { res = JSON.parse(raw); } catch { res = {ok: false, error: "创建失败。"}; }
+        try { res = JSON.parse(raw); } catch { res = {ok: false, error: t("创建失败。")}; }
         if (!res.ok) {
-          status.textContent = res.error || "创建失败。";
+          status.textContent = res.error || t("创建失败。");
           return;
         }
         $("project-dialog").close();
@@ -1013,8 +1016,8 @@ window.workspaceUI = (() => {
     exportSource = source || "/";
     const dialog = $("export-dialog");
     if (!dialog) return;
-    $("export-target").textContent = `导出目标：${exportSource}`;
-    $("export-preview").textContent = "正在读取章节顺序…";
+    $("export-target").textContent = t("导出目标：{target}", {target: exportSource});
+    $("export-preview").textContent = t("正在读取章节顺序…");
     $("export-status").textContent = "";
     $("export-result").hidden = true;
     $("export-submit").disabled = false;
@@ -1031,16 +1034,16 @@ window.workspaceUI = (() => {
     review.exportCapabilities?.(raw => {
       let caps;
       try { caps = JSON.parse(raw); } catch { caps = {}; }
-      $("export-pandoc-status").textContent = caps.pandoc_available ? "Pandoc：可用" : "Pandoc：未安装，将使用内置引擎";
+      $("export-pandoc-status").textContent = caps.pandoc_available ? t("Pandoc：可用") : t("Pandoc：未安装，将使用内置引擎");
     });
     review.previewExportTargets(exportSource, raw => {
       let data;
-      try { data = JSON.parse(raw); } catch { data = {ok: false, error: "章节预览失败。"}; }
+      try { data = JSON.parse(raw); } catch { data = {ok: false, error: t("章节预览失败。")}; }
       $("export-preview").textContent = data.ok
         ? (data.source_count === 1
-          ? `单篇导出：${data.sources[0]}`
-          : `将合并 ${data.source_count} 篇：\n${data.sources.join("\n")}`)
-        : (data.error || "章节预览失败。");
+          ? t("单篇导出：{source}", {source: data.sources[0]})
+          : t("将合并 {count} 篇：", {count: data.source_count}) + "\n" + data.sources.join("\n"))
+        : (data.error || t("章节预览失败。"));
     });
     if (!dialog.open) dialog.showModal();
   }
@@ -1068,17 +1071,17 @@ window.workspaceUI = (() => {
   $("export-close")?.addEventListener("click", () => $("export-dialog")?.close());
   $("export-form")?.addEventListener("submit", event => {
     event.preventDefault();
-    $("export-status").textContent = "正在导出…";
+    $("export-status").textContent = t("正在导出…");
     $("export-submit").disabled = true;
     $("export-save-as").disabled = true;
     review?.startExport(JSON.stringify(exportPayload()));
   });
   $("export-save-as")?.addEventListener("click", () => {
     const format = $("export-format").value;
-    const name = $("export-title-input").value.trim() || "文稿";
+    const name = $("export-title-input").value.trim() || t("文稿");
     review?.pickExportDestination(name, format, path => {
       if (path) {
-        $("export-status").textContent = "正在导出…";
+        $("export-status").textContent = t("正在导出…");
         $("export-submit").disabled = true;
         $("export-save-as").disabled = true;
         review.startExport(JSON.stringify(exportPayload(path)));

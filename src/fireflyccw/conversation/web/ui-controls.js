@@ -17,6 +17,7 @@ window.FireflyBridgeUtils = (() => {
 })();
 
 window.fireflyUI = (() => {
+  const t = window.FlyI18n.t;
   const nativeConfirm = window.confirm;
   const selectProto = HTMLSelectElement.prototype;
   const valueDesc = Object.getOwnPropertyDescriptor(selectProto, "value");
@@ -72,7 +73,7 @@ window.fireflyUI = (() => {
 
   function confirmAction(options) {
     const opts = typeof options === "string" ? {message: options} : (options || {});
-    const message = opts.message || "确定继续此操作吗？";
+    const message = opts.message || t("确定继续此操作吗？");
     // Honor test stubs if tests override window.confirm.
     if (window.confirm !== nativeConfirm) {
       return Promise.resolve(Boolean(window.confirm(opts.legacyPrompt || message)));
@@ -90,18 +91,18 @@ window.fireflyUI = (() => {
     const okBtn = document.getElementById("confirm-ok");
     const cancelBtn = document.getElementById("confirm-cancel");
 
-    if (titleEl) titleEl.textContent = opts.title || "确认操作";
+    if (titleEl) titleEl.textContent = opts.title || t("确认操作");
     if (msgEl) msgEl.textContent = message;
     if (detailEl) {
       detailEl.textContent = opts.detail || "";
       detailEl.hidden = !opts.detail;
     }
     if (okBtn) {
-      okBtn.textContent = opts.confirmText || "确定";
+      okBtn.textContent = opts.confirmText || t("确定");
       okBtn.classList.toggle("danger-button", Boolean(opts.danger));
       okBtn.classList.toggle("primary-button", !opts.danger);
     }
-    if (cancelBtn) cancelBtn.textContent = opts.cancelText || "取消";
+    if (cancelBtn) cancelBtn.textContent = opts.cancelText || t("取消");
     dialog.dataset.tone = opts.danger ? "danger" : "default";
 
     return new Promise(resolve => {
@@ -209,7 +210,7 @@ window.fireflyUI = (() => {
 
     function syncTrigger() {
       const selected = select.options[select.selectedIndex] || select.options[0];
-      const text = selected ? selected.textContent.trim() : "暂无记录";
+      const text = selected ? selected.textContent.trim() : t("暂无记录");
       label.textContent = text;
       label.classList.toggle("is-placeholder", !selected);
       trigger.title = text;

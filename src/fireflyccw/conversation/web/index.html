@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="dark" hidden>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="code.css">
   <link rel="stylesheet" href="emoji-picker.css">
   <script defer src="qrc:///qtwebchannel/qwebchannel.js"></script>
+  <script defer src="i18n.js"></script>
   <script defer src="platform.js"></script>
   <script defer src="ui-controls.js"></script>
   <script defer src="model-picker.js"></script>
@@ -42,7 +43,7 @@
         <div class="brand-name">FireFly<span>CCW</span></div>
         <div class="brand-subtitle">流萤陪伴</div>
       </div>
-      <button id="collapse" class="icon-button" title="收起侧栏" aria-label="收起侧栏">
+      <button id="collapse" class="icon-button" title="收起侧栏" aria-label="收起侧栏" data-i18n-title data-i18n-aria>
         <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
       </button>
     </header>
@@ -51,12 +52,12 @@
       <span>新对话</span>
       <kbd class="shortcut" data-shortcut="N">Ctrl N</kbd>
     </button>
-    <div class="writing-folder-actions" aria-label="写作项目操作">
-      <button id="new-project-folder" type="button" class="folder-action-button" title="在本地创建新的写作项目">
+    <div class="writing-folder-actions" aria-label="写作项目操作" data-i18n-aria>
+      <button id="new-project-folder" type="button" class="folder-action-button" title="在本地创建新的写作项目" data-i18n-title>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M12 10v6M9 13h6"/></svg>
         <span>新建项目</span>
       </button>
-      <button id="open-project-folder" type="button" class="folder-action-button" title="打开已有本地文件夹作为写作项目">
+      <button id="open-project-folder" type="button" class="folder-action-button" title="打开已有本地文件夹作为写作项目" data-i18n-title>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H9l-3 9H5a2 2 0 0 1-2-2Z"/><path d="M6 19l3-9h12l-3 9Z"/></svg>
         <span>打开本地项目</span>
       </button>
@@ -64,8 +65,8 @@
     <div class="sidebar-section">
       <div class="list-heading" id="list-heading">聊天记录</div>
     </div>
-    <nav id="history" aria-label="会话历史" aria-labelledby="list-heading"></nav>
-    <button id="companion-card" class="companion-presence" type="button" title="打开设置中的桌面角色">
+    <nav id="history" aria-label="会话历史" aria-labelledby="list-heading" data-i18n-aria></nav>
+    <button id="companion-card" class="companion-presence" type="button" title="打开设置中的桌面角色" data-i18n-title>
       <span class="companion-status-dot" aria-hidden="true"></span>
       <span class="companion-copy">
         <span class="companion-heading"><strong>流萤 ·</strong><span id="companion-badge">陪伴中</span></span>
@@ -77,13 +78,13 @@
         <svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.7"/><circle cx="15" cy="17" r="2.7"/></svg>
         <span>设置</span>
       </button>
-      <button id="theme-toggle" class="icon-button theme-toggle" type="button" title="切换浅色主题" aria-label="切换主题">
+      <button id="theme-toggle" class="icon-button theme-toggle" type="button" title="切换浅色主题" aria-label="切换主题" data-i18n-title data-i18n-aria>
         <svg class="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/></svg>
         <svg class="icon-moon" viewBox="0 0 24 24"><path d="M20.2 14.6A8.5 8.5 0 0 1 9.4 3.8a8.5 8.5 0 1 0 10.8 10.8Z"/></svg>
       </button>
     </footer>
   </aside>
-  <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="调整会话栏宽度" aria-valuemin="200" aria-valuemax="420" aria-valuenow="252" tabindex="0" title="拖动调整会话栏宽度（双击恢复默认）"></div>
+  <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="调整会话栏宽度" aria-valuemin="200" aria-valuemax="420" aria-valuenow="252" tabindex="0" title="拖动调整会话栏宽度（双击恢复默认）" data-i18n-title data-i18n-aria></div>
   <main class="empty">
     <canvas id="ambient-stage-canvas" class="ambient-stage-canvas" aria-hidden="true"></canvas>
     <header class="topbar">
@@ -91,10 +92,10 @@
         <svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>
         <span>返回写作对话</span>
       </button>
-      <button id="expand" class="icon-button" aria-label="展开侧栏" title="展开侧栏">
+      <button id="expand" class="icon-button" aria-label="展开侧栏" title="展开侧栏" data-i18n-title data-i18n-aria>
         <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
       </button>
-      <div class="mode-switch" role="tablist" aria-label="对话模式">
+      <div class="mode-switch" role="tablist" aria-label="对话模式" data-i18n-aria>
         <button id="chat-tab" role="tab" aria-selected="true" data-mode="chat">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c.9 4.6 3.2 6.9 7.8 7.8-4.6.9-6.9 3.2-7.8 7.8-.9-4.6-3.2-6.9-7.8-7.8 4.6-.9 6.9-3.2 7.8-7.8Z"/></svg>
           <span>聊天</span>
@@ -109,13 +110,13 @@
         </button>
       </div>
       <div class="topbar-right-actions">
-        <button id="writing-pane-toggle" type="button" class="icon-button pane-toggle-btn" title="展开右侧写作面板" aria-label="切换右侧写作面板" aria-expanded="false" hidden>
+        <button id="writing-pane-toggle" type="button" class="icon-button pane-toggle-btn" title="展开右侧写作面板" aria-label="切换右侧写作面板" aria-expanded="false" hidden data-i18n-title data-i18n-aria>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg>
           <span id="writing-pane-badge" class="pane-toggle-badge" hidden aria-hidden="true"></span>
         </button>
       </div>
     </header>
-    <section id="review-workspace" hidden aria-label="代码变更审视工作区">
+    <section id="review-workspace" hidden aria-label="代码变更审视工作区" data-i18n-aria>
       <aside class="review-files">
         <header class="review-files-header">
           <div class="review-files-title-row">
@@ -124,22 +125,22 @@
               <span id="review-summary-stats" class="review-summary-stats" hidden></span>
             </div>
             <div class="review-header-tools">
-              <button id="review-files-toggle" type="button" class="review-icon-btn" title="切换变更文件目录" aria-label="切换变更文件目录" aria-expanded="true">
+              <button id="review-files-toggle" type="button" class="review-icon-btn" title="切换变更文件目录" aria-label="切换变更文件目录" aria-expanded="true" data-i18n-title data-i18n-aria>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
               </button>
-              <button id="review-refresh" type="button" class="review-icon-btn" title="刷新变更" aria-label="刷新变更" hidden>
+              <button id="review-refresh" type="button" class="review-icon-btn" title="刷新变更" aria-label="刷新变更" hidden data-i18n-title data-i18n-aria>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6L20 9M20 4v5h-5"/></svg>
               </button>
-              <button id="review-toggle-all" type="button" class="review-icon-btn" title="全部折叠 / 展开" aria-label="全部折叠或展开文件" hidden>
+              <button id="review-toggle-all" type="button" class="review-icon-btn" title="全部折叠 / 展开" aria-label="全部折叠或展开文件" hidden data-i18n-title data-i18n-aria>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5-5 5 5M7 14l5 5 5-5"/></svg>
               </button>
-              <button id="review-expand" type="button" class="review-layout-btn" title="放大到整页审视" aria-label="放大到整页审视" hidden>
+              <button id="review-expand" type="button" class="review-layout-btn" title="放大到整页审视" aria-label="放大到整页审视" hidden data-i18n-title data-i18n-aria>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
                 <span>放大整页</span>
               </button>
             </div>
           </div>
-          <div id="review-source-switch" class="review-source-switch" role="group" aria-label="审视来源" hidden>
+          <div id="review-source-switch" class="review-source-switch" role="group" aria-label="审视来源" hidden data-i18n-aria>
             <button type="button" data-review-source="run" aria-pressed="true">
               <span>本轮变更</span><span id="review-source-run-count" class="review-source-count" hidden></span>
             </button>
@@ -149,14 +150,14 @@
           </div>
           <div class="review-context-chip" aria-live="polite">
             <span id="review-context-label">本轮变更</span>
-            <button id="review-context-clear" type="button" title="切换到 Git 全部未提交变更" aria-label="切换到 Git 全部未提交变更">×</button>
+            <button id="review-context-clear" type="button" title="切换到 Git 全部未提交变更" aria-label="切换到 Git 全部未提交变更" data-i18n-title data-i18n-aria>×</button>
           </div>
           <div class="review-meta-row">
-            <nav id="review-runs" aria-label="变更记录选择">
-              <select id="review-run-select" aria-label="选择本次或历史记录"></select>
+            <nav id="review-runs" aria-label="变更记录选择" data-i18n-aria>
+              <select id="review-run-select" aria-label="选择本次或历史记录" data-i18n-aria></select>
             </nav>
             <span id="review-git-branch" class="review-git-branch" hidden></span>
-            <select id="review-filter" aria-label="筛选实际修改">
+            <select id="review-filter" aria-label="筛选实际修改" data-i18n-aria>
               <option value="all">全部</option><option value="modified">修改</option>
               <option value="added">新增</option><option value="deleted">删除</option>
             </select>
@@ -166,11 +167,11 @@
           <header class="review-findings-header">
             <h3 class="review-subheading">变更文件 <span id="review-count"></span></h3>
           </header>
-          <div id="review-issues" aria-label="实际修改列表"></div>
+          <div id="review-issues" aria-label="实际修改列表" data-i18n-aria></div>
         </section>
         <section class="review-project-files">
           <h3 class="review-subheading">项目文件</h3>
-          <nav id="review-documents" aria-label="写作项目文件"></nav>
+          <nav id="review-documents" aria-label="写作项目文件" data-i18n-aria></nav>
         </section>
         <footer class="review-files-foot">
           <button id="review-import" type="button" class="secondary-button">导入文档</button>
@@ -186,18 +187,18 @@
           </div>
           <span id="review-file-stats" class="review-stats"></span>
           <div class="review-editor-controls">
-            <div class="review-hunk-navigation" role="group" aria-label="变更块导航">
-              <button id="review-prev" type="button" disabled title="上一处变更">上一处</button>
+            <div class="review-hunk-navigation" role="group" aria-label="变更块导航" data-i18n-aria>
+              <button id="review-prev" type="button" disabled title="上一处变更" data-i18n-title>上一处</button>
               <span id="review-hunk-position" aria-live="polite">0 / 0</span>
-              <button id="review-next" type="button" disabled title="下一处变更">下一处</button>
+              <button id="review-next" type="button" disabled title="下一处变更" data-i18n-title>下一处</button>
             </div>
-            <div class="review-view-switch" role="group" aria-label="Diff 视图">
+            <div class="review-view-switch" role="group" aria-label="Diff 视图" data-i18n-aria>
               <button id="review-unified" type="button" aria-pressed="true">Unified</button>
               <button id="review-split" type="button" aria-pressed="false">Split</button>
             </div>
             <button id="review-accept-file" type="button" class="review-accept" disabled>接受文件</button>
             <button id="review-reject-file" type="button" class="review-reject" disabled>拒绝撤销</button>
-            <button id="review-dock" type="button" class="review-layout-btn" title="还原到侧边栏" aria-label="还原到侧边栏" hidden>
+            <button id="review-dock" type="button" class="review-layout-btn" title="还原到侧边栏" aria-label="还原到侧边栏" hidden data-i18n-title data-i18n-aria>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/></svg>
               <span>还原侧边栏</span>
             </button>
@@ -208,7 +209,7 @@
           <div id="review-formats-list"></div>
         </details>
         <p id="review-notice" role="status" aria-live="polite"></p>
-        <div id="review-source" tabindex="0" aria-label="文件变更内容"></div>
+        <div id="review-source" tabindex="0" aria-label="文件变更内容" data-i18n-aria></div>
         <footer id="review-footer-bar" class="review-footer-bar" hidden>
           <div class="review-footer-status">
             <span id="review-footer-progress" class="review-footer-progress"></span>
@@ -223,10 +224,10 @@
     </section>
     <div class="workspace-body">
       <div class="chat-column">
-        <nav id="turn-nav" class="turn-nav" hidden aria-label="对话快速导航">
+        <nav id="turn-nav" class="turn-nav" hidden aria-label="对话快速导航" data-i18n-aria>
           <div id="turn-nav-dots" class="turn-nav-dots" role="list"></div>
           <button type="button" id="turn-nav-popover" class="turn-nav-popover" hidden
-                  aria-label="预览并跳转到该轮对话">
+                  aria-label="预览并跳转到该轮对话" data-i18n-aria>
             <span id="turn-nav-title" class="turn-nav-preview-title"></span>
             <span id="turn-nav-excerpt" class="turn-nav-preview-excerpt"></span>
             <span class="turn-nav-preview-foot">
@@ -235,7 +236,7 @@
             </span>
           </button>
         </nav>
-        <section id="messages" aria-label="对话消息" aria-live="polite"></section>
+        <section id="messages" aria-label="对话消息" aria-live="polite" data-i18n-skip data-i18n-aria></section>
         <section class="welcome">
           <div class="welcome-mark">
             <canvas id="welcome-particles" class="welcome-particles" width="220" height="220" aria-hidden="true"></canvas>
@@ -267,25 +268,25 @@
           <div id="notice" role="status"></div>
           <form id="composer">
             <div id="drop-hint" class="drop-hint" hidden>松开鼠标以上传文件</div>
-            <div id="attachments" class="attachments" aria-label="当前会话附件"></div>
-            <div id="code-context-chips" class="code-context-chips" aria-label="当前代码上下文" hidden></div>
-            <textarea id="input" rows="1" maxlength="100000" placeholder="和流萤说点什么…" aria-label="消息内容"></textarea>
+            <div id="attachments" class="attachments" aria-label="当前会话附件" data-i18n-aria></div>
+            <div id="code-context-chips" class="code-context-chips" aria-label="当前代码上下文" hidden data-i18n-aria></div>
+            <textarea id="input" rows="1" maxlength="100000" placeholder="和流萤说点什么…" aria-label="消息内容" data-i18n-aria data-i18n-placeholder></textarea>
             <div class="composer-bottom">
               <div class="composer-bottom-left">
-                <button type="button" id="attach" class="attach-button" title="添加附件" aria-label="添加附件">
+                <button type="button" id="attach" class="attach-button" title="添加附件" aria-label="添加附件" data-i18n-title data-i18n-aria>
                   <svg viewBox="0 0 24 24"><path d="m20.5 11.5-8.8 8.8a5 5 0 0 1-7.1-7.1l9.2-9.2a3.5 3.5 0 0 1 5 5l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>
                 </button>
                 <div id="emoji-picker-wrap" class="emoji-picker-wrap">
-                  <button type="button" id="emoji-trigger" class="attach-button emoji-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="emoji-popover" title="插入表情" aria-label="插入表情">
+                  <button type="button" id="emoji-trigger" class="attach-button emoji-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="emoji-popover" title="插入表情" aria-label="插入表情" data-i18n-title data-i18n-aria>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4 4 0 0 0 7 0"/><circle cx="9" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1" fill="currentColor" stroke="none"/></svg>
                   </button>
-                  <div id="emoji-popover" class="emoji-popover" role="dialog" aria-label="选择表情" hidden>
+                  <div id="emoji-popover" class="emoji-popover" role="dialog" aria-label="选择表情" hidden data-i18n-aria>
                     <header class="emoji-popover-head">
-                      <input id="emoji-search" class="emoji-search" type="search" placeholder="搜索表情或心情（如 开心、星星、蛋糕、猫）…" aria-label="搜索表情" autocomplete="off" spellcheck="false">
-                      <button type="button" id="emoji-popover-close" class="emoji-popover-close" aria-label="关闭表情面板" title="关闭">×</button>
+                      <input id="emoji-search" class="emoji-search" type="search" placeholder="搜索表情或心情（如 开心、星星、蛋糕、猫）…" aria-label="搜索表情" autocomplete="off" spellcheck="false" data-i18n-aria data-i18n-placeholder>
+                      <button type="button" id="emoji-popover-close" class="emoji-popover-close" aria-label="关闭表情面板" title="关闭" data-i18n-title data-i18n-aria>×</button>
                     </header>
-                    <div id="emoji-tabs" class="emoji-tabs" role="tablist" aria-label="表情分类"></div>
-                    <div id="emoji-grid" class="emoji-grid" role="tabpanel" aria-label="表情列表"></div>
+                    <div id="emoji-tabs" class="emoji-tabs" role="tablist" aria-label="表情分类" data-i18n-aria></div>
+                    <div id="emoji-grid" class="emoji-grid" role="tabpanel" aria-label="表情列表" data-i18n-aria></div>
                     <footer class="emoji-popover-foot">
                       <span id="emoji-preview" class="emoji-preview">挑一个表情发给流萤</span>
                       <span class="emoji-hint">按住 Shift 连选</span>
@@ -293,19 +294,19 @@
                   </div>
                 </div>
                 <div class="code-context-menu-wrap">
-                  <button type="button" id="code-context-trigger" class="code-context-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="code-context-popover" title="添加文件、上下文与切换模式" aria-label="添加文件、上下文与切换模式" hidden>
+                  <button type="button" id="code-context-trigger" class="code-context-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="code-context-popover" title="添加文件、上下文与切换模式" aria-label="添加文件、上下文与切换模式" hidden data-i18n-title data-i18n-aria>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
                   </button>
                   <div id="code-active-mode-badge" class="code-active-mode-badge" hidden>
-                    <button type="button" id="code-active-mode-open" class="code-active-mode-open" title="切换工作模式">
+                    <button type="button" id="code-active-mode-open" class="code-active-mode-open" title="切换工作模式" data-i18n-title>
                       <span class="code-context-dot" aria-hidden="true"></span>
                       <span id="code-active-mode-label">规划 · 只读</span>
                     </button>
-                    <button type="button" id="code-active-mode-clear" class="code-active-mode-clear" aria-label="恢复默认开发模式" title="恢复默认开发模式">×</button>
+                    <button type="button" id="code-active-mode-clear" class="code-active-mode-clear" aria-label="恢复默认开发模式" title="恢复默认开发模式" data-i18n-title data-i18n-aria>×</button>
                   </div>
-                  <div id="code-context-popover" class="code-context-popover" role="dialog" aria-label="添加代码上下文" hidden>
+                  <div id="code-context-popover" class="code-context-popover" role="dialog" aria-label="添加代码上下文" hidden data-i18n-aria>
                     <div id="code-context-main">
-                      <header class="code-popover-header"><strong>添加上下文</strong><button type="button" id="code-context-close" class="code-popover-close" aria-label="关闭上下文菜单">×</button></header>
+                      <header class="code-popover-header"><strong>添加上下文</strong><button type="button" id="code-context-close" class="code-popover-close" aria-label="关闭上下文菜单" data-i18n-aria>×</button></header>
                       <section>
                         <div class="code-menu-section">添加</div>
                         <button type="button" id="code-context-upload" class="code-menu-row">
@@ -359,20 +360,20 @@
                     </div>
                     <div id="code-context-picker" class="code-context-picker" hidden>
                       <header class="code-picker-header"><button type="button" id="code-context-picker-back" class="code-picker-back">← 返回</button><strong>引用仓库文件与目录</strong></header>
-                      <div class="code-picker-filters" role="group" aria-label="上下文类型">
+                      <div class="code-picker-filters" role="group" aria-label="上下文类型" data-i18n-aria>
                         <button type="button" class="active" data-context-kind="">全部</button>
                         <button type="button" data-context-kind="file">文件</button>
                         <button type="button" data-context-kind="folder">目录</button>
                       </div>
-                      <input id="code-context-search" type="search" placeholder="搜索文件或目录…" autocomplete="off" spellcheck="false" aria-label="搜索代码上下文">
-                      <div id="code-context-results" role="listbox" aria-label="代码上下文搜索结果"></div>
+                      <input id="code-context-search" type="search" placeholder="搜索文件或目录…" autocomplete="off" spellcheck="false" aria-label="搜索代码上下文" data-i18n-aria data-i18n-placeholder>
+                      <div id="code-context-results" role="listbox" aria-label="代码上下文搜索结果" data-i18n-aria></div>
                     </div>
                   </div>
                 </div>
-                <div id="code-mention-popover" class="code-inline-popover" role="listbox" aria-label="@ 上下文补全" hidden><div id="code-mention-results"></div></div>
-                <div id="code-slash-popover" class="code-inline-popover" role="listbox" aria-label="/ 快捷指令" hidden><div id="code-slash-results"></div></div>
-                <div id="reading-mode-bar" class="reading-mode-bar" role="radiogroup" aria-label="文献阅读模式" hidden>
-                  <button type="button" id="writing-mode-trigger" class="writing-mode-trigger" aria-haspopup="true" aria-expanded="false" aria-controls="writing-mode-popover" title="切换写作方向与子模式">
+                <div id="code-mention-popover" class="code-inline-popover" role="listbox" aria-label="@ 上下文补全" hidden data-i18n-aria><div id="code-mention-results"></div></div>
+                <div id="code-slash-popover" class="code-inline-popover" role="listbox" aria-label="/ 快捷指令" hidden data-i18n-aria><div id="code-slash-results"></div></div>
+                <div id="reading-mode-bar" class="reading-mode-bar" role="radiogroup" aria-label="文献阅读模式" hidden data-i18n-aria>
+                  <button type="button" id="writing-mode-trigger" class="writing-mode-trigger" aria-haspopup="true" aria-expanded="false" aria-controls="writing-mode-popover" title="切换写作方向与子模式" data-i18n-title>
                     <span class="writing-mode-dot" aria-hidden="true"></span>
                     <span id="writing-mode-track-label" class="writing-mode-track-label">学术</span>
                     <span class="writing-mode-sep" aria-hidden="true">·</span>
@@ -382,51 +383,51 @@
                   <div id="writing-mode-popover" class="writing-mode-popover" hidden>
                     <div class="writing-mode-popover-head">
                       <span class="writing-mode-popover-title">写作模式</span>
-                      <div id="writing-track-switch" role="radiogroup" aria-label="写作方向">
+                      <div id="writing-track-switch" role="radiogroup" aria-label="写作方向" data-i18n-aria>
                         <button type="button" role="radio" data-writing-track="academic" aria-checked="true" class="active" tabindex="0">学术</button>
                         <button type="button" role="radio" data-writing-track="novel" aria-checked="false" tabindex="-1">小说</button>
                       </div>
                     </div>
-                    <div id="academic-mode-group" class="mode-pill-group" role="radiogroup" aria-label="文献阅读模式">
-                      <button type="button" role="radio" data-reading-mode="" aria-checked="true" class="active" tabindex="0" title="普通写作：从零起草、续写、润色与修改文稿">
+                    <div id="academic-mode-group" class="mode-pill-group" role="radiogroup" aria-label="文献阅读模式" data-i18n-aria>
+                      <button type="button" role="radio" data-reading-mode="" aria-checked="true" class="active" tabindex="0" title="普通写作：从零起草、续写、润色与修改文稿" data-i18n-title>
                         <span class="mode-card-title">普通写作</span>
                         <span class="mode-card-desc">起草、续写与修改文稿</span>
                       </button>
-                      <button type="button" role="radio" data-reading-mode="map" aria-checked="false" tabindex="-1" title="入行建图：建立领域问题版图、术语表、演进脉络与实验行规">
+                      <button type="button" role="radio" data-reading-mode="map" aria-checked="false" tabindex="-1" title="入行建图：建立领域问题版图、术语表、演进脉络与实验行规" data-i18n-title>
                         <span class="mode-card-title">建图</span>
                         <span class="mode-card-desc">领域问题版图与脉络</span>
                       </button>
-                      <button type="button" role="radio" data-reading-mode="deconstruct" aria-checked="false" tabindex="-1" title="单篇拆解：按问题 → 切入点 → 方法机制 → 实验水位讲透论文">
+                      <button type="button" role="radio" data-reading-mode="deconstruct" aria-checked="false" tabindex="-1" title="单篇拆解：按问题 → 切入点 → 方法机制 → 实验水位讲透论文" data-i18n-title>
                         <span class="mode-card-title">拆解</span>
                         <span class="mode-card-desc">问题到实验逐层精讲</span>
                       </button>
-                      <button type="button" role="radio" data-reading-mode="critique" aria-checked="false" tabindex="-1" title="审稿人深挖：核查消融动机、代价转移账、混杂因子与创新切口">
+                      <button type="button" role="radio" data-reading-mode="critique" aria-checked="false" tabindex="-1" title="审稿人深挖：核查消融动机、代价转移账、混杂因子与创新切口" data-i18n-title>
                         <span class="mode-card-title">审读</span>
                         <span class="mode-card-desc">审稿人视角深挖核查</span>
                       </button>
-                      <button type="button" role="radio" data-reading-mode="figure" aria-checked="false" tabindex="-1" title="文献图表分析：逐图拆解坐标轴、对照、误差棒、统计显著性与正文主张对齐">
+                      <button type="button" role="radio" data-reading-mode="figure" aria-checked="false" tabindex="-1" title="文献图表分析：逐图拆解坐标轴、对照、误差棒、统计显著性与正文主张对齐" data-i18n-title>
                         <span class="mode-card-title">图表分析</span>
                         <span class="mode-card-desc">文献图表与数据精读</span>
                       </button>
-                      <button type="button" role="radio" data-reading-mode="polish" aria-checked="false" tabindex="-1" title="学术润色与AI降重：去除AI套话与机械结构，保护数据、术语、引文与LaTeX">
+                      <button type="button" role="radio" data-reading-mode="polish" aria-checked="false" tabindex="-1" title="学术润色与AI降重：去除AI套话与机械结构，保护数据、术语、引文与LaTeX" data-i18n-title>
                         <span class="mode-card-title">润色降重</span>
                         <span class="mode-card-desc">学术润色与AI降重改写</span>
                       </button>
                     </div>
-                    <div id="novel-mode-group" class="mode-pill-group" role="radiogroup" aria-label="小说创作模式" hidden>
-                      <button type="button" role="radio" data-novel-mode="draft" aria-checked="true" class="active" tabindex="0" title="正文续写：按人设、知情边界与场景镜头感撰写或续写章节">
+                    <div id="novel-mode-group" class="mode-pill-group" role="radiogroup" aria-label="小说创作模式" hidden data-i18n-aria>
+                      <button type="button" role="radio" data-novel-mode="draft" aria-checked="true" class="active" tabindex="0" title="正文续写：按人设、知情边界与场景镜头感撰写或续写章节" data-i18n-title>
                         <span class="mode-card-title">正文续写</span>
                         <span class="mode-card-desc">人设边界与场景镜头感</span>
                       </button>
-                      <button type="button" role="radio" data-novel-mode="outline" aria-checked="false" tabindex="-1" title="大纲推演：卷纲/章纲规划、冲突走向分支与伏笔节点设计">
+                      <button type="button" role="radio" data-novel-mode="outline" aria-checked="false" tabindex="-1" title="大纲推演：卷纲/章纲规划、冲突走向分支与伏笔节点设计" data-i18n-title>
                         <span class="mode-card-title">大纲推演</span>
                         <span class="mode-card-desc">卷纲冲突与伏笔节点</span>
                       </button>
-                      <button type="button" role="radio" data-novel-mode="bible" aria-checked="false" tabindex="-1" title="设定档案：搭建人物卡、口癖与知情边界、世界观铁律与时间线">
+                      <button type="button" role="radio" data-novel-mode="bible" aria-checked="false" tabindex="-1" title="设定档案：搭建人物卡、口癖与知情边界、世界观铁律与时间线" data-i18n-title>
                         <span class="mode-card-title">设定档案</span>
                         <span class="mode-card-desc">人物卡与世界观铁律</span>
                       </button>
-                      <button type="button" role="radio" data-novel-mode="polish" aria-checked="false" tabindex="-1" title="去AI味润色：清除套话翻译腔，增强五感细节与对话辨识度">
+                      <button type="button" role="radio" data-novel-mode="polish" aria-checked="false" tabindex="-1" title="去AI味润色：清除套话翻译腔，增强五感细节与对话辨识度" data-i18n-title>
                         <span class="mode-card-title">去AI味润色</span>
                         <span class="mode-card-desc">五感细节与自然对白</span>
                       </button>
@@ -435,7 +436,7 @@
                 </div>
               </div>
               <div class="composer-actions">
-                <button type="button" id="context-status" class="context-status" aria-label="查看上下文使用情况" aria-controls="context-status-popover" aria-expanded="false">
+                <button type="button" id="context-status" class="context-status" aria-label="查看上下文使用情况" aria-controls="context-status-popover" aria-expanded="false" data-i18n-aria>
                   <span class="context-status-indicator" aria-hidden="true"></span>
                   <span class="context-status-percent" aria-hidden="true"></span>
                   <span class="context-status-label"></span>
@@ -447,14 +448,14 @@
                     <span id="code-permission-label">审批模式</span>
                     <svg class="code-permission-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
                   </button>
-                  <div id="code-permission-popover" class="code-permission-popover" role="dialog" aria-label="本地命令权限" hidden>
+                  <div id="code-permission-popover" class="code-permission-popover" role="dialog" aria-label="本地命令权限" hidden data-i18n-aria>
                     <header class="code-permission-header">
                       <strong>本地命令权限</strong>
-                      <button type="button" id="code-permission-close" class="code-popover-close" aria-label="关闭权限设置">
+                      <button type="button" id="code-permission-close" class="code-popover-close" aria-label="关闭权限设置" data-i18n-aria>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M7 17 17 7"/></svg>
                       </button>
                     </header>
-                    <div class="code-permission-options" role="radiogroup" aria-label="命令权限模式">
+                    <div class="code-permission-options" role="radiogroup" aria-label="命令权限模式" data-i18n-aria>
                       <button type="button" class="code-permission-option" data-permission-mode="request_review" role="radio" aria-checked="true">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.3-6 9.5-6 9.5 6 9.5 6-3.3 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>
                         <span><strong>Request Review（每次审批）</strong><small>每条终端命令执行前均需你确认。</small></span>
@@ -468,14 +469,14 @@
                     <p class="code-permission-notice"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 10v6M12 7.2v.1"/></svg><span>当前主机无终端沙箱，自动沙箱模式不可用，仅提供人工审批与 Turbo。</span></p>
                   </div>
                 </div>
-                <button type="button" id="model" title="选择模型" aria-haspopup="dialog">
+                <button type="button" id="model" title="选择模型" aria-haspopup="dialog" data-i18n-title>
                   <span class="model-label">选择模型</span>
                   <svg class="model-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
                 </button>
-                <button id="send" type="submit" aria-label="发送消息" title="发送消息" disabled>
+                <button id="send" type="submit" aria-label="发送消息" title="发送消息" disabled data-i18n-title data-i18n-aria>
                   <svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
                 </button>
-                <button id="stop" type="button" aria-label="停止生成" title="停止当前执行" hidden>
+                <button id="stop" type="button" aria-label="停止生成" title="停止当前执行" hidden data-i18n-title data-i18n-aria>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
                 </button>
               </div>
@@ -483,109 +484,109 @@
           </form>
         </div>
       </div>
-      <div id="writing-sidebar-resizer" class="writing-sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="调整右侧栏宽度" aria-valuemin="300" aria-valuemax="960" aria-valuenow="372" tabindex="0" title="拖动调整右侧栏宽度（双击恢复默认）" hidden></div>
-      <aside id="writing-right-sidebar" class="writing-right-sidebar" hidden aria-label="写作右侧栏">
+      <div id="writing-sidebar-resizer" class="writing-sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="调整右侧栏宽度" aria-valuemin="300" aria-valuemax="960" aria-valuenow="372" tabindex="0" title="拖动调整右侧栏宽度（双击恢复默认）" hidden data-i18n-title data-i18n-aria></div>
+      <aside id="writing-right-sidebar" class="writing-right-sidebar" hidden aria-label="写作右侧栏" data-i18n-aria>
         <header class="writing-sidebar-header">
-          <nav id="writing-rail" class="writing-rail-tabs" aria-label="写作功能切换">
-         <button id="explorer-toggle" type="button" title="展开项目文件树" aria-label="切换项目文件树面板" aria-expanded="false" hidden>
+          <nav id="writing-rail" class="writing-rail-tabs" aria-label="写作功能切换" data-i18n-aria>
+         <button id="explorer-toggle" type="button" title="展开项目文件树" aria-label="切换项目文件树面板" aria-expanded="false" hidden data-i18n-title data-i18n-aria>
            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
            <span id="explorer-toggle-label">文件</span>
          </button>
-        <button id="code-terminal-toggle" type="button" title="打开终端日志" aria-label="打开终端日志" aria-expanded="false" hidden>
+        <button id="code-terminal-toggle" type="button" title="打开终端日志" aria-label="打开终端日志" aria-expanded="false" hidden data-i18n-title data-i18n-aria>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 7 5 5-5 5M13 17h6"/></svg>
           <span>终端</span>
           <span id="code-terminal-badge" hidden aria-live="polite"></span>
         </button>
-        <button id="code-memory-toggle" type="button" title="打开工程记忆" aria-label="打开工程记忆" aria-expanded="false" hidden>
+        <button id="code-memory-toggle" type="button" title="打开工程记忆" aria-label="打开工程记忆" aria-expanded="false" hidden data-i18n-title data-i18n-aria>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a7 7 0 0 1 7 7c0 3.6-2.3 5.4-4.4 7.1-.8.7-1.6 1.4-1.6 2.4H11c0-1-.8-1.7-1.6-2.4C7.3 15 5 13.6 5 10a7 7 0 0 1 7-7Z"/><path d="M9 21h6M10 18h4"/></svg>
           <span>记忆</span><span id="code-memory-badge" hidden aria-live="polite"></span>
         </button>
-         <button id="writing-reading-toggle" type="button" title="打开文献笔记与领域地图" aria-label="打开文献笔记与领域地图" aria-expanded="false" hidden>
+         <button id="writing-reading-toggle" type="button" title="打开文献笔记与领域地图" aria-label="打开文献笔记与领域地图" aria-expanded="false" hidden data-i18n-title data-i18n-aria>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5Z"/><path d="M4 5.5v16M8 7h8M8 11h6"/></svg>
           <span>文献</span>
           <span id="writing-reading-badge" hidden aria-live="polite"></span>
         </button>
-        <button id="writing-novel-toggle" type="button" title="打开小说设定集与伏笔台账" aria-label="打开小说设定集与伏笔台账" aria-expanded="false" hidden>
+        <button id="writing-novel-toggle" type="button" title="打开小说设定集与伏笔台账" aria-label="打开小说设定集与伏笔台账" aria-expanded="false" hidden data-i18n-title data-i18n-aria>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 0-3 3V4Z"/><path d="M8 8h7M8 12h7M8 16h4"/></svg>
           <span>设定</span>
           <span id="writing-novel-badge" hidden aria-live="polite"></span>
         </button>
-        <button id="writing-memory-toggle" type="button" title="打开写作记忆" aria-label="打开写作记忆" aria-expanded="false" hidden>
+        <button id="writing-memory-toggle" type="button" title="打开写作记忆" aria-label="打开写作记忆" aria-expanded="false" hidden data-i18n-title data-i18n-aria>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a7 7 0 0 1 7 7c0 3.6-2.3 5.4-4.4 7.1-.8.7-1.6 1.4-1.6 2.4H11c0-1-.8-1.7-1.6-2.4C7.3 15.4 5 13.6 5 10a7 7 0 0 1 7-7Z"/><path d="M9 21h6M10 18h4"/></svg>
           <span>记忆</span>
           <span id="writing-memory-badge" hidden aria-live="polite"></span>
         </button>
-        <button id="review-open" type="button" title="审视写作 Agent 的实际修改" aria-label="审视写作 Agent 的实际修改" aria-expanded="false" hidden>
+        <button id="review-open" type="button" title="审视写作 Agent 的实际修改" aria-label="审视写作 Agent 的实际修改" aria-expanded="false" hidden data-i18n-title data-i18n-aria>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><path d="M10 6h10M10 12h10M10 18h10M3 12h4"/></svg>
           <span>审视</span>
           <span id="review-badge" hidden aria-live="polite"></span>
         </button>
           </nav>
-          <button id="writing-pane-close" type="button" class="writing-pane-close" title="收起右侧写作面板" aria-label="收起右侧写作面板">
+          <button id="writing-pane-close" type="button" class="writing-pane-close" title="收起右侧写作面板" aria-label="收起右侧写作面板" data-i18n-title data-i18n-aria>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M7 17 17 7"/></svg>
           </button>
         </header>
        <div class="writing-sidebar-body">
-      <section id="code-review-panel" class="code-review-panel" hidden aria-label="编程代码审视"></section>
-      <aside id="code-memory-panel" class="code-memory-panel" hidden aria-label="编程工程记忆">
+      <section id="code-review-panel" class="code-review-panel" hidden aria-label="编程代码审视" data-i18n-aria></section>
+      <aside id="code-memory-panel" class="code-memory-panel" hidden aria-label="编程工程记忆" data-i18n-aria>
         <header class="code-memory-header">
           <div><h2>工程记忆</h2><p id="code-memory-project">尚未选择项目</p></div>
-          <div class="code-memory-actions"><button id="code-memory-refresh" type="button" class="explorer-icon-btn" title="刷新工程记忆" aria-label="刷新工程记忆">↻</button><button id="code-memory-close" type="button" class="explorer-icon-btn" title="关闭工程记忆" aria-label="关闭工程记忆">×</button></div>
+          <div class="code-memory-actions"><button id="code-memory-refresh" type="button" class="explorer-icon-btn" title="刷新工程记忆" aria-label="刷新工程记忆" data-i18n-title data-i18n-aria>↻</button><button id="code-memory-close" type="button" class="explorer-icon-btn" title="关闭工程记忆" aria-label="关闭工程记忆" data-i18n-title data-i18n-aria>×</button></div>
         </header>
         <p id="code-memory-repo-docs" class="code-memory-repo-docs" hidden></p>
-        <nav id="code-memory-filters" class="code-memory-filters" aria-label="工程记忆类型">
+        <nav id="code-memory-filters" class="code-memory-filters" aria-label="工程记忆类型" data-i18n-aria>
           <button type="button" data-memory-kind="all" aria-pressed="true">全部</button><button type="button" data-memory-kind="guardrail" aria-pressed="false">红线</button><button type="button" data-memory-kind="command" aria-pressed="false">命令</button><button type="button" data-memory-kind="convention" aria-pressed="false">约定</button><button type="button" data-memory-kind="pitfall" aria-pressed="false">排错</button>
         </nav>
         <div id="code-memory-list" class="code-memory-list"></div>
         <details id="code-memory-add" class="code-memory-add"><summary>+ 新增工程规则</summary>
           <form id="code-memory-form" class="code-memory-form">
-            <select name="kind" aria-label="记忆类型"><option value="guardrail">红线</option><option value="command">命令</option><option value="convention">约定</option><option value="pitfall">排错</option></select>
-            <input name="title" placeholder="标题" maxlength="160" required>
-            <textarea name="content" rows="4" placeholder="规则内容" required></textarea>
+            <select name="kind" aria-label="记忆类型" data-i18n-aria><option value="guardrail">红线</option><option value="command">命令</option><option value="convention">约定</option><option value="pitfall">排错</option></select>
+            <input name="title" placeholder="标题" maxlength="160" required data-i18n-placeholder>
+            <textarea name="content" rows="4" placeholder="规则内容" required data-i18n-placeholder></textarea>
             <label><input name="locked" type="checkbox"> 锁定（禁止 Agent 修改）</label>
             <button type="submit" class="secondary-button">保存规则</button>
           </form>
         </details>
       </aside>
-      <aside id="code-terminal-panel" class="code-terminal-panel" hidden aria-label="终端执行日志">
+      <aside id="code-terminal-panel" class="code-terminal-panel" hidden aria-label="终端执行日志" data-i18n-aria>
         <header class="code-terminal-header">
           <div><h2>终端日志</h2><p>本会话的命令执行记录</p></div>
           <div class="code-terminal-actions">
             <button id="code-terminal-clear" type="button" class="text-button">清空</button>
-            <button id="code-terminal-close" type="button" class="explorer-icon-btn" title="关闭终端日志" aria-label="关闭终端日志">
+            <button id="code-terminal-close" type="button" class="explorer-icon-btn" title="关闭终端日志" aria-label="关闭终端日志" data-i18n-title data-i18n-aria>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M7 17 17 7"/></svg>
             </button>
           </div>
         </header>
         <div id="code-terminal-list" class="code-terminal-list" aria-live="polite"></div>
       </aside>
-       <aside id="workspace-explorer" class="workspace-explorer" hidden aria-label="写作项目文件树">
+       <aside id="workspace-explorer" class="workspace-explorer" hidden aria-label="写作项目文件树" data-i18n-aria>
         <header class="explorer-header">
           <div class="explorer-heading">
             <h2 id="explorer-title">项目文件</h2>
             <p id="explorer-path" class="explorer-path"></p>
           </div>
           <div class="explorer-tools">
-            <button id="explorer-new-file" type="button" class="explorer-icon-btn" title="新建文档" aria-label="新建文档">
+            <button id="explorer-new-file" type="button" class="explorer-icon-btn" title="新建文档" aria-label="新建文档" data-i18n-title data-i18n-aria>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5M12 11v6M9 14h6"/></svg>
             </button>
-            <button id="explorer-new-folder" type="button" class="explorer-icon-btn" title="新建子文件夹" aria-label="新建子文件夹">
+            <button id="explorer-new-folder" type="button" class="explorer-icon-btn" title="新建子文件夹" aria-label="新建子文件夹" data-i18n-title data-i18n-aria>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M12 10v6M9 13h6"/></svg>
             </button>
-            <button id="explorer-import" type="button" class="explorer-icon-btn" title="导入本地文档" aria-label="导入本地文档">
+            <button id="explorer-import" type="button" class="explorer-icon-btn" title="导入本地文档" aria-label="导入本地文档" data-i18n-title data-i18n-aria>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></svg>
             </button>
-            <button id="explorer-audit" type="button" class="explorer-icon-btn" title="学术体检" aria-label="学术体检">体检</button>
-            <button id="explorer-export" type="button" class="explorer-icon-btn" title="导出 Markdown" aria-label="导出 Markdown">
+            <button id="explorer-audit" type="button" class="explorer-icon-btn" title="学术体检" aria-label="学术体检" data-i18n-title data-i18n-aria>体检</button>
+            <button id="explorer-export" type="button" class="explorer-icon-btn" title="导出 Markdown" aria-label="导出 Markdown" data-i18n-title data-i18n-aria>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></svg>
             </button>
-            <button id="explorer-reveal" type="button" class="explorer-icon-btn" title="在资源管理器中打开" aria-label="在资源管理器中打开">
+            <button id="explorer-reveal" type="button" class="explorer-icon-btn" title="在资源管理器中打开" aria-label="在资源管理器中打开" data-i18n-title data-i18n-aria>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 14 20 4M18 14v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>
             </button>
-            <button id="explorer-refresh" type="button" class="explorer-icon-btn" title="刷新文件列表" aria-label="刷新文件列表">
+            <button id="explorer-refresh" type="button" class="explorer-icon-btn" title="刷新文件列表" aria-label="刷新文件列表" data-i18n-title data-i18n-aria>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6L20 9M20 4v5h-5"/></svg>
             </button>
-            <button id="explorer-close" type="button" class="explorer-icon-btn" title="收起文件面板" aria-label="收起文件面板">
+            <button id="explorer-close" type="button" class="explorer-icon-btn" title="收起文件面板" aria-label="收起文件面板" data-i18n-title data-i18n-aria>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M7 17 17 7"/></svg>
             </button>
           </div>
@@ -596,31 +597,31 @@
           <button id="explorer-create-cancel" type="button" class="explorer-create-no">取消</button>
         </div>
         <p id="explorer-status" class="explorer-status" role="status" aria-live="polite"></p>
-        <div id="explorer-tree" class="explorer-tree" aria-label="项目文件目录树"></div>
+        <div id="explorer-tree" class="explorer-tree" aria-label="项目文件目录树" data-i18n-aria></div>
         <footer class="explorer-footer">
           <button id="explorer-bind" type="button" class="secondary-button">绑定 / 切换本地文件夹</button>
         </footer>
       </aside>
-      <aside id="writing-reading-panel" class="writing-reading-panel" hidden aria-label="文献阅读与领域地图面板">
+      <aside id="writing-reading-panel" class="writing-reading-panel" hidden aria-label="文献阅读与领域地图面板" data-i18n-aria>
         <header class="reading-panel-header">
           <div class="reading-panel-heading"><h2>文献笔记</h2><p id="writing-reading-project">尚未选择项目</p></div>
           <div class="reading-panel-actions">
-            <button id="writing-reading-refresh" type="button" class="explorer-icon-btn" title="刷新文献笔记" aria-label="刷新文献笔记">
+            <button id="writing-reading-refresh" type="button" class="explorer-icon-btn" title="刷新文献笔记" aria-label="刷新文献笔记" data-i18n-title data-i18n-aria>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6L20 9M20 4v5h-5"/></svg>
             </button>
-            <button id="writing-reading-close" type="button" class="explorer-icon-btn" title="关闭文献面板" aria-label="关闭文献面板" hidden>
+            <button id="writing-reading-close" type="button" class="explorer-icon-btn" title="关闭文献面板" aria-label="关闭文献面板" hidden data-i18n-title data-i18n-aria>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M7 17 17 7"/></svg>
             </button>
           </div>
         </header>
         <p id="writing-reading-status" class="reading-feedback" role="status" aria-live="polite"></p>
-        <nav id="writing-reading-tabs" class="reading-tabs" role="tablist" aria-label="文献笔记页签">
+        <nav id="writing-reading-tabs" class="reading-tabs" role="tablist" aria-label="文献笔记页签" data-i18n-aria>
           <button id="reading-papers-tab" type="button" role="tab" data-reading-tab="papers" aria-controls="writing-reading-papers" aria-selected="true" tabindex="0">文献卡片</button>
           <button id="reading-maps-tab" type="button" role="tab" data-reading-tab="maps" aria-controls="writing-reading-maps" aria-selected="false" tabindex="-1">领域地图</button>
         </nav>
         <div class="reading-panel-scroll">
           <section id="writing-reading-papers" role="tabpanel" aria-labelledby="reading-papers-tab">
-            <div class="reading-species-filter" role="group" aria-label="按论文物种筛选">
+            <div class="reading-species-filter" role="group" aria-label="按论文物种筛选" data-i18n-aria>
               <button type="button" data-reading-species="all" aria-pressed="true">全部</button>
               <button type="button" data-reading-species="method" aria-pressed="false">方法</button>
               <button type="button" data-reading-species="mechanism" aria-pressed="false">机理</button>
@@ -634,20 +635,20 @@
           </section>
         </div>
       </aside>
-      <aside id="writing-novel-panel" class="writing-novel-panel" hidden aria-label="小说设定集面板">
+      <aside id="writing-novel-panel" class="writing-novel-panel" hidden aria-label="小说设定集面板" data-i18n-aria>
         <header class="novel-panel-header">
           <div class="novel-panel-heading"><h2>小说设定集</h2><p id="writing-novel-project">尚未选择项目</p></div>
           <div class="novel-panel-actions">
-            <button id="writing-novel-refresh" type="button" class="explorer-icon-btn" title="刷新小说设定集" aria-label="刷新小说设定集">
+            <button id="writing-novel-refresh" type="button" class="explorer-icon-btn" title="刷新小说设定集" aria-label="刷新小说设定集" data-i18n-title data-i18n-aria>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6L20 9M20 4v5h-5"/></svg>
             </button>
-            <button id="writing-novel-close" type="button" class="explorer-icon-btn" aria-label="关闭小说设定集" hidden>
+            <button id="writing-novel-close" type="button" class="explorer-icon-btn" aria-label="关闭小说设定集" hidden data-i18n-aria>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M7 17 17 7"/></svg>
             </button>
           </div>
         </header>
         <p id="writing-novel-status" class="novel-feedback" role="status" aria-live="polite"></p>
-        <nav id="writing-novel-tabs" class="novel-tabs" role="tablist" aria-label="小说设定页签">
+        <nav id="writing-novel-tabs" class="novel-tabs" role="tablist" aria-label="小说设定页签" data-i18n-aria>
           <button id="novel-characters-tab" type="button" role="tab" data-novel-tab="characters" aria-controls="writing-novel-characters" aria-selected="true" tabindex="0">人物</button>
           <button id="novel-plot-tab" type="button" role="tab" data-novel-tab="plot" aria-controls="writing-novel-plot" aria-selected="false" tabindex="-1">伏笔与章节</button>
           <button id="novel-bible-tab" type="button" role="tab" data-novel-tab="bible" aria-controls="writing-novel-bible" aria-selected="false" tabindex="-1">总纲</button>
@@ -715,16 +716,16 @@
           </section>
         </div>
       </aside>
-      <aside id="writing-memory-panel" class="writing-memory-panel" hidden aria-label="写作记忆控制面板">
+      <aside id="writing-memory-panel" class="writing-memory-panel" hidden aria-label="写作记忆控制面板" data-i18n-aria>
         <header class="memory-panel-header">
           <div><h2>写作记忆</h2><p id="writing-memory-project">尚未选择项目</p></div>
           <div class="memory-panel-actions">
-            <button id="writing-memory-refresh" type="button" class="explorer-icon-btn" title="刷新写作记忆" aria-label="刷新写作记忆">↻</button>
-            <button id="writing-memory-close" type="button" class="explorer-icon-btn" title="关闭写作记忆" aria-label="关闭写作记忆">×</button>
+            <button id="writing-memory-refresh" type="button" class="explorer-icon-btn" title="刷新写作记忆" aria-label="刷新写作记忆" data-i18n-title data-i18n-aria>↻</button>
+            <button id="writing-memory-close" type="button" class="explorer-icon-btn" title="关闭写作记忆" aria-label="关闭写作记忆" data-i18n-title data-i18n-aria>×</button>
           </div>
         </header>
         <p id="writing-memory-status" class="memory-feedback" role="status" aria-live="polite"></p>
-        <nav id="writing-memory-tabs" class="memory-tabs" role="tablist" aria-label="写作记忆页签">
+        <nav id="writing-memory-tabs" class="memory-tabs" role="tablist" aria-label="写作记忆页签" data-i18n-aria>
           <button type="button" role="tab" data-memory-tab="charter" aria-selected="true">方向锚</button>
           <button type="button" role="tab" data-memory-tab="outline" aria-selected="false">蓝图与待补</button>
           <button type="button" role="tab" data-memory-tab="consistency" aria-selected="false">一致性表</button>
@@ -742,10 +743,10 @@
             <form id="writing-charter-form" class="memory-form" hidden>
               <label>核心论题<textarea name="core_thesis" rows="2"></textarea></label>
               <label>文稿类型<input name="doc_type" type="text"></label>
-              <label>纳入范围<textarea name="scope_in" rows="2" placeholder="每行一条"></textarea></label>
-              <label>排除范围（禁止跑偏）<textarea name="scope_out" rows="2" placeholder="每行一条"></textarea></label>
+              <label>纳入范围<textarea name="scope_in" rows="2" placeholder="每行一条" data-i18n-placeholder></textarea></label>
+              <label>排除范围（禁止跑偏）<textarea name="scope_out" rows="2" placeholder="每行一条" data-i18n-placeholder></textarea></label>
               <label>读者与语气<textarea name="audience_tone" rows="2"></textarea></label>
-              <label>硬约束规则<textarea name="locked_rules" rows="2" placeholder="每行一条"></textarea></label>
+              <label>硬约束规则<textarea name="locked_rules" rows="2" placeholder="每行一条" data-i18n-placeholder></textarea></label>
               <button type="submit" class="primary-button">保存方向锚</button>
               <button id="writing-charter-cancel" type="button" class="secondary-button">取消</button>
             </form>
@@ -755,43 +756,43 @@
             <div id="writing-sections"></div>
             <details class="memory-add-drawer"><summary>+ 登记章节</summary>
               <form id="writing-section-form" class="memory-form compact">
-                <input name="section_key" placeholder="章节 key" required><input name="title" placeholder="标题">
-                <input name="order_index" type="number" value="0" aria-label="顺序">
+                <input name="section_key" placeholder="章节 key" required data-i18n-placeholder><input name="title" placeholder="标题" data-i18n-placeholder>
+                <input name="order_index" type="number" value="0" aria-label="顺序" data-i18n-aria>
                 <select name="status"><option value="planned">计划</option><option value="drafting">撰写中</option><option value="drafted">已起草</option><option value="needs_revision">待修订</option><option value="done">完成</option></select>
-                <textarea name="required_points" rows="2" placeholder="必写点，每行一条"></textarea>
-                <textarea name="written_summary" rows="2" placeholder="已写摘要"></textarea>
+                <textarea name="required_points" rows="2" placeholder="必写点，每行一条" data-i18n-placeholder></textarea>
+                <textarea name="written_summary" rows="2" placeholder="已写摘要" data-i18n-placeholder></textarea>
                 <button type="submit" class="secondary-button">保存章节</button>
               </form>
             </details>
             <div class="memory-subheading">未闭环待补项</div><div id="writing-gaps"></div>
             <details class="memory-add-drawer"><summary>+ 记录待补</summary>
               <form id="writing-gap-form" class="memory-form compact">
-                <input name="section_key" placeholder="章节 key"><select name="gap_type"><option value="data">数据</option><option value="citation">引用</option><option value="method">方法</option><option value="argument">论证</option><option value="formatting">格式</option></select>
-                <input name="description" placeholder="待补内容" required><button type="submit" class="secondary-button">新增待补</button>
+                <input name="section_key" placeholder="章节 key" data-i18n-placeholder><select name="gap_type"><option value="data">数据</option><option value="citation">引用</option><option value="method">方法</option><option value="argument">论证</option><option value="formatting">格式</option></select>
+                <input name="description" placeholder="待补内容" required data-i18n-placeholder><button type="submit" class="secondary-button">新增待补</button>
               </form>
             </details>
           </section>
           <section id="writing-memory-consistency" class="memory-tab-panel" data-memory-panel="consistency" role="tabpanel" hidden>
             <div class="memory-subheading">术语与符号表</div><div id="writing-terms"></div>
             <details class="memory-add-drawer"><summary>+ 登记术语</summary>
-              <form id="writing-term-form" class="memory-form compact"><input name="canonical_term" placeholder="规范术语" required><input name="symbol" placeholder="符号"><input name="aliases_forbidden" placeholder="禁用变体，逗号分隔"><input name="definition" placeholder="定义"><label class="memory-inline-check"><input name="locked" type="checkbox">锁定</label><button type="submit" class="secondary-button">新增术语</button></form>
+              <form id="writing-term-form" class="memory-form compact"><input name="canonical_term" placeholder="规范术语" required data-i18n-placeholder><input name="symbol" placeholder="符号" data-i18n-placeholder><input name="aliases_forbidden" placeholder="禁用变体，逗号分隔" data-i18n-placeholder><input name="definition" placeholder="定义" data-i18n-placeholder><label class="memory-inline-check"><input name="locked" type="checkbox">锁定</label><button type="submit" class="secondary-button">新增术语</button></form>
             </details>
             <div class="memory-subheading">锁定数值与事实</div><div id="writing-facts"></div>
             <details class="memory-add-drawer"><summary>+ 锁定数值</summary>
-              <form id="writing-fact-form" class="memory-form compact"><input name="fact_key" placeholder="键" required><input name="value_text" placeholder="锁定值" required><input name="numeric_value" type="number" step="any" placeholder="数字"><input name="unit_or_scope" placeholder="范围/单位"><label class="memory-inline-check"><input name="needs_verify" type="checkbox">待复核</label><button type="submit" class="secondary-button">新增事实</button></form>
+              <form id="writing-fact-form" class="memory-form compact"><input name="fact_key" placeholder="键" required data-i18n-placeholder><input name="value_text" placeholder="锁定值" required data-i18n-placeholder><input name="numeric_value" type="number" step="any" placeholder="数字" data-i18n-placeholder><input name="unit_or_scope" placeholder="范围/单位" data-i18n-placeholder><label class="memory-inline-check"><input name="needs_verify" type="checkbox">待复核</label><button type="submit" class="secondary-button">新增事实</button></form>
             </details>
             <div class="memory-subheading">核心主张账本</div><div id="writing-claims"></div>
             <details class="memory-add-drawer"><summary>+ 登记主张</summary>
-              <form id="writing-claim-form" class="memory-form compact"><input name="claim_text" placeholder="主张" required><select name="epistemic_type"><option value="user_requirement">用户要求</option><option value="paper_evidence">论文证据</option><option value="working_hypothesis">工作假设</option><option value="missing_gap">缺口</option></select><input name="qualifiers" placeholder="限定条件"><input name="source_section" placeholder="出处/章节"><button type="submit" class="secondary-button">新增主张</button></form>
+              <form id="writing-claim-form" class="memory-form compact"><input name="claim_text" placeholder="主张" required data-i18n-placeholder><select name="epistemic_type"><option value="user_requirement">用户要求</option><option value="paper_evidence">论文证据</option><option value="working_hypothesis">工作假设</option><option value="missing_gap">缺口</option></select><input name="qualifiers" placeholder="限定条件" data-i18n-placeholder><input name="source_section" placeholder="出处/章节" data-i18n-placeholder><button type="submit" class="secondary-button">新增主张</button></form>
             </details>
             <div class="memory-subheading">修改决策日志</div><div id="writing-decisions"></div>
             <details class="memory-add-drawer"><summary>+ 记录修改决策</summary>
-              <form id="writing-decision-form" class="memory-form compact"><input name="summary" placeholder="摘要" required><input name="rationale" placeholder="理由"><input name="forbidden_regression" placeholder="禁止回退内容"><button type="submit" class="secondary-button">新增决策</button></form>
+              <form id="writing-decision-form" class="memory-form compact"><input name="summary" placeholder="摘要" required data-i18n-placeholder><input name="rationale" placeholder="理由" data-i18n-placeholder><input name="forbidden_regression" placeholder="禁止回退内容" data-i18n-placeholder><button type="submit" class="secondary-button">新增决策</button></form>
             </details>
           </section>
           <section id="writing-memory-alerts" class="memory-tab-panel" data-memory-panel="alerts" role="tabpanel" hidden>
             <div id="writing-alerts"></div>
-            <form id="writing-audit-form" class="memory-form"><textarea name="text" rows="7" placeholder="粘贴刚写的正文片段"></textarea><input name="section_key" placeholder="章节 key（可选）"><button type="submit" class="primary-button">快速巡检草稿片段</button></form>
+            <form id="writing-audit-form" class="memory-form"><textarea name="text" rows="7" placeholder="粘贴刚写的正文片段" data-i18n-placeholder></textarea><input name="section_key" placeholder="章节 key（可选）" data-i18n-placeholder><button type="submit" class="primary-button">快速巡检草稿片段</button></form>
           </section>
         </div>
       </aside>
@@ -803,7 +804,7 @@
     <div class="settings-shell">
       <aside class="settings-sidebar">
         <h2>设置</h2>
-        <nav aria-label="设置分类">
+        <nav aria-label="设置分类" data-i18n-aria>
           <button type="button" data-settings-section="general" aria-current="page">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>
             <span>常规</span>
@@ -846,10 +847,10 @@
       <div class="settings-content">
     <header class="settings-header">
       <div class="settings-heading">
-        <button type="button" id="settings-back" class="icon-button" aria-label="返回模型提供商列表" title="返回" hidden><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></button>
+        <button type="button" id="settings-back" class="icon-button" aria-label="返回模型提供商列表" title="返回" hidden data-i18n-title data-i18n-aria><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></button>
         <h2 id="settings-title" tabindex="-1">常规</h2>
       </div>
-      <button type="button" id="settings-close" class="icon-button" aria-label="关闭设置" title="关闭设置"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+      <button type="button" id="settings-close" class="icon-button" aria-label="关闭设置" title="关闭设置" data-i18n-title data-i18n-aria><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
     </header>
     <section id="general-settings" class="settings-panel">
       <p class="panel-intro">按你的习惯定制 FireFlyCCW 的外观与交互。</p>
@@ -881,7 +882,7 @@
             <label class="color-picker-row" for="custom-bg-color"><span>界面底色</span><input id="custom-bg-color" type="color" value="#0b0f17"><span id="custom-bg-hex" class="color-hex">主题默认</span><button type="button" id="clear-custom-bg" class="text-button">清除</button></label>
           </div>
         </div>
-        <div id="theme-preview" class="theme-preview md-content" aria-label="主题配色预览">
+        <div id="theme-preview" class="theme-preview md-content" aria-label="主题配色预览" data-i18n-aria>
           <span>查看 </span><code class="md-inline-code md-inline-code-path">/outline.md</code><span> (</span><code class="md-inline-code md-inline-code-diff"><span class="md-diff-add">+21</span> <span class="md-diff-del md-diff-zero">-0</span></code><span>) 与 </span><code class="md-inline-code">&gt;</code><button type="button" class="theme-preview-button">运行</button>
         </div>
       </section>
@@ -894,6 +895,10 @@
           </div>
           <input id="font-size" type="range" min="12" max="22" step="1" value="15">
         </div>
+      </div>
+      <div class="preference-row">
+        <div><label for="ui-language">界面语言</label><p>切换后立即生效；部分系统提示在下次启动时切换。</p></div>
+        <select id="ui-language"><option value="zh-CN">简体中文</option><option value="en-US">English</option></select>
       </div>
       <div class="preference-row">
         <div><label for="start-mode">默认启动模式</label><p>下次打开应用时进入的模式。</p></div>
@@ -939,18 +944,18 @@
     </section>
     <section id="usage-settings" class="settings-panel" hidden>
       <p class="panel-intro">按日回看模型用量，了解每一次聊天、写作与桌面互动的消耗。</p>
-      <div class="usage-toolbar" aria-label="统计月份">
-        <button type="button" id="usage-prev" class="icon-button" aria-label="上一月" title="上一月"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
+      <div class="usage-toolbar" aria-label="统计月份" data-i18n-aria>
+        <button type="button" id="usage-prev" class="icon-button" aria-label="上一月" title="上一月" data-i18n-title data-i18n-aria><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
         <strong id="usage-month-label" aria-live="polite"></strong>
-        <button type="button" id="usage-next" class="icon-button" aria-label="下一月" title="下一月"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button>
+        <button type="button" id="usage-next" class="icon-button" aria-label="下一月" title="下一月" data-i18n-title data-i18n-aria><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button>
         <button type="button" id="usage-today" class="text-button">回到本月</button>
       </div>
       <p id="usage-status" role="status" hidden></p>
       <div id="usage-summary" class="usage-metrics"></div>
       <div class="usage-card">
-        <div class="usage-card-heading"><h3>每日用量</h3><div class="usage-legend" aria-label="热力等级：无用量、低、较低、较高、高"><span>少</span><i class="level-0"></i><i class="level-1"></i><i class="level-2"></i><i class="level-3"></i><i class="level-4"></i><span>多</span></div></div>
+        <div class="usage-card-heading"><h3>每日用量</h3><div class="usage-legend" aria-label="热力等级：无用量、低、较低、较高、高" data-i18n-aria><span>少</span><i class="level-0"></i><i class="level-1"></i><i class="level-2"></i><i class="level-3"></i><i class="level-4"></i><span>多</span></div></div>
         <div class="usage-weekdays" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
-        <div id="usage-heatmap" aria-label="月度每日 Token 用量"></div>
+        <div id="usage-heatmap" aria-label="月度每日 Token 用量" data-i18n-aria></div>
       </div>
       <section id="usage-day-detail" aria-labelledby="usage-day-title" aria-busy="false">
         <div class="usage-card-heading"><h3 id="usage-day-title"></h3><span id="usage-estimated" class="usage-badge" hidden></span></div>
@@ -960,14 +965,14 @@
           <section class="usage-card" aria-labelledby="usage-time-heading">
             <h3 id="usage-time-heading">时间段分布</h3>
             <div id="usage-periods" class="usage-periods"></div>
-            <div class="usage-hours-scroll"><div id="usage-hourly" aria-label="00–23 时 Token 用量"></div></div>
+            <div class="usage-hours-scroll"><div id="usage-hourly" aria-label="00–23 时 Token 用量" data-i18n-aria></div></div>
           </section>
           <section class="usage-card"><h3>模型消耗</h3><div id="usage-models"></div></section>
           <section class="usage-card"><h3>消耗位置</h3><div id="usage-locations"></div></section>
           <details class="usage-card" open>
             <summary>当天明细</summary>
             <p id="usage-truncated" class="usage-note" hidden>仅展示最近 200 条调用，以上汇总包含当天全部记录。</p>
-            <div id="usage-records" tabindex="0" role="region" aria-label="当天详细调用记录"></div>
+            <div id="usage-records" tabindex="0" role="region" aria-label="当天详细调用记录" data-i18n-aria></div>
           </details>
         </div>
       </section>
@@ -1004,8 +1009,8 @@
           </div>
           <label for="search-keenable-key">API Key</label>
           <div class="key-field">
-            <input id="search-keenable-key" type="password" autocomplete="new-password" spellcheck="false" maxlength="8192" placeholder="输入 API 密钥" aria-describedby="search-key-help">
-            <button type="button" id="search-keenable-toggle" aria-label="显示或隐藏 Keenable 密钥" aria-pressed="false">显示</button>
+            <input id="search-keenable-key" type="password" autocomplete="new-password" spellcheck="false" maxlength="8192" placeholder="输入 API 密钥" aria-describedby="search-key-help" data-i18n-placeholder>
+            <button type="button" id="search-keenable-toggle" aria-label="显示或隐藏 Keenable 密钥" aria-pressed="false" data-i18n-aria>显示</button>
           </div>
           <button type="button" id="search-keenable-clear" class="text-button">清除已保存密钥</button>
           <label for="search-keenable-mode">检索模式</label>
@@ -1025,8 +1030,8 @@
           </div>
           <label for="search-tavily-key">API Key</label>
           <div class="key-field">
-            <input id="search-tavily-key" type="password" autocomplete="new-password" spellcheck="false" maxlength="8192" placeholder="输入 API 密钥" aria-describedby="search-key-help">
-            <button type="button" id="search-tavily-toggle" aria-label="显示或隐藏 Tavily 密钥" aria-pressed="false">显示</button>
+            <input id="search-tavily-key" type="password" autocomplete="new-password" spellcheck="false" maxlength="8192" placeholder="输入 API 密钥" aria-describedby="search-key-help" data-i18n-placeholder>
+            <button type="button" id="search-tavily-toggle" aria-label="显示或隐藏 Tavily 密钥" aria-pressed="false" data-i18n-aria>显示</button>
           </div>
           <button type="button" id="search-tavily-clear" class="text-button">清除已保存密钥</button>
           <label for="search-tavily-depth">搜索深度</label>
@@ -1060,9 +1065,9 @@
       </div>
       <div class="chat-memory-controls">
         <div class="chat-memory-control-row chat-memory-recall-row">
-          <input id="chat-memory-query" type="search" placeholder="搜索或试测激活…" aria-label="搜索或试测激活">
+          <input id="chat-memory-query" type="search" placeholder="搜索或试测激活…" aria-label="搜索或试测激活" data-i18n-aria data-i18n-placeholder>
           <button id="chat-memory-recall" type="button" class="primary-button">试测激活</button>
-          <select id="chat-memory-type" aria-label="记忆类别"><option value="">全部类别</option><option value="core_profile">核心画像</option><option value="relationship">互动约定</option><option value="entity">实体</option><option value="event">经历</option><option value="commitment">待办</option><option value="state">短期状态</option></select>
+          <select id="chat-memory-type" aria-label="记忆类别" data-i18n-aria><option value="">全部类别</option><option value="core_profile">核心画像</option><option value="relationship">互动约定</option><option value="entity">实体</option><option value="event">经历</option><option value="commitment">待办</option><option value="state">短期状态</option></select>
         </div>
         <div class="chat-memory-control-row chat-memory-governance-row">
           <div class="chat-memory-view-controls">
@@ -1083,23 +1088,23 @@
       <div class="chat-memory-layout">
         <div class="chat-memory-canvas-column">
           <div class="chat-memory-canvas-wrap">
-            <canvas id="chat-memory-canvas" aria-label="聊天记忆神经网络"></canvas>
-            <button id="chat-memory-expand" type="button" class="chat-memory-expand" aria-label="放大画布" title="全屏放大画布" aria-pressed="false">
+            <canvas id="chat-memory-canvas" aria-label="聊天记忆神经网络" data-i18n-aria></canvas>
+            <button id="chat-memory-expand" type="button" class="chat-memory-expand" aria-label="放大画布" title="全屏放大画布" aria-pressed="false" data-i18n-title data-i18n-aria>
               <svg class="icon-expand" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg>
               <svg class="icon-collapse" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/></svg>
               <span id="chat-memory-expand-label">放大画布</span>
             </button>
-            <div class="chat-memory-hud" aria-label="画布控制">
-              <button id="chat-memory-zoom-out" type="button" aria-label="缩小">−</button>
+            <div class="chat-memory-hud" aria-label="画布控制" data-i18n-aria>
+              <button id="chat-memory-zoom-out" type="button" aria-label="缩小" data-i18n-aria>−</button>
               <span id="chat-memory-zoom-level">100%</span>
-              <button id="chat-memory-zoom-in" type="button" aria-label="放大">+</button>
+              <button id="chat-memory-zoom-in" type="button" aria-label="放大" data-i18n-aria>+</button>
               <button id="chat-memory-fit" type="button">适应画布</button>
             </div>
             <div id="chat-memory-empty" class="memory-empty" hidden>聊天中会自动沉淀记忆，也可以点击“新建节点”手动录入。</div>
           </div>
           <div id="chat-memory-legend" class="chat-memory-legend"></div>
         </div>
-        <aside id="chat-memory-inspector" class="chat-memory-inspector" aria-label="记忆节点检视器">
+        <aside id="chat-memory-inspector" class="chat-memory-inspector" aria-label="记忆节点检视器" data-i18n-aria>
           <div id="chat-memory-inspector-empty" class="memory-empty">点击画布中的节点查看详情。</div>
           <div id="chat-memory-inspector-content" hidden>
             <div class="inspector-heading"><h3 id="chat-memory-node-label"></h3><span id="chat-memory-node-status" class="memory-status"></span></div>
@@ -1112,8 +1117,8 @@
           </div>
         </aside>
       </div>
-      <form id="chat-memory-node-form" class="memory-inline-form" hidden><input name="id" type="hidden"><select name="node_type"><option value="core_profile">核心画像</option><option value="relationship">互动约定</option><option value="entity">实体</option><option value="event">经历</option><option value="commitment">待办</option><option value="state">短期状态</option></select><input name="label" placeholder="标签" required><input name="summary" placeholder="摘要"><input name="aliases" placeholder="别名，逗号分隔"><label>强度<input name="strength" type="number" min="0.1" max="1" step="0.05" value="0.5"></label><label><input name="pinned" type="checkbox">置顶</label><button type="submit" class="primary-button">保存节点</button><button id="chat-memory-node-cancel" type="button" class="secondary-button">取消</button></form>
-      <form id="chat-memory-edge-form" class="memory-inline-form" hidden><select name="source_id" required></select><select name="target_id" required></select><input name="relation" placeholder="关系" required><label>权重<input name="weight" type="number" min="0.1" max="1" step="0.05" value="0.6"></label><button type="submit" class="primary-button">保存连线</button><button id="chat-memory-edge-cancel" type="button" class="secondary-button">取消</button></form>
+      <form id="chat-memory-node-form" class="memory-inline-form" hidden><input name="id" type="hidden"><select name="node_type"><option value="core_profile">核心画像</option><option value="relationship">互动约定</option><option value="entity">实体</option><option value="event">经历</option><option value="commitment">待办</option><option value="state">短期状态</option></select><input name="label" placeholder="标签" required data-i18n-placeholder><input name="summary" placeholder="摘要" data-i18n-placeholder><input name="aliases" placeholder="别名，逗号分隔" data-i18n-placeholder><label>强度<input name="strength" type="number" min="0.1" max="1" step="0.05" value="0.5"></label><label><input name="pinned" type="checkbox">置顶</label><button type="submit" class="primary-button">保存节点</button><button id="chat-memory-node-cancel" type="button" class="secondary-button">取消</button></form>
+      <form id="chat-memory-edge-form" class="memory-inline-form" hidden><select name="source_id" required></select><select name="target_id" required></select><input name="relation" placeholder="关系" required data-i18n-placeholder><label>权重<input name="weight" type="number" min="0.1" max="1" step="0.05" value="0.6"></label><button type="submit" class="primary-button">保存连线</button><button id="chat-memory-edge-cancel" type="button" class="secondary-button">取消</button></form>
       <details id="chat-archived-drawer" class="provider-drawer archived-drawer">
         <summary class="provider-drawer-summary">
           <div class="field-heading"><h3>已归档的聊天会话</h3><span id="chat-archived-count" class="provider-tag">0</span></div>
@@ -1163,7 +1168,7 @@
           <label for="literature-openalex-key">API Key（选填）</label>
           <div class="key-field">
             <input id="literature-openalex-key" type="password" autocomplete="new-password" spellcheck="false" maxlength="8192" aria-describedby="literature-key-help">
-            <button type="button" id="literature-openalex-toggle" aria-label="显示或隐藏 OpenAlex 密钥" aria-pressed="false">显示</button>
+            <button type="button" id="literature-openalex-toggle" aria-label="显示或隐藏 OpenAlex 密钥" aria-pressed="false" data-i18n-aria>显示</button>
           </div>
           <button type="button" id="literature-openalex-clear" class="text-button">清除已保存密钥</button>
         </div>
@@ -1177,7 +1182,7 @@
           <label for="literature-s2-key">API Key（选填）</label>
           <div class="key-field">
             <input id="literature-s2-key" type="password" autocomplete="new-password" spellcheck="false" maxlength="8192" aria-describedby="literature-key-help">
-            <button type="button" id="literature-s2-toggle" aria-label="显示或隐藏 Semantic Scholar 密钥" aria-pressed="false">显示</button>
+            <button type="button" id="literature-s2-toggle" aria-label="显示或隐藏 Semantic Scholar 密钥" aria-pressed="false" data-i18n-aria>显示</button>
           </div>
           <button type="button" id="literature-s2-clear" class="text-button">清除已保存密钥</button>
         </div>
@@ -1190,7 +1195,7 @@
         <div class="provider-drawer-body">
           <p class="field-help">联系邮箱为选填，用于 Crossref Polite Pool。填写后也可启用 Unpaywall 开放获取全文查找。</p>
           <label for="literature-crossref-mailto">联系邮箱（选填）</label>
-          <input id="literature-crossref-mailto" type="email" maxlength="320" placeholder="选填联系邮箱，加入官方 Polite Pool 提速">
+          <input id="literature-crossref-mailto" type="email" maxlength="320" placeholder="选填联系邮箱，加入官方 Polite Pool 提速" data-i18n-placeholder>
         </div>
       </details>
       <p id="literature-key-help" class="field-help">密钥仅保存在本机，不会回显。留空保留已保存密钥；清除后仍可使用环境变量中的密钥。测试使用当前表单，不保存更改。</p>
@@ -1395,7 +1400,7 @@
       </div>
       <div class="preference-row screen-ignore-row">
         <div><label for="avatar-screen-ignore">隐私屏蔽关键词</label><p>窗口标题或应用名命中关键词时自动跳过（逗号分隔，已内置密码/支付/无痕词表）。</p></div>
-        <input id="avatar-screen-ignore" type="text" maxlength="500" placeholder="例如：微信, 账单, 机密">
+        <input id="avatar-screen-ignore" type="text" maxlength="500" placeholder="例如：微信, 账单, 机密" data-i18n-placeholder>
       </div>
       <div class="preference-row">
         <div>
@@ -1442,7 +1447,7 @@
           <button type="button" id="open-paper-cache-folder" class="secondary-button">打开目录</button>
           <button type="button" id="clear-paper-cache" class="secondary-button">清理文献缓存</button>
         </div>
-        <div id="storage-paper-list" class="storage-item-list" hidden aria-label="已缓存的在线文献"></div>
+        <div id="storage-paper-list" class="storage-item-list" hidden aria-label="已缓存的在线文献" data-i18n-aria></div>
       </article>
       <article class="storage-card">
         <h3>论文配图缓存（figures）</h3>
@@ -1454,7 +1459,7 @@
           <button type="button" id="clear-orphan-figures" class="secondary-button">清理未引用配图</button>
           <button type="button" id="clear-all-figures" class="secondary-button">清空全部配图</button>
         </div>
-        <div id="storage-figure-list" class="storage-figure-grid" hidden aria-label="已缓存的论文配图"></div>
+        <div id="storage-figure-list" class="storage-figure-grid" hidden aria-label="已缓存的论文配图" data-i18n-aria></div>
       </article>
     </section>
     <p id="preferences-status" class="settings-status preferences-status" role="status" aria-live="polite"></p>
@@ -1463,7 +1468,7 @@
         <div class="provider-section-heading">
           <div><h3 id="model-routing-title">当前生效模型</h3><p>点击卡片即可切换聊天、写作和生图模型。</p></div>
         </div>
-        <div id="model-routing-grid" class="model-routing-grid" aria-label="当前生效模型">
+        <div id="model-routing-grid" class="model-routing-grid" aria-label="当前生效模型" data-i18n-aria>
           <button type="button" class="model-route-card route-chat" data-route-mode="chat">
             <span class="model-route-top"><span class="model-route-label"><i></i>聊天模式</span><span class="model-route-switch">切换</span></span>
             <strong class="model-route-model">未配置模型</strong><span class="model-route-provider">点击选择模型</span>
@@ -1487,7 +1492,7 @@
           <div class="provider-section-heading"><h3 id="provider-list-title">模型提供商</h3><span id="provider-count" class="provider-count">0 个</span></div>
           <button type="button" id="add-api" class="add-provider"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加提供商</button>
         </header>
-        <div id="provider-list" aria-label="模型提供商"></div>
+        <div id="provider-list" aria-label="模型提供商" data-i18n-aria></div>
       </section>
       <p id="provider-status" class="settings-status" role="status" aria-live="polite"></p>
     </section>
@@ -1497,7 +1502,7 @@
           <section class="editor-section-card">
             <header class="editor-section-header"><div><h3>连接信息</h3><p>密钥仅保存在本机</p></div></header>
             <div class="provider-basics">
-              <div><label for="api-name">名称</label><input id="api-name" maxlength="80" placeholder="例如：本地 API"></div>
+              <div><label for="api-name">名称</label><input id="api-name" maxlength="80" placeholder="例如：本地 API" data-i18n-placeholder></div>
               <div><label for="api-provider">接口协议</label><select id="api-provider"><option value="openai">OpenAI 兼容</option><option value="anthropic">Anthropic</option></select></div>
             </div>
             <label for="api-url">API 地址</label>
@@ -1505,7 +1510,7 @@
             <p class="field-help" id="api-url-help"></p>
             <label for="api-key">API 密钥</label>
             <div class="key-field">
-              <input id="api-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="输入 API 密钥" aria-describedby="api-key-help">
+              <input id="api-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="输入 API 密钥" aria-describedby="api-key-help" data-i18n-placeholder>
               <button type="button" id="key-visibility" aria-pressed="false">显示</button>
             </div>
             <p class="field-help" id="api-key-help"></p>
@@ -1513,7 +1518,7 @@
           <details id="api-model-options" class="editor-section-card editor-drawer">
             <summary><span class="editor-summary-copy"><strong>模型分配与上下文</strong><small>为三种模式选择模型并维护上下文窗口</small></span><span class="editor-summary-state">按需展开</span><svg class="editor-summary-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary>
             <div class="editor-drawer-content">
-              <div class="model-mode-switch" role="tablist" aria-label="模式模型">
+              <div class="model-mode-switch" role="tablist" aria-label="模式模型" data-i18n-aria>
                 <button type="button" class="model-mode-tab active" data-model-mode="chat">聊天模式</button>
                 <button type="button" class="model-mode-tab" data-model-mode="writing">写作模式</button>
                 <button type="button" class="model-mode-tab" data-model-mode="code">编程模式</button>
@@ -1524,7 +1529,7 @@
               <p class="field-help">分别为聊天、写作和生图选择模型（检测到 gpt-image-2 时默认用作生图模型）；也可在对话框底部切换聊天或写作模型。</p>
               <div class="field-heading model-heading"><span>模型列表 &amp; 上下文窗口</span><button type="button" id="fetch-models" class="text-button">刷新列表</button></div>
               <p class="field-help" id="api-cache-status"></p>
-              <div id="model-catalog" class="model-catalog" aria-label="模型上下文配置"></div>
+              <div id="model-catalog" class="model-catalog" aria-label="模型上下文配置" data-i18n-aria></div>
               <p class="field-help">上下文填写总 token 数，例如 500K、1M 或 1.05M。接口返回的值会自动填入，手动修改后以本地值为准。</p>
               <details id="api-advanced">
                 <summary>协议兼容</summary>
@@ -1551,10 +1556,10 @@
     </div>
   </dialog>
   <dialog id="model-picker" aria-labelledby="picker-title">
-    <header class="picker-header"><span id="picker-title">选择模型</span><button type="button" id="picker-close" aria-label="关闭模型列表"><svg viewBox="0 0 24 24"><path d="m7 7 10 10M7 17 17 7"/></svg></button></header>
-    <select id="picker-profile" aria-label="模型所属 API" hidden></select>
-    <input id="picker-search" maxlength="8192" placeholder="搜索模型或输入模型 ID" aria-label="搜索模型或输入模型 ID" autocomplete="off" spellcheck="false">
-    <div id="picker-list" role="listbox" aria-label="模型列表"></div>
+    <header class="picker-header"><span id="picker-title">选择模型</span><button type="button" id="picker-close" aria-label="关闭模型列表" data-i18n-aria><svg viewBox="0 0 24 24"><path d="m7 7 10 10M7 17 17 7"/></svg></button></header>
+    <select id="picker-profile" aria-label="模型所属 API" hidden data-i18n-aria></select>
+    <input id="picker-search" maxlength="8192" placeholder="搜索模型或输入模型 ID" aria-label="搜索模型或输入模型 ID" autocomplete="off" spellcheck="false" data-i18n-aria data-i18n-placeholder>
+    <div id="picker-list" role="listbox" aria-label="模型列表" data-i18n-aria></div>
     <p id="picker-status" role="status"></p>
     <button type="button" id="picker-custom" hidden>使用输入的模型 ID</button>
     <footer class="picker-footer"><span id="picker-count"></span><button type="button" id="picker-refresh">刷新列表</button></footer>
@@ -1563,13 +1568,13 @@
     <form id="project-form" class="project-dialog-form">
       <header class="project-dialog-header">
         <span id="project-dialog-title">新建写作项目</span>
-        <button type="button" id="project-close" class="icon-button" aria-label="关闭">
+        <button type="button" id="project-close" class="icon-button" aria-label="关闭" data-i18n-aria>
           <svg viewBox="0 0 24 24"><path d="m7 7 10 10M7 17 17 7"/></svg>
         </button>
       </header>
       <div class="project-dialog-body">
         <label for="project-name-input">项目名称</label>
-        <input id="project-name-input" type="text" maxlength="80" placeholder="例如：毕业论文_2026 或 AI综述" autocomplete="off" spellcheck="false">
+        <input id="project-name-input" type="text" maxlength="80" placeholder="例如：毕业论文_2026 或 AI综述" autocomplete="off" spellcheck="false" data-i18n-placeholder>
         <label for="project-parent-input">存放位置</label>
         <div class="project-parent-row">
           <input id="project-parent-input" type="text" maxlength="400" autocomplete="off" spellcheck="false">
@@ -1588,10 +1593,10 @@
   </dialog>
   <dialog id="compliance-dialog" aria-labelledby="compliance-title">
     <form method="dialog" class="compliance-dialog-form">
-      <header class="export-dialog-header"><span id="compliance-title">学术规范体检</span><button id="compliance-close" type="submit" class="icon-button" aria-label="关闭">×</button></header>
+      <header class="export-dialog-header"><span id="compliance-title">学术规范体检</span><button id="compliance-close" type="submit" class="icon-button" aria-label="关闭" data-i18n-aria>×</button></header>
       <div class="compliance-dialog-body">
         <p id="compliance-target" class="export-target"></p>
-        <div id="compliance-summary" class="compliance-summary" aria-label="体检汇总"></div>
+        <div id="compliance-summary" class="compliance-summary" aria-label="体检汇总" data-i18n-aria></div>
         <label for="compliance-filter">筛选严重度</label>
         <select id="compliance-filter"><option value="all">全部</option><option value="error">错误</option><option value="warning">警告</option><option value="info">提示</option></select>
         <div id="compliance-issues" class="compliance-issues" role="list"></div>
@@ -1603,7 +1608,7 @@
     <form id="export-form" class="export-dialog-form">
       <header class="export-dialog-header">
         <span id="export-title">导出 Markdown</span>
-        <button id="export-close" type="button" class="explorer-icon-btn" aria-label="关闭导出对话框">×</button>
+        <button id="export-close" type="button" class="explorer-icon-btn" aria-label="关闭导出对话框" data-i18n-aria>×</button>
       </header>
       <div class="export-dialog-body">
         <p id="export-target" class="export-target"></p>
@@ -1641,7 +1646,7 @@
           <svg viewBox="0 0 24 24"><path d="M12 9v4.5M12 17h.01M10.3 3.9 2.6 17.5a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
         </span>
         <h2 id="confirm-title">确认操作</h2>
-        <button type="button" id="confirm-close" class="icon-button" aria-label="关闭">
+        <button type="button" id="confirm-close" class="icon-button" aria-label="关闭" data-i18n-aria>
           <svg viewBox="0 0 24 24"><path d="m7 7 10 10M7 17 17 7"/></svg>
         </button>
       </header>
@@ -1668,7 +1673,7 @@
           </div>
           <p id="update-dialog-meta" class="update-dialog-meta"></p>
         </div>
-        <button type="button" id="update-dialog-close" class="icon-button" aria-label="关闭更新提示">
+        <button type="button" id="update-dialog-close" class="icon-button" aria-label="关闭更新提示" data-i18n-aria>
           <svg viewBox="0 0 24 24"><path d="m7 7 10 10M7 17 17 7"/></svg>
         </button>
       </header>
@@ -1693,11 +1698,11 @@
       </footer>
     </div>
   </dialog>
-  <dialog id="figure-lightbox" class="figure-lightbox" aria-label="图表预览">
+  <dialog id="figure-lightbox" class="figure-lightbox" aria-label="图表预览" data-i18n-aria>
     <div class="figure-lightbox-actions">
       <span id="figure-lightbox-status" class="figure-lightbox-status" role="status" aria-live="polite"></span>
-      <button type="button" id="figure-lightbox-save" class="secondary-button" aria-label="保存图片到本地">保存图片</button>
-      <button type="button" id="figure-lightbox-close" class="secondary-button" aria-label="关闭图表预览" autofocus>关闭</button>
+      <button type="button" id="figure-lightbox-save" class="secondary-button" aria-label="保存图片到本地" data-i18n-aria>保存图片</button>
+      <button type="button" id="figure-lightbox-close" class="secondary-button" aria-label="关闭图表预览" autofocus data-i18n-aria>关闭</button>
     </div>
     <figure>
       <img alt="论文图表">

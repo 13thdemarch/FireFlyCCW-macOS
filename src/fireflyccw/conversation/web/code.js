@@ -1,30 +1,31 @@
 "use strict";
 
 window.FireflyCode = (() => {
+  const t = window.FlyI18n.t;
   const isProjectMode = mode => mode === "writing" || mode === "code";
   const copy = {
-    brand: "编程工作台",
-    heading: "代码仓库",
-    greeting: "开始一个编程任务",
-    subtitle: "打开本地代码库，浏览结构、修改源码并在审视区核对差异。",
-    placeholder: "描述需求、粘贴报错或指定要查看的文件…",
-    newProject: "新建项目",
-    openProject: "打开代码库",
+    get brand() { return t("编程工作台"); },
+    get heading() { return t("代码仓库"); },
+    get greeting() { return t("开始一个编程任务"); },
+    get subtitle() { return t("打开本地代码库，浏览结构、修改源码并在审视区核对差异。"); },
+    get placeholder() { return t("描述需求、粘贴报错或指定要查看的文件…"); },
+    get newProject() { return t("新建项目"); },
+    get openProject() { return t("打开代码库"); },
   };
-  const permissionLabels = {request_review: "审批模式", turbo: "Turbo"};
+  const permissionLabels = {request_review: "审批模式", turbo: "Turbo"}; // i18n: keep (catalog key; translated at use site)
   const statusLabels = {
-    pending_approval: "审批中", running: "运行中", completed: "成功",
-    failed: "失败", denied: "已拒绝", cancelled: "已中止", stopped: "已停止", timeout: "超时",
-  };
-  const riskLabels = {low: "低风险", medium: "中风险", high: "高风险"};
+    pending_approval: "审批中", running: "运行中", completed: "成功", // i18n: keep (catalog keys; translated at use site)
+    failed: "失败", denied: "已拒绝", cancelled: "已中止", stopped: "已停止", timeout: "超时", // i18n: keep (catalog keys; translated at use site)
+  }; // i18n: keep (catalog keys; translated at use site)
+  const riskLabels = {low: "低风险", medium: "中风险", high: "高风险"}; // i18n: keep (catalog keys; translated at use site)
   const codeModes = {
-    implement: "开发",
-    plan: "规划 · 只读",
-    debug: "排错",
-    review: "审查 · 只读",
-  };
+    implement: "开发", // i18n: keep (catalog keys; translated at use site)
+    plan: "规划 · 只读", // i18n: keep (catalog keys; translated at use site)
+    debug: "排错", // i18n: keep (catalog keys; translated at use site)
+    review: "审查 · 只读", // i18n: keep (catalog keys; translated at use site)
+  }; // i18n: keep (catalog keys; translated at use site)
   const contextIcons = {file: "▤", folder: "□", git_diff: "⑂", terminal: "›_"};
-  const memoryKinds = {guardrail: "红线", command: "命令", convention: "约定", pitfall: "排错"};
+  const memoryKinds = {guardrail: "红线", command: "命令", convention: "约定", pitfall: "排错"}; // i18n: keep (catalog keys; translated at use site)
   let bridge = null, state = null, pendingApproval = null, terminalLogs = [];
   const conversationTitles = new Map();
   let memory = null, memoryState = null, memoryFilter = "all";
@@ -124,10 +125,10 @@ window.FireflyCode = (() => {
     refs.forEach(ref => {
       const chip = text("span", "", "code-context-chip");
       chip.title = ref.path || ref.label || "";
-      chip.append(text("span", contextIcons[ref.kind] || "•", "code-context-chip-icon"), text("span", ref.label || ref.path || "上下文"));
+      chip.append(text("span", contextIcons[ref.kind] || "•", "code-context-chip-icon"), text("span", ref.label || ref.path || t("上下文")));
       const remove = text("button", "×", "code-context-chip-remove");
       remove.type = "button";
-      remove.setAttribute("aria-label", `移除 ${ref.label || ref.path || "上下文"}`);
+      remove.setAttribute("aria-label", t("移除 {label}", {label: ref.label || ref.path || t("上下文")}));
       remove.onclick = () => bridge?.removeCodeContextRef?.(ref.id);
       chip.append(remove);
       strip.append(chip);
@@ -138,7 +139,7 @@ window.FireflyCode = (() => {
     const mode = codeModes[state?.code_mode] ? state.code_mode : "implement";
     const badge = $("code-active-mode-badge"), label = $("code-active-mode-label");
     if (badge) badge.hidden = !isCode() || mode === "implement";
-    if (label) label.textContent = codeModes[mode];
+    if (label) label.textContent = t(codeModes[mode]);
     document.querySelectorAll("[data-code-mode]").forEach(item => {
       const active = item.dataset.codeMode === mode;
       item.classList.toggle("active", active);
@@ -167,25 +168,25 @@ window.FireflyCode = (() => {
     if (docs) {
       const repoDocs = memoryState?.repo_docs || [];
       docs.hidden = !repoDocs.length;
-      docs.textContent = repoDocs.length ? `已自动载入：${repoDocs.join("、")}` : "";
+      docs.textContent = repoDocs.length ? t("已自动载入：{docs}", {docs: repoDocs.join("、")}) : "";
     }
     const project = $("code-memory-project");
-    if (project) project.textContent = memoryState?.project_name || state?.active_project || "尚未选择项目";
+    if (project) project.textContent = memoryState?.project_name || state?.active_project || t("尚未选择项目");
     list.replaceChildren();
     if (!filtered.length) {
-      list.append(text("p", "暂无工程记忆。", "code-memory-empty"));
+      list.append(text("p", t("暂无工程记忆。"), "code-memory-empty"));
       return;
     }
     filtered.forEach(entry => {
       const card = text("article", "", "code-memory-card");
       const head = text("div", "", "code-memory-card-head");
-      head.append(text("span", memoryKinds[entry.kind] || entry.kind, `code-memory-kind code-memory-kind-${entry.kind}`), text("strong", entry.title || "未命名规则"));
+      head.append(text("span", t(memoryKinds[entry.kind] || entry.kind), `code-memory-kind code-memory-kind-${entry.kind}`), text("strong", entry.title || t("未命名规则")));
       card.append(head, text("p", entry.content || ""));
       const actions = text("div", "", "code-memory-card-actions");
-      const lock = text("button", entry.locked ? "已锁定" : "未锁定", "text-button");
+      const lock = text("button", entry.locked ? t("已锁定") : t("未锁定"), "text-button");
       lock.type = "button";
       lock.onclick = () => memoryCallback("setCodeMemoryLocked", [entry.id, !entry.locked]).then(refreshMemory);
-      const remove = text("button", "删除", "text-button");
+      const remove = text("button", t("删除"), "text-button");
       remove.type = "button";
       remove.disabled = Boolean(entry.locked);
       remove.onclick = () => memoryCallback("deleteCodeMemory", [entry.id]).then(refreshMemory);
@@ -217,17 +218,17 @@ window.FireflyCode = (() => {
       container.replaceChildren();
       const items = (result?.items || []).filter(item => !kind || item.kind === kind);
       if (!items.length) {
-        container.append(text("p", "没有匹配的仓库上下文。", "code-context-empty"));
+        container.append(text("p", t("没有匹配的仓库上下文。"), "code-context-empty"));
         return;
       }
       items.forEach(item => {
         const row = text("button", "", "code-context-result");
         row.type = "button";
         row.setAttribute("role", "option");
-        row.dataset.label = item.label || item.path || "上下文";
+        row.dataset.label = item.label || item.path || t("上下文");
         row.dataset.kind = item.kind || "";
         row.dataset.path = item.path || "";
-        row.append(text("span", contextIcons[item.kind] || "•", "code-context-result-icon"), text("span", item.label || item.path || "上下文"));
+        row.append(text("span", contextIcons[item.kind] || "•", "code-context-result-icon"), text("span", item.label || item.path || t("上下文")));
         row.title = item.path || "";
         row.onclick = () => addContext(item);
         container.append(row);
@@ -299,12 +300,12 @@ window.FireflyCode = (() => {
     const list = $("code-slash-results");
     if (!list) return;
     list.replaceChildren();
-    [["/plan", "只读规划"], ["/review", "只读代码审查"], ["/test", "运行并修复测试"], ["/fix", "结合报错排错"], ["/compact", "压缩上下文"]]
+    [["/plan", "只读规划"], ["/review", "只读代码审查"], ["/test", "运行并修复测试"], ["/fix", "结合报错排错"], ["/compact", "压缩上下文"]] // i18n: keep (catalog keys; translated when rendered)
       .filter(([command]) => command.slice(1).startsWith(query))
       .forEach(([command, description]) => {
         const row = text("button", "", "code-slash-result");
         row.type = "button";
-        row.append(text("strong", command), text("span", description));
+        row.append(text("strong", command), text("span", t(description)));
         row.onclick = () => selectSlash(command);
         list.append(row);
       });
@@ -344,13 +345,13 @@ window.FireflyCode = (() => {
 
   function syncMode(mode) {
     const code = mode === "code";
-    document.querySelector(".brand-subtitle").textContent = code ? copy.brand : mode === "writing" ? "学术写作" : "流萤陪伴";
-    document.querySelector(".writing-folder-actions").setAttribute("aria-label", code ? "代码项目操作" : "写作项目操作");
+    document.querySelector(".brand-subtitle").textContent = code ? copy.brand : mode === "writing" ? t("学术写作") : t("流萤陪伴");
+    document.querySelector(".writing-folder-actions").setAttribute("aria-label", code ? t("代码项目操作") : t("写作项目操作"));
     for (const id of ["new-project-folder", "welcome-new-folder", "open-project-folder", "welcome-open-folder"]) {
       const button = document.getElementById(id);
       if (!button) continue;
       const creating = id.includes("new");
-      const label = code ? (creating ? copy.newProject : copy.openProject) : (creating ? "新建项目" : "打开本地项目");
+      const label = code ? (creating ? copy.newProject : copy.openProject) : (creating ? t("新建项目") : t("打开本地项目"));
       button.querySelector("span").textContent = label;
       button.title = label;
     }
@@ -394,7 +395,7 @@ window.FireflyCode = (() => {
     const trigger = $("code-permission-trigger"), label = $("code-permission-label");
     const badge = $("code-permission-settings-badge"), saveDefault = $("code-permission-save-default");
     if (trigger) trigger.hidden = currentMode() !== "code";
-    if (label) label.textContent = permissionLabels[mode];
+    if (label) label.textContent = t(permissionLabels[mode]);
     if (badge) badge.hidden = !state?.code_permission_from_settings;
     if (saveDefault) saveDefault.checked = Boolean(state?.code_permission_from_settings);
     document.querySelectorAll("[data-permission-mode]").forEach(option => {
@@ -432,23 +433,23 @@ window.FireflyCode = (() => {
     card.id = "code-approval-card";
     card.className = "code-approval-card";
     const header = text("header", "", "code-approval-header");
-    header.append(text("strong", "需要确认执行终端命令"),
-      text("span", riskLabels[approval.risk?.level] || "风险未知", `code-risk-badge code-risk-${approval.risk?.level || "medium"}`));
+    header.append(text("strong", t("需要确认执行终端命令")),
+      text("span", t(riskLabels[approval.risk?.level] || "风险未知"), `code-risk-badge code-risk-${approval.risk?.level || "medium"}`));
     card.append(header);
     const command = document.createElement("pre");
     command.className = "code-approval-command";
     command.append(text("code", approval.command || ""));
     card.append(command);
     const meta = text("div", "", "code-approval-meta");
-    meta.append(text("span", `工作目录：${approval.cwd || "未指定"}`));
-    if (approval.reason) meta.append(text("span", `原因：${approval.reason}`));
-    if (approval.risk?.reason) meta.append(text("span", `风险说明：${approval.risk.reason}`));
+    meta.append(text("span", t("工作目录：{cwd}", {cwd: approval.cwd || t("未指定")})));
+    if (approval.reason) meta.append(text("span", t("原因：{reason}", {reason: approval.reason})));
+    if (approval.risk?.reason) meta.append(text("span", t("风险说明：{reason}", {reason: approval.risk.reason})));
     card.append(meta);
     const note = document.createElement("textarea");
     note.id = "code-approval-note";
     note.rows = 2;
     note.maxLength = 1000;
-    note.placeholder = "可选：填写拒绝原因或替代指令…";
+    note.placeholder = t("可选：填写拒绝原因或替代指令…");
     note.disabled = approvalLocked;
     card.append(note);
     const actions = text("div", "", "code-approval-actions");
@@ -459,18 +460,18 @@ window.FireflyCode = (() => {
       try { bridge?.resolveApproval?.(approval.call_id, action, prefix, noteValue); } catch (_) {}
     };
     const allow = document.createElement("button");
-    allow.type = "button"; allow.className = "primary-button"; allow.textContent = "允许一次";
+    allow.type = "button"; allow.className = "primary-button"; allow.textContent = t("允许一次");
     allow.onclick = () => resolve("allow_once");
     actions.append(allow);
     if (approval.suggested_prefix && approval.risk?.level !== "high") {
       const prefix = document.createElement("button");
       prefix.type = "button"; prefix.className = "secondary-button";
-      prefix.textContent = `本会话允许 "${approval.suggested_prefix}"`;
+      prefix.textContent = t('本会话允许 "{prefix}"', {prefix: approval.suggested_prefix});
       prefix.onclick = () => resolve("allow_prefix", approval.suggested_prefix);
       actions.append(prefix);
     }
     const deny = document.createElement("button");
-    deny.type = "button"; deny.className = "code-approval-deny"; deny.textContent = "拒绝";
+    deny.type = "button"; deny.className = "code-approval-deny"; deny.textContent = t("拒绝");
     deny.onclick = () => resolve("deny", "", note.value.trim());
     actions.append(deny);
     card.append(actions);
@@ -490,18 +491,18 @@ window.FireflyCode = (() => {
       return;
     }
     const title = conversationTitles.get(target);
-    const label = title ? `「${title}」` : "";
+    const label = title ? t("「{title}」", {title}) : "";
     const message = approvalId
-      ? `另一会话${label}正在等待终端命令审批`
-      : `另一会话${label}${state?.compacting ? "正在整理上下文…" : "正在执行中…"}`;
+      ? t("另一会话{label}正在等待终端命令审批", {label})
+      : t("另一会话{label}{state}", {label, state: state?.compacting ? t("正在整理上下文…") : t("正在执行中…")});
     banner.replaceChildren(text("span", message, "background-run-message"));
-    const jump = text("button", "切回会话", "secondary-button");
+    const jump = text("button", t("切回会话"), "secondary-button");
     jump.type = "button";
     jump.dataset.bgAction = "jump";
     jump.onclick = () => bridge?.selectConversation?.(target);
     banner.append(jump);
     if (!state?.compacting || state?.busy) {
-      const stop = text("button", stopRequested ? "正在停止…" : "停止执行", "code-approval-deny");
+      const stop = text("button", stopRequested ? t("正在停止…") : t("停止执行"), "code-approval-deny");
       stop.type = "button";
       stop.dataset.bgAction = "stop";
       stop.disabled = stopRequested;
@@ -523,22 +524,22 @@ window.FireflyCode = (() => {
     item.className = `code-terminal-item code-terminal-${status}`;
     const summary = document.createElement("summary");
     const duration = Number(log.duration_ms);
-    summary.append(text("span", statusLabels[status], "code-terminal-status"),
-      text("code", log.command || "未命名命令", "code-terminal-command"),
-      text("span", `${log.exit_code == null ? "—" : `退出码 ${log.exit_code}`} · ${Number.isFinite(duration) ? `${duration} ms` : "—"}`, "code-terminal-summary-meta"));
+    summary.append(text("span", t(statusLabels[status]), "code-terminal-status"),
+      text("code", log.command || t("未命名命令"), "code-terminal-command"),
+      text("span", `${log.exit_code == null ? "—" : t("退出码 {code}", {code: log.exit_code})} · ${Number.isFinite(duration) ? `${duration} ms` : "—"}`, "code-terminal-summary-meta"));
     item.append(summary);
     const body = text("div", "", "code-terminal-item-body");
-    body.append(text("div", `工作目录：${log.cwd || "未指定"}`, "code-terminal-cwd"));
+    body.append(text("div", t("工作目录：{cwd}", {cwd: log.cwd || t("未指定")}), "code-terminal-cwd"));
     const output = document.createElement("pre");
     output.className = "code-terminal-output";
-    output.textContent = log.output || (status === "running" ? "正在接收输出…" : "无输出");
+    output.textContent = log.output || (status === "running" ? t("正在接收输出…") : t("无输出"));
     const copy = document.createElement("button");
-    copy.type = "button"; copy.className = "text-button code-terminal-copy"; copy.textContent = "复制输出";
+    copy.type = "button"; copy.className = "text-button code-terminal-copy"; copy.textContent = t("复制输出");
     copy.onclick = event => {
       event.preventDefault(); event.stopPropagation();
       window.fireflyCopyText?.(log.output || "").then(ok => {
-        copy.textContent = ok ? "已复制" : "复制失败";
-        setTimeout(() => { copy.textContent = "复制输出"; }, 1200);
+        copy.textContent = ok ? t("已复制") : t("复制失败");
+        setTimeout(() => { copy.textContent = t("复制输出"); }, 1200);
       });
     };
     body.append(copy, output);
@@ -551,13 +552,13 @@ window.FireflyCode = (() => {
     const list = $("code-terminal-list"), badge = $("code-terminal-badge"), code = currentMode() === "code";
     if (badge) {
       const running = terminalLogs.filter(log => log.status === "running").length;
-      badge.textContent = running ? `${running} 运行` : terminalLogs.length ? String(terminalLogs.length) : "";
+      badge.textContent = running ? t("{count} 运行", {count: running}) : terminalLogs.length ? String(terminalLogs.length) : "";
       badge.hidden = !code || !terminalLogs.length;
     }
     if (!list) return;
     list.replaceChildren();
     if (!terminalLogs.length) {
-      list.append(text("p", "本会话尚未执行终端命令。", "code-terminal-empty"));
+      list.append(text("p", t("本会话尚未执行终端命令。"), "code-terminal-empty"));
       return;
     }
     terminalLogs.forEach(log => list.append(terminalItem(log)));
@@ -602,8 +603,8 @@ window.FireflyCode = (() => {
       stop.hidden = !active;
       stop.disabled = !active || stopRequested;
       stop.classList.toggle("is-cancelling", stopRequested);
-      stop.title = stopRequested ? "正在停止当前执行…" : "停止当前执行";
-      stop.setAttribute("aria-label", stopRequested ? "正在停止当前执行" : "停止生成");
+      stop.title = stopRequested ? t("正在停止当前执行…") : t("停止当前执行");
+      stop.setAttribute("aria-label", stopRequested ? t("正在停止当前执行") : t("停止生成"));
     }
     renderPermission(); renderApproval(); renderBackgroundRunBanner(); renderTerminal();
     renderContextChips(); renderContextMenu(); renderCodeMode(); renderMemory();

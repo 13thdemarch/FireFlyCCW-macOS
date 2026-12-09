@@ -1,8 +1,9 @@
 "use strict";
 
 window.FireflyMemory = (() => {
+  const t = window.FlyI18n.t;
   const $ = id => document.getElementById(id);
-  const typeNames = {core_profile: "核心画像", relationship: "互动约定", entity: "实体", event: "经历", commitment: "待办", state: "短期状态"};
+  const typeNames = {core_profile: "核心画像", relationship: "互动约定", entity: "实体", event: "经历", commitment: "待办", state: "短期状态"}; // i18n: keep (catalog key; translated at use site)
   let memory, chat, graph = {nodes: [], edges: [], stats: {}, conflicts: []}, selected = null;
   const nodeById = new Map();
   let chatOpen = false, animation = 0, lastFrame = 0, stableFrames = 0, scale = 1, pan = {x: 0, y: 0};
@@ -12,7 +13,7 @@ window.FireflyMemory = (() => {
   let themeCache = null, repulsionVisits = 0;
   const EXACT_REPULSION_LIMIT = 160, REPULSION_CELL_SIZE = 96;
 
-  const json = raw => { try { return JSON.parse(raw); } catch { return {ok: false, error: "无法读取记忆数据。"}; } };
+  const json = raw => { try { return JSON.parse(raw); } catch { return {ok: false, error: t("无法读取记忆数据。")}; } };
   function status(kind, message, error = false) {
     const target = $(`${kind}-memory-status`);
     target.textContent = message; target.dataset.error = String(error);
@@ -20,11 +21,11 @@ window.FireflyMemory = (() => {
   const call = (name, args, done) => {
     const finish = result => {
       const kind = name.startsWith("writing") ? "writing" : "chat";
-      if (!result.ok) { status(kind, result.error || "操作失败。", true); return; }
-      if (!["chatGraph", "chatNodeSources", "chatPreviewRecall", "writingState"].includes(name)) status(kind, result.message || "操作成功。");
+      if (!result.ok) { status(kind, result.error || t("操作失败。"), true); return; }
+      if (!["chatGraph", "chatNodeSources", "chatPreviewRecall", "writingState"].includes(name)) status(kind, result.message || t("操作成功。"));
       done(result);
     };
-    if (!memory || typeof memory[name] !== "function") return finish({ok: false, error: "记忆桥接不可用。"});
+    if (!memory || typeof memory[name] !== "function") return finish({ok: false, error: t("记忆桥接不可用。")});
     memory[name](...(args || []), raw => finish(json(raw)));
   };
   const formData = form => {
@@ -215,7 +216,7 @@ window.FireflyMemory = (() => {
     anchorIds.forEach(id => focusIds.add(id));
   }
   function labelText(item, full) {
-    const label = String(item.label || "节点");
+    const label = String(item.label || t("节点"));
     if (full || Array.from(label).length <= 8) return label;
     return `${Array.from(label).slice(0, 7).join("")}…`;
   }
@@ -272,7 +273,7 @@ window.FireflyMemory = (() => {
         if (direct) {
           const angle = Math.atan2(target.y - control.y, target.x - control.x), tipX = target.x - Math.cos(angle) * (nodeRadius(target) + 3), tipY = target.y - Math.sin(angle) * (nodeRadius(target) + 3), baseX = tipX - Math.cos(angle) * 8, baseY = tipY - Math.sin(angle) * 8;
           ctx.beginPath(); ctx.moveTo(tipX, tipY); ctx.lineTo(baseX - Math.cos(angle - Math.PI / 2) * 4, baseY - Math.sin(angle - Math.PI / 2) * 4); ctx.lineTo(baseX - Math.cos(angle + Math.PI / 2) * 4, baseY - Math.sin(angle + Math.PI / 2) * 4); ctx.closePath(); ctx.fill();
-          const relation = String(edge.relation || "关联"), relationText = edge.id === hoveredEdge?.id || Array.from(relation).length <= 8 ? relation : `${Array.from(relation).slice(0, 7).join("")}…`;
+          const relation = String(edge.relation || t("关联")), relationText = edge.id === hoveredEdge?.id || Array.from(relation).length <= 8 ? relation : `${Array.from(relation).slice(0, 7).join("")}…`;
           ctx.font = "10px Segoe UI, Microsoft YaHei, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = ink; ctx.globalAlpha = dim * .9;
           const labelX = control.x, labelY = control.y - 5, relationWidth = (ctx.measureText?.(relationText).width || relationText.length * 9) + 12, relationBox = {left: (labelX - relationWidth / 2) * scale + pan.x, top: (labelY - 9) * scale + pan.y, right: (labelX + relationWidth / 2) * scale + pan.x, bottom: (labelY + 9) * scale + pan.y};
           if (!labelBoxes.some(box => relationBox.left < box.right && relationBox.right > box.left && relationBox.top < box.bottom && relationBox.bottom > box.top)) {
@@ -351,17 +352,17 @@ window.FireflyMemory = (() => {
     const stats = $("chat-memory-stats"); if (!stats) return;
     const by = graph.stats?.by_status || {};
     stats.replaceChildren(
-      node("span", `神经元 ${graph.stats?.nodes || 0}`, "memory-stat"),
-      node("span", `突触 ${graph.stats?.edges || 0}`, "memory-stat"),
-      node("span", `置顶 ${graph.nodes.filter(item => item.pinned).length}`, "memory-stat"),
-      node("span", `休眠 ${by.dormant || 0}`, "memory-stat"),
-      node("span", `冲突 ${graph.conflicts?.length || by.conflict || 0}`, "memory-stat"),
+      node("span", t("神经元 {count}", {count: graph.stats?.nodes || 0}), "memory-stat"),
+      node("span", t("突触 {count}", {count: graph.stats?.edges || 0}), "memory-stat"),
+      node("span", t("置顶 {count}", {count: graph.nodes.filter(item => item.pinned).length}), "memory-stat"),
+      node("span", t("休眠 {count}", {count: by.dormant || 0}), "memory-stat"),
+      node("span", t("冲突 {count}", {count: graph.conflicts?.length || by.conflict || 0}), "memory-stat"),
     );
   }
   function renderLegend() {
     const target = $("chat-memory-legend"); if (!target) return; target.replaceChildren();
     Object.entries(typeNames).forEach(([key, label]) => {
-      const item = node("button", label, `memory-legend-item memory-legend-${key}`); item.type = "button";
+      const item = node("button", t(label), `memory-legend-item memory-legend-${key}`); item.type = "button";
       item.setAttribute("aria-pressed", String($("chat-memory-type")?.value === key));
       item.onclick = () => { const select = $("chat-memory-type"); select.value = select.value === key ? "" : key; select.onchange(); };
       target.append(item);
@@ -428,23 +429,23 @@ window.FireflyMemory = (() => {
     empty.hidden = true; content.hidden = false;
     content.classList.remove?.("inspector-enter"); void content.offsetWidth; content.classList.add?.("inspector-enter");
     $("chat-memory-node-label").textContent = selected.label;
-    $("chat-memory-node-summary").textContent = `${typeNames[selected.node_type] || selected.node_type} · ${selected.summary || "暂无摘要"}`;
-    $("chat-memory-node-status").textContent = selected.status === "dormant" ? "休眠" : selected.status === "conflict" ? "待确认冲突" : selected.pinned ? "置顶" : "活跃";
+    $("chat-memory-node-summary").textContent = `${t(typeNames[selected.node_type] || selected.node_type)} · ${selected.summary || t("暂无摘要")}`;
+    $("chat-memory-node-status").textContent = selected.status === "dormant" ? t("休眠") : selected.status === "conflict" ? t("待确认冲突") : selected.pinned ? t("置顶") : t("活跃");
     $("chat-memory-strength").value = selected.strength || 0; $("chat-memory-activation").value = selected.activation || 0;
-    $("chat-memory-pin").textContent = selected.pinned ? "取消置顶" : "置顶";
+    $("chat-memory-pin").textContent = selected.pinned ? t("取消置顶") : t("置顶");
     $("chat-memory-wake").hidden = selected.status !== "dormant";
     const edges = $("chat-memory-edges"); edges.replaceChildren();
     for (const edge of graph.edges.filter(item => item.source_id === selected.id || item.target_id === selected.id)) {
       const other = nodeById.get(edge.source_id === selected.id ? edge.target_id : edge.source_id);
       const row = node("div", "", "memory-list-item");
-      const target = node("button", `${edge.relation} · ${other?.label || "节点"} · ${Number(edge.weight).toFixed(2)}`, "memory-edge-target text-button"); target.type = "button";
+      const target = node("button", `${edge.relation} · ${other?.label || t("节点")} · ${Number(edge.weight).toFixed(2)}`, "memory-edge-target text-button"); target.type = "button";
       target.onclick = () => focusNode(other); row.onmouseenter = () => { hoveredEdge = edge; hovered = other; draw(); }; row.onmouseleave = () => { hoveredEdge = null; if (hovered === other) hovered = null; draw(); };
-      row.append(target, button("断开", () => call("chatDeleteEdge", [edge.id], refreshGraph), "text-button")); edges.append(row);
+      row.append(target, button(t("断开"), () => call("chatDeleteEdge", [edge.id], refreshGraph), "text-button")); edges.append(row);
     }
     call("chatNodeSources", [selected.id], result => {
       const sourceBox = $("chat-memory-sources"); sourceBox.replaceChildren();
-      (result.sources || []).forEach(source => sourceBox.append(node("div", `${source.quote_excerpt || "无摘录"} · ${source.created_at || ""}`, "memory-list-item")));
-      if (!sourceBox.children.length) sourceBox.append(node("p", "暂无原始对话出处。", "memory-empty"));
+      (result.sources || []).forEach(source => sourceBox.append(node("div", `${source.quote_excerpt || t("无摘录")} · ${source.created_at || ""}`, "memory-list-item")));
+      if (!sourceBox.children.length) sourceBox.append(node("p", t("暂无原始对话出处。"), "memory-empty"));
     });
   }
   function refreshRecall() {
@@ -471,27 +472,27 @@ window.FireflyMemory = (() => {
   }
   function setCharterEditing(editing) {
     $("writing-charter-form").hidden = !editing;
-    $("writing-charter-edit-toggle").textContent = editing ? "收起编辑" : "手动编辑";
+    $("writing-charter-edit-toggle").textContent = editing ? t("收起编辑") : t("手动编辑");
     $("writing-charter-edit-toggle").setAttribute("aria-expanded", String(editing));
   }
   function renderCharterSummary(charter) {
     const target = $("writing-charter-summary"); target.replaceChildren();
     const fields = [
-      ["core_thesis", "核心论题"], ["doc_type", "文稿类型"], ["scope_in", "纳入范围"],
-      ["scope_out", "排除范围（禁止跑偏）"], ["audience_tone", "读者与语气"], ["locked_rules", "硬约束规则"],
+      ["core_thesis", "核心论题"], ["doc_type", "文稿类型"], ["scope_in", "纳入范围"], // i18n: keep (catalog keys; translated when rendered)
+      ["scope_out", "排除范围（禁止跑偏）"], ["audience_tone", "读者与语气"], ["locked_rules", "硬约束规则"], // i18n: keep (catalog keys; translated when rendered)
     ];
     for (const [key, label] of fields) {
       const value = charter[key];
       const items = (Array.isArray(value) ? value : [value]).filter(item => String(item || "").trim());
       if (!items.length) continue;
       const row = node("div", "", "memory-charter-row");
-      row.append(node("dt", label));
+      row.append(node("dt", t(label)));
       const content = node("dd", "", Array.isArray(value) ? "memory-charter-chips" : "");
       if (Array.isArray(value)) items.forEach(item => content.append(node("span", item, "memory-charter-chip")));
       else content.textContent = value;
       row.append(content); target.append(row);
     }
-    if (!target.children.length) target.append(node("p", "正常对话、定提纲或改稿时会自动沉淀，无需手动填写；已有旧对话可点击「从历史自动提炼」。", "memory-charter-empty"));
+    if (!target.children.length) target.append(node("p", t("正常对话、定提纲或改稿时会自动沉淀，无需手动填写；已有旧对话可点击「从历史自动提炼」。"), "memory-charter-empty"));
     else {
       const list = node("dl"); list.append(...target.children); target.replaceChildren(list);
     }
@@ -499,7 +500,7 @@ window.FireflyMemory = (() => {
   function renderWriting() {
     const result = writingState || {}, state = result.state;
     const openGaps = (state?.open_gaps || []).filter(item => item.status === "open");
-    $("writing-memory-project").textContent = result.project_name || "尚未选择项目";
+    $("writing-memory-project").textContent = result.project_name || t("尚未选择项目");
     const count = (state?.alerts || []).filter(item => ["open", "acknowledged"].includes(item.status)).length + openGaps.length;
     $("writing-memory-badge").textContent = count ? String(count) : "";
     $("writing-memory-badge").hidden = !count;
@@ -510,9 +511,9 @@ window.FireflyMemory = (() => {
         "writing-terms", "writing-facts", "writing-claims", "writing-decisions", "writing-alerts"].forEach(id => $(id).replaceChildren());
       $("writing-charter-form").reset();
       setCharterEditing(false);
-      $("writing-charter-lock-toggle").textContent = "锁定方向锚";
-      $("writing-charter-lock").textContent = "请先新建或选择一个写作项目。";
-      status("writing", "请先新建或选择一个写作项目。");
+      $("writing-charter-lock-toggle").textContent = t("锁定方向锚");
+      $("writing-charter-lock").textContent = t("请先新建或选择一个写作项目。");
+      status("writing", t("请先新建或选择一个写作项目。"));
       return;
     }
     const charter = state.charter || {}, form = $("writing-charter-form");
@@ -521,25 +522,25 @@ window.FireflyMemory = (() => {
       ["core_thesis", "doc_type", "audience_tone"].forEach(key => form.elements[key].value = charter[key] || "");
       ["scope_in", "scope_out", "locked_rules"].forEach(key => form.elements[key].value = (charter[key] || []).join("\n"));
     }
-    $("writing-charter-lock").textContent = charter.locked ? "方向锚已锁定，用户仍可显式修改。" : "方向锚未锁定。";
-    $("writing-charter-lock-toggle").textContent = charter.locked ? "解锁方向锚" : "锁定方向锚";
-    const history = $("writing-charter-history"); history.replaceChildren(); (result.history || []).slice().reverse().forEach(item => history.append(node("div", `${item.actor} · ${item.reason || "更新"} · ${item.created_at}`, "memory-card")));
-    renderCards("writing-sections", state.sections, item => `${item.section_key} · ${item.title || "未命名"} · ${item.status}${item.needs_verify ? " · 待复核" : ""}`, [
-      item => `必写点：${(item.required_points || []).join("、") || "暂无"}`,
-      item => `已写摘要：${item.written_summary || "暂无"}`,
-      item => `文档：${item.doc_path || "尚未关联"}`,
+    $("writing-charter-lock").textContent = charter.locked ? t("方向锚已锁定，用户仍可显式修改。") : t("方向锚未锁定。");
+    $("writing-charter-lock-toggle").textContent = charter.locked ? t("解锁方向锚") : t("锁定方向锚");
+    const history = $("writing-charter-history"); history.replaceChildren(); (result.history || []).slice().reverse().forEach(item => history.append(node("div", `${item.actor} · ${item.reason || t("更新")} · ${item.created_at}`, "memory-card")));
+    renderCards("writing-sections", state.sections, item => `${item.section_key} · ${item.title || t("未命名")} · ${item.status}${item.needs_verify ? t(" · 待复核") : ""}`, [
+      item => t("必写点：{points}", {points: (item.required_points || []).join("、") || t("暂无")}),
+      item => t("已写摘要：{summary}", {summary: item.written_summary || t("暂无")}),
+      item => t("文档：{path}", {path: item.doc_path || t("尚未关联")}),
     ]);
-    const gaps = $("writing-gaps"); gaps.replaceChildren(); openGaps.forEach(item => { const card = node("div", "", "memory-card"); card.append(node("strong", `[${item.gap_type}] ${item.description}`), button("已补齐", () => call("writingResolveGap", [item.id], refreshWriting), "text-button")); gaps.append(card); });
-    renderCards("writing-terms", state.glossary, item => `${item.canonical_term}${item.locked ? " · 已锁定" : ""}`, [item => item.definition]);
-    renderCards("writing-facts", state.locked_facts, item => `${item.fact_key} = ${item.value_text}${item.needs_verify ? " · 待复核" : ""}`, [item => item.unit_or_scope]);
-    renderCards("writing-claims", state.claims, item => item.claim_text, [item => `${item.epistemic_type} · ${item.qualifiers || "无限定"}`]);
-    renderCards("writing-decisions", state.decisions, item => item.summary, [item => `${item.rationale || "无理由"}${item.forbidden_regression ? ` · 禁止回退：${item.forbidden_regression}` : ""}`]);
-    const alerts = $("writing-alerts"); alerts.replaceChildren(); (state.alerts || []).filter(item => item.status !== "resolved").forEach(item => { const card = node("div", "", `memory-card memory-alert-${item.severity}`); card.append(node("strong", `${item.severity} · ${item.category}`), node("p", item.message)); const actions = node("div", "", "memory-card-actions"); actions.append(button("知晓", () => call("writingResolveAlert", [item.id, "acknowledged"], refreshWriting), "text-button"), button("解决", () => call("writingResolveAlert", [item.id, "resolved"], refreshWriting), "text-button")); card.append(actions); alerts.append(card); });
+    const gaps = $("writing-gaps"); gaps.replaceChildren(); openGaps.forEach(item => { const card = node("div", "", "memory-card"); card.append(node("strong", `[${item.gap_type}] ${item.description}`), button(t("已补齐"), () => call("writingResolveGap", [item.id], refreshWriting), "text-button")); gaps.append(card); });
+    renderCards("writing-terms", state.glossary, item => `${item.canonical_term}${item.locked ? t(" · 已锁定") : ""}`, [item => item.definition]);
+    renderCards("writing-facts", state.locked_facts, item => `${item.fact_key} = ${item.value_text}${item.needs_verify ? t(" · 待复核") : ""}`, [item => item.unit_or_scope]);
+    renderCards("writing-claims", state.claims, item => item.claim_text, [item => `${item.epistemic_type} · ${item.qualifiers || t("无限定")}`]);
+    renderCards("writing-decisions", state.decisions, item => item.summary, [item => `${item.rationale || t("无理由")}${item.forbidden_regression ? t(" · 禁止回退：{regression}", {regression: item.forbidden_regression}) : ""}`]);
+    const alerts = $("writing-alerts"); alerts.replaceChildren(); (state.alerts || []).filter(item => item.status !== "resolved").forEach(item => { const card = node("div", "", `memory-card memory-alert-${item.severity}`); card.append(node("strong", `${item.severity} · ${item.category}`), node("p", item.message)); const actions = node("div", "", "memory-card-actions"); actions.append(button(t("知晓"), () => call("writingResolveAlert", [item.id, "acknowledged"], refreshWriting), "text-button"), button(t("解决"), () => call("writingResolveAlert", [item.id, "resolved"], refreshWriting), "text-button")); card.append(actions); alerts.append(card); });
   }
   function renderCards(id, items, title, descriptions) {
     const target = $(id); if (!target) return; target.replaceChildren();
     (items || []).forEach(item => { const card = node("div", "", `memory-card${item.needs_verify ? " memory-card-review" : ""}`); card.append(node("strong", title(item))); descriptions.forEach(fn => card.append(node("p", fn(item)))); target.append(card); });
-    if (!target.children.length) target.append(node("p", "暂无登记。", "memory-empty"));
+    if (!target.children.length) target.append(node("p", t("暂无登记。"), "memory-empty"));
   }
   function refreshWriting() {
     const request = ++writingRequest;
@@ -576,15 +577,15 @@ window.FireflyMemory = (() => {
     memoryZoomed = Boolean(zoomed);
     document.body.classList?.toggle?.("memory-zoom", memoryZoomed);
     const zoomBtn = $("chat-memory-zoom");
-    if (zoomBtn) zoomBtn.textContent = memoryZoomed ? "还原尺寸" : "放大查看";
+    if (zoomBtn) zoomBtn.textContent = memoryZoomed ? t("还原尺寸") : t("放大查看");
     const expandBtn = $("chat-memory-expand");
     if (expandBtn) {
       expandBtn.setAttribute("aria-pressed", String(memoryZoomed));
-      expandBtn.title = memoryZoomed ? "退出全屏放大 (Esc)" : "全屏放大画布";
-      expandBtn.setAttribute("aria-label", memoryZoomed ? "退出全屏放大" : "全屏放大画布");
+      expandBtn.title = memoryZoomed ? t("退出全屏放大 (Esc)") : t("全屏放大画布");
+      expandBtn.setAttribute("aria-label", memoryZoomed ? t("退出全屏放大") : t("全屏放大画布"));
     }
     const expandLabel = $("chat-memory-expand-label");
-    if (expandLabel) expandLabel.textContent = memoryZoomed ? "退出放大" : "放大画布";
+    if (expandLabel) expandLabel.textContent = memoryZoomed ? t("退出放大") : t("放大画布");
     if (refit) { pendingZoomFit = true; startCanvas(); fitView(); }
   }
   function bindForms() {
@@ -623,7 +624,7 @@ window.FireflyMemory = (() => {
     $("writing-charter-form").onsubmit = event => { event.preventDefault(); const data = formData(event.target); ["scope_in", "scope_out", "locked_rules"].forEach(key => data[key] = lines(data[key])); data.locked = writingState?.state?.charter?.locked || false; call("writingUpdateCharter", [JSON.stringify(data)], () => { setCharterEditing(false); refreshWriting(); }); };
     $("writing-charter-lock-toggle").onclick = () => {
       const charter = writingState?.state?.charter;
-      if (charter) call("writingUpdateCharter", [JSON.stringify({locked: !charter.locked, reason: "用户切换方向锚锁定状态"})], refreshWriting);
+      if (charter) call("writingUpdateCharter", [JSON.stringify({locked: !charter.locked, reason: t("用户切换方向锚锁定状态")})], refreshWriting);
     };
     const simple = (id, method, transform = value => value) => $(id).onsubmit = event => { event.preventDefault(); call(method, [JSON.stringify(transform(formData(event.target)))], () => { event.target.reset(); const drawer = event.target.closest?.("details.memory-add-drawer"); if (drawer) drawer.open = false; refreshWriting(); }); };
     simple("writing-section-form", "writingUpsertSection", data => { data.order_index = Number(data.order_index || 0); data.required_points = lines(data.required_points); data.planned_evidence = []; return data; });
@@ -633,7 +634,7 @@ window.FireflyMemory = (() => {
       const data = formData(event.target);
       call("writingAuditText", [data.text || "", data.section_key || ""], result => {
         event.target.reset(); refreshWriting();
-        status("writing", `巡检完成，命中 ${(result.result || []).length} 条告警。`);
+        status("writing", t("巡检完成，命中 {count} 条告警。", {count: (result.result || []).length}));
       });
     };
   }
