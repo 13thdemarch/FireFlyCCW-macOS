@@ -181,9 +181,9 @@ def _is_vision_unsupported_error(error: Exception) -> bool:
             "image input is not supported",
             "does not support vision",
             "not a vision model",
-            "不支持图片",
-            "不支持图像",
-            "不支持视觉",
+            "不支持图片",  # i18n: not-user-visible
+            "不支持图像",  # i18n: not-user-visible
+            "不支持视觉",  # i18n: not-user-visible
         )
     )
 
