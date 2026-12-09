@@ -454,3 +454,31 @@ def test_version_bump_leaves_other_toml_sections_alone(tmp_path):
     text = (tmp_path / "pyproject.toml").read_text(encoding="utf-8")
     assert 'version = "0.3.0.post1"' in text
     assert 'version = "9.9.9"' in text
+
+
+def test_fetch_upstream_retries_when_upstream_moved_a_tag(tmp_path):
+    commands: list[list[str]] = []
+
+    def runner(command, cwd, env):
+        commands.append(list(command))
+        if command[1:] == ["fetch", "upstream", "--tags"]:
+            return sync.CommandResult(
+                1, "", "! [rejected] v0.2.0 -> v0.2.0 (would clobber existing tag)"
+            )
+        return sync.CommandResult(0)
+
+    sync.Git(tmp_path, runner=runner).fetch_upstream()
+
+    assert commands[0] == ["git", "fetch", "upstream", "--tags"]
+    assert commands[1] == [
+        "git", "fetch", "--force", "upstream",
+        "+refs/tags/*:refs/tags/*", "+refs/heads/*:refs/remotes/upstream/*",
+    ]
+
+
+def test_fetch_upstream_surfaces_unrelated_failures(tmp_path):
+    def runner(command, cwd, env):
+        return sync.CommandResult(128, "", "Could not resolve host: github.com")
+
+    with pytest.raises(sync.SyncError, match="Could not resolve host"):
+        sync.Git(tmp_path, runner=runner).fetch_upstream()
