@@ -17,6 +17,7 @@ from langchain_core.tools import tool
 from langgraph.errors import GraphInterrupt
 from langgraph.types import interrupt
 
+from .. import platform_support
 from .permissions import SessionPermissionState, classify_command_risk, normalize_prefix
 from .tools import resolve_path
 
@@ -198,21 +199,13 @@ def _run_shell_process(
     except (TypeError, ValueError):
         max_output_bytes = MAX_OUTPUT_BYTES
 
-    if os.name == "nt":
-        script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8; " + command
-        args = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script]
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-        start_new_session = False
-    else:
-        args = ["/bin/sh", "-c", command]
-        creationflags = 0
-        start_new_session = True
+    spec = platform_support.shell_spec(command)
 
     started = time.monotonic()
     proc = subprocess.Popen(
-        args, cwd=str(target_cwd), env=sanitize_env(), stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT, bufsize=0, creationflags=creationflags,
-        start_new_session=start_new_session,
+        spec.argv, cwd=str(target_cwd), env=sanitize_env(), stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, bufsize=0, creationflags=spec.creationflags,
+        start_new_session=spec.start_new_session,
     )
     output = bytearray()
     output_lock = threading.Lock()

@@ -15,6 +15,7 @@ from langchain_core.tools import tool
 from langgraph.errors import GraphInterrupt
 from langgraph.types import interrupt
 
+from .. import platform_support
 from .permissions import SessionPermissionState, classify_command_risk, normalize_prefix
 from .shell import (
     MAX_OUTPUT_BYTES,
@@ -61,21 +62,6 @@ class BackgroundProcessManager:
         self.max_output_bytes = max_output_bytes
         self._lock = threading.Lock()
         self._tasks: dict[str, _BackgroundTask] = {}
-
-    @staticmethod
-    def _command_args(command: str) -> tuple[list[str], int, bool]:
-        if os.name == "nt":
-            prefix = (
-                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
-                "$OutputEncoding = [System.Text.Encoding]::UTF8; "
-            )
-            return (
-                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", prefix + command],
-                getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
-                False,
-            )
-        return ["/bin/sh", "-c", command], 0, True
 
     def _refresh_unlocked(self, task: _BackgroundTask) -> None:
         if task.status != "running":
@@ -171,7 +157,7 @@ class BackgroundProcessManager:
         except (TypeError, ValueError):
             startup_wait = 0.8
 
-        args, creationflags, start_new_session = self._command_args(command)
+        spec = platform_support.shell_spec(command)
         started = time.monotonic()
         with self._lock:
             for existing in self._tasks.values():
@@ -180,14 +166,14 @@ class BackgroundProcessManager:
             if running >= self.max_tasks:
                 raise ValueError(f"后台任务已达到并发上限（{self.max_tasks}）。")
             proc = subprocess.Popen(
-                args,
+                spec.argv,
                 cwd=str(target_cwd),
                 env=sanitize_env(),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 bufsize=0,
-                creationflags=creationflags,
-                start_new_session=start_new_session,
+                creationflags=spec.creationflags,
+                start_new_session=spec.start_new_session,
             )
             task = _BackgroundTask(
                 task_id=uuid4().hex[:12],

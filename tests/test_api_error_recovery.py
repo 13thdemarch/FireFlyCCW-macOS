@@ -318,7 +318,10 @@ class ShellOutputTests(unittest.TestCase):
 
 class PromptAndCssRegressionTests(unittest.TestCase):
     def test_code_prompt_mentions_powershell_and_direct_attachment_analysis(self):
-        self.assertIn("PowerShell", PROMPTS["code"])
+        if os.name == "nt":
+            self.assertIn("PowerShell", PROMPTS["code"])
+        else:
+            self.assertIn("POSIX shell", PROMPTS["code"])
         self.assertIn("附件", PROMPTS["code"])
 
     def test_error_message_css_has_no_left_border(self):
