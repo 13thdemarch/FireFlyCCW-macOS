@@ -21,7 +21,11 @@ from fireflyccw.writing.compliance import audit_academic_compliance
 from .store import ReviewStore
 from ..i18n import tr
 
-SNAPSHOT_NOTICE = tr("目录可编辑文件超过快照上限，部分大文件/超额文件未纳入本次变更审视，但不影响继续写作。")
+
+def _snapshot_notice() -> str:
+    return tr("目录可编辑文件超过快照上限，部分大文件/超额文件未纳入本次变更审视，但不影响继续写作。")
+
+
 MAX_EXPORT_PATHS = 256
 
 
@@ -574,7 +578,7 @@ class ReviewBridge(QObject):
         self.selected_runs[project] = run_id
         self._pending_counts[project] = 0
         label = tr("编程") if self.store(project).mode == "code" else tr("写作")
-        self.notices[project] = tr("正在记录{label} Agent 的文件修改…", label=label) + ("\n" + SNAPSHOT_NOTICE if truncated else "")
+        self.notices[project] = tr("正在记录{label} Agent 的文件修改…", label=label) + ("\n" + _snapshot_notice() if truncated else "")
         self.changed.emit()
         if self.owner.active_project == project:
             self.owner.publish()
@@ -583,8 +587,8 @@ class ReviewBridge(QObject):
     def request_progressed(self, project, run_id, truncated):
         if self.active_runs.get(project) != run_id:
             return
-        if truncated and SNAPSHOT_NOTICE not in self.notices.get(project, ""):
-            self.notices[project] += "\n" + SNAPSHOT_NOTICE
+        if truncated and _snapshot_notice() not in self.notices.get(project, ""):
+            self.notices[project] += "\n" + _snapshot_notice()
         self._pending_counts.pop(project, None)
         self._invalidate_preview(self._stores[project])
         self.changed.emit()
@@ -603,7 +607,7 @@ class ReviewBridge(QObject):
         label = tr("编程") if self.store(project).mode == "code" else tr("写作")
         self.notices[project] = error or tr("本次{label}请求已完成，记录 {count} 个文件的实际变更。", label=label, count=count)
         if truncated:
-            self.notices[project] += "\n" + SNAPSHOT_NOTICE
+            self.notices[project] += "\n" + _snapshot_notice()
         self.changed.emit()
 
     def pending_count(self, project) -> int:
@@ -650,8 +654,8 @@ class ReviewBridge(QObject):
                     store = self.store(project)
                     store.scan_run(run_id)
                     changed = store.last_scan_changed
-                    if store.snapshot_truncated and SNAPSHOT_NOTICE not in previous_notice:
-                        self.notices[project] = previous_notice + "\n" + SNAPSHOT_NOTICE
+                    if store.snapshot_truncated and _snapshot_notice() not in previous_notice:
+                        self.notices[project] = previous_notice + "\n" + _snapshot_notice()
                 except (ValueError, OSError) as error:
                     self.notices[project] = str(error)
                 if changed or self.notices.get(project, "") != previous_notice:

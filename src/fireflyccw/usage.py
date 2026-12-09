@@ -42,9 +42,9 @@ def _location(row):
     title = row["conversation_title"] or tr("新对话")
     label = tr("聊天 · {title}", title=title)
     if row["mode"] == "writing":
-        label = tr("写作 · {value1} / {title}", value1=row['project_name'] or '新项目', title=title)
+        label = tr("写作 · {value1} / {title}", value1=row['project_name'] or tr("新项目"), title=title)
     elif row["mode"] == "code":
-        label = tr("编程 · {value1} / {title}", value1=row['project_name'] or '新代码项目', title=title)
+        label = tr("编程 · {value1} / {title}", value1=row['project_name'] or tr("新代码项目"), title=title)
     return label + (tr("（上下文压缩）") if row["source"] == "compaction" else "")
 
 
@@ -128,7 +128,7 @@ class TokenUsageStore:
             with conn:
                 yield conn
 
-    def record(self, *, mode="chat", source="model", model=tr("未知模型"), provider="",
+    def record(self, *, mode="chat", source="model", model="", provider="",
                project_id="", project_name="", conversation_id="", conversation_title="",
                input_tokens=0, output_tokens=0, total_tokens=0, estimated=False,
                timestamp: datetime | None = None):

@@ -41,7 +41,9 @@ class MemoryBridge(QObject):
         return cls._json({"ok": False, "error": str(error)})
 
     @staticmethod
-    def _parse_object(payload_json, error_message=tr("请求数据必须是 JSON 对象。")):
+    def _parse_object(payload_json, error_message=None):
+        if error_message is None:
+            error_message = tr("请求数据必须是 JSON 对象。")
         payload = json.loads(payload_json or "{}")
         if not isinstance(payload, dict):
             raise ValueError(error_message)

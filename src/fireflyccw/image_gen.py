@@ -54,10 +54,10 @@ _FIREFLY_ENGLISH_CHAR_RE = re.compile(
 
 def _is_firefly_character_prompt(prompt: str, caption: str = "", *, subject: str = "") -> bool:
     subj = str(subject or "").strip().lower()
-    if subj in {"firefly", tr("流萤"), "hsr_firefly"}:
+    if subj in {"firefly", "流萤", "hsr_firefly"}:  # i18n: not-user-visible — sentinel keyword
         return True
     combined = f"{prompt or ''}\n{caption or ''}"
-    if tr("流萤") in combined:
+    if "流萤" in combined:  # i18n: not-user-visible — sentinel keyword
         return True
     return bool(_FIREFLY_ENGLISH_CHAR_RE.search(combined))
 

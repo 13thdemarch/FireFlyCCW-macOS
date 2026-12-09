@@ -65,7 +65,7 @@ def _validate_value(value, label):
 # i18n: not-user-visible — prompt/tool-layer text.
 def _choice(value, allowed, label):
     if value and value not in allowed:
-        raise ValueError(tr("{label} 必须为 {value2}。", label=label, value2='、'.join(sorted(allowed))))
+        raise ValueError(tr("{label} 必须为 {value2}。", label=label, value2=tr("、").join(sorted(allowed))))
 
 
 # i18n: not-user-visible — prompt/tool-layer text.

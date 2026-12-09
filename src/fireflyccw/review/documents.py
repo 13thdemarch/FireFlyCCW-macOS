@@ -171,7 +171,8 @@ def parse_docx(data, *, allow_empty=False):
         if not address.startswith("/body/") or not text.strip():
             continue
         style = node.get("format", {}).get("styleId", node.get("style", ""))
-        is_heading = bool(re.search(tr("heading|标题"), style, re.I))
+        # i18n: not-user-visible — technical matcher
+        is_heading = bool(re.search(r"heading|标题", style, re.I))
         if is_heading:
             heading = text
         units.append({

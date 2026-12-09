@@ -78,7 +78,7 @@ def audit_academic_compliance(files_root:Path,target_path:str='/',*,citation_sty
             if units.search(line): issues.append(_issue(rel(p),no,'info','unit_number',tr("数值与单位之间缺少空格。"),raw,tr("在数值与单位之间保留一个空格，例如 10 ms。")))
             if re.search(r'\bp\s*[<=>]\s*0?\.\d+',line,re.I): issues.append(_issue(rel(p),no,'info','unit_number',tr("统计 p 值建议统一格式并说明检验。"),raw,tr("统一使用斜体 p、比较符号和小数位，并在方法中说明检验。")))
             for phrase,suggestion in cliches.items():
-                if phrase.lower() in line.lower(): issues.append(_issue(rel(p),no,'info','ai_cliche',tr("检测到模板化或夸大表达：")+phrase+'。',raw,suggestion))
+                if phrase.lower() in line.lower(): issues.append(_issue(rel(p),no,'info','ai_cliche',tr("检测到模板化或夸大表达：{value}。", value=phrase),raw,suggestion))
         for idx,masked in enumerate(lines):
             raw=rawlines[idx] if idx<len(rawlines) else masked
             m=re.match(r'^\s*(#{1,6})\s+(.+?)\s*$',masked)

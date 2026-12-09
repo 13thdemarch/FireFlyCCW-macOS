@@ -73,24 +73,26 @@ from fireflyccw.usage import TokenUsageStore
 logger = logging.getLogger(__name__)
 
 AVATAR_PNG = Path(__file__).resolve().parent / "conversation" / "web" / "assets" / "firefly_avatar.png"
+# i18n: not-user-visible — catalogue keys, translated where the menu renders them.
 MOOD_ITEMS = [
-    (tr("默认"), "idle"),
-    (tr("开心"), "happy"),
-    (tr("思考"), "thinking"),
-    (tr("难受"), "sad"),
-    (tr("生气"), "angry"),
-    (tr("鄙夷"), "disdain"),
-    (tr("哭泣"), "cry"),
-    (tr("流汗"), "sweat"),
-    (tr("呆愣"), "blank"),
-    (tr("猫耳"), "cat"),
-    (tr("墨镜"), "sunglasses"),
+    ("默认", "idle"),
+    ("开心", "happy"),
+    ("思考", "thinking"),
+    ("难受", "sad"),
+    ("生气", "angry"),
+    ("鄙夷", "disdain"),
+    ("哭泣", "cry"),
+    ("流汗", "sweat"),
+    ("呆愣", "blank"),
+    ("猫耳", "cat"),
+    ("墨镜", "sunglasses"),
 ]
+# i18n: not-user-visible — catalogue keys, translated where the menu renders them.
 ACTION_ITEMS = [
-    (tr("点燃星海"), "ignite"),
-    (tr("笑一笑"), "smile"),
-    (tr("一起看"), "watch"),
-    (tr("很可爱"), "cute"),
+    ("点燃星海", "ignite"),
+    ("笑一笑", "smile"),
+    ("一起看", "watch"),
+    ("很可爱", "cute"),
 ]
 PERSISTENT_MOODS = frozenset({"idle", "thinking", "cat", "sunglasses"})
 ACTION_RESET_MS = {
@@ -531,7 +533,7 @@ class FireflyDesktopMenu(QWidget):
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(3)
             for label, mood in items[start:start + columns]:
-                btn = QPushButton(label, tray)
+                btn = QPushButton(tr(label), tray)
                 btn.setObjectName("menuChip")
                 btn.setFixedHeight(26)
                 btn.setProperty("active", mood == self.owner.current_mood)
@@ -545,7 +547,7 @@ class FireflyDesktopMenu(QWidget):
 
     @staticmethod
     def _mood_label(mood: str) -> str:
-        return {mood: label for label, mood in MOOD_ITEMS + ACTION_ITEMS}.get(mood, "")
+        return tr({mood: label for label, mood in MOOD_ITEMS + ACTION_ITEMS}.get(mood, ""))
 
     @staticmethod
     def _divider(parent) -> QFrame:
@@ -1151,7 +1153,7 @@ class FireflySpeechBubble(QWidget):
         self._waiting = False
         self.refresh_theme()
         safe_message = html.escape(message).replace("\n", "<br/>")
-        echo = tr("<div style=\"color: #92a29f; font-size: 11px;\">你：{value1}</div>", value1=html.escape(self._pending_user_text)) if user_echo else ""
+        echo = tr("<div style=\"color: #92a29f; font-size: 11px;\">你：{value1}</div>", value1=html.escape(user_echo)) if user_echo else ""
         self.body.setText(echo + f'<div style="line-height: 138%;">{safe_message}</div>')
         width = self._message_width(message)
         self._set_topic(topic, width)
@@ -1295,7 +1297,7 @@ class FireflySpeechBubble(QWidget):
         self._message = message
         self._waiting = False
         self._quick_replies = list(quick_replies or [])[:3]
-        echo = tr("<div style=\"color: #92a29f; font-size: 11px;\">你：{value1}</div>", value1=html.escape(self._pending_user_text)) if user_echo else ""
+        echo = tr("<div style=\"color: #92a29f; font-size: 11px;\">你：{value1}</div>", value1=html.escape(user_echo)) if user_echo else ""
         self.body.setText(echo + f'<div style="line-height: 138%;">{html.escape(message).replace(chr(10), "<br/>")}</div>')
         self.reply_input.setEnabled(True)
         self.send_reply_btn.setEnabled(True)
@@ -1314,7 +1316,7 @@ class FireflySpeechBubble(QWidget):
     def set_status(self, status: str, user_echo: str = ""):
         if not self._message:
             return
-        echo = tr("<div style=\"color: #92a29f; font-size: 11px;\">你：{value1}</div>", value1=html.escape(self._pending_user_text)) if user_echo else ""
+        echo = tr("<div style=\"color: #92a29f; font-size: 11px;\">你：{value1}</div>", value1=html.escape(user_echo)) if user_echo else ""
         self.body.setText(
             echo + f'<div style="line-height: 138%;">{html.escape(self._message).replace(chr(10), "<br/>")}</div>'
             f'<div style="color: #92a29f; font-size: 10px; margin-top: 4px;">{html.escape(status)}</div>'

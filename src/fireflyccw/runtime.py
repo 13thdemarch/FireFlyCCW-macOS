@@ -226,14 +226,13 @@ def _session_attachment_pdfs(data_root, session, records):
     return result
 
 
-# i18n: not-user-visible — prompt/tool-layer text.
 def identifier(value: str) -> str:
     """Use portable directory identifiers, including on Windows."""
     value = value.lower()
     reserved = {"con", "prn", "aux", "nul"}
     reserved.update(f"{prefix}{i}" for prefix in ("com", "lpt") for i in range(1, 10))
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", value) or value in reserved:
-        raise ValueError("项目/会话名需为 1–64 位英文字母、数字、下划线或短横线，不能使用 Windows 保留名称。")
+        raise ValueError(tr("项目/会话名需为 1–64 位英文字母、数字、下划线或短横线，不能使用 Windows 保留名称。"))
     return value
 
 
@@ -529,7 +528,6 @@ _DEEP_REASONING_MODEL = re.compile(
 )
 
 
-# i18n: not-user-visible — prompt/tool-layer text.
 def make_model(mode: str, *, settings=None, timeout=None, max_retries=2,
                max_tokens=None, reasoning_effort=None):
     settings = _model_settings(mode, settings)
@@ -541,11 +539,11 @@ def make_model(mode: str, *, settings=None, timeout=None, max_retries=2,
         or settings.get("FIREFLY_CODE_MODEL", "").strip()
     )
     if provider not in {"openai", "anthropic"}:
-        raise ValueError("FIREFLY_PROVIDER 目前支持 openai 或 anthropic。")
+        raise ValueError(tr("FIREFLY_PROVIDER 目前支持 openai 或 anthropic。"))
     key_name = "OPENAI_API_KEY" if provider == "openai" else "ANTHROPIC_API_KEY"
     key = settings.get(key_name, "").strip()
     if not model_name or not key:
-        raise ValueError("请在设置 → API 与模型中填写模型名称和 API 密钥。")
+        raise ValueError(tr("请在设置 → API 与模型中填写模型名称和 API 密钥。"))
     base_name = "OPENAI_BASE_URL" if provider == "openai" else "ANTHROPIC_BASE_URL"
     base_url = settings.get(base_name, "").strip()
     deep_model = bool(reasoning_effort or _DEEP_REASONING_MODEL.search(model_name))
@@ -591,7 +589,7 @@ def make_model(mode: str, *, settings=None, timeout=None, max_retries=2,
             kwargs["reasoning_effort"] = reasoning_effort
         system_role = settings.get("FIREFLY_OPENAI_SYSTEM_ROLE", "system").strip() or "system"
         if system_role not in {"system", "developer"}:
-            raise ValueError("FIREFLY_OPENAI_SYSTEM_ROLE 需为 system 或 developer。")
+            raise ValueError(tr("FIREFLY_OPENAI_SYSTEM_ROLE 需为 system 或 developer。"))
         if system_role == "developer":
             kwargs["use_responses_api"] = False
         return FireflyChatOpenAI(**kwargs, system_role=system_role)
@@ -600,7 +598,6 @@ def make_model(mode: str, *, settings=None, timeout=None, max_retries=2,
     return ChatAnthropic(**kwargs)
 
 
-# i18n: not-user-visible — prompt/tool-layer text.
 @contextmanager
 def open_agent(
     mode: str,

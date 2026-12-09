@@ -20,7 +20,7 @@ MAX_ATTACHMENT_SIZE = 50 * 1024 * 1024
 MODES = ("chat", "writing", "code")
 PROJECT_MODES = frozenset({"writing", "code"})
 DESKTOP_COMPANION_KIND = "desktop_companion"
-DESKTOP_COMPANION_TITLE = tr("桌面互动")
+DESKTOP_COMPANION_TITLE = "桌面互动"  # i18n: not-user-visible — catalogue key, translated at use
 
 
 class ConversationStore:
@@ -167,7 +167,8 @@ class ConversationStore:
         if existing and existing["id"] != project_id:
             raise ValueError(tr("该文件夹已绑定其他项目，请打开已有项目。"))
         name = item["name"]
-        if rename and (name in {tr("新项目"), tr("新代码项目"), tr("新的写作"), ""} or
+        # i18n: not-user-visible — stored default project names, not display copy.
+        if rename and (name in {"新项目", "新代码项目", "新的写作", ""} or
                        (item["workspace_path"] and Path(item["workspace_path"]).name == name)):
             name = resolved.name
         with self.db:
@@ -294,7 +295,7 @@ class ConversationStore:
     def get_or_create_desktop_companion(self) -> str:
         item = self.find_desktop_companion()
         return item["id"] if item else self.create(
-            "chat", title=DESKTOP_COMPANION_TITLE, kind=DESKTOP_COMPANION_KIND
+            "chat", title=tr(DESKTOP_COMPANION_TITLE), kind=DESKTOP_COMPANION_KIND
         )
 
     def list(self, mode: str | None = None, archived: bool = False) -> list[dict]:

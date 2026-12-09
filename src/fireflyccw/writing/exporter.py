@@ -64,7 +64,8 @@ def _natural_key(path: Path):
         raw = chapter.group(1)
         number = int(raw) if raw.isdigit() else _cn_number(raw)
         return (1, number if number is not None else 999999, _natural_parts(text))
-    special = next((0 for name in (tr("序章"), tr("楔子"), tr("前言"), tr("序言")) if name in text), None)
+    # i18n: not-user-visible — manuscript leading-section filenames.
+    special = next((0 for name in ("序章", "楔子", "前言", "序言") if name in text), None)
     if special is not None:
         return (0, 0, _natural_parts(text))
     return (2, 0, _natural_parts(text))

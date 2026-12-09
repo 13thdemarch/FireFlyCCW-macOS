@@ -197,7 +197,7 @@ def _text_changes(hunks):
                             "location": tr("第 {value1}–{value2} 行", value1=hunk['after_start'], value2=hunk['after_end'] or hunk['after_start'])})
         elif hunk["kind"] == "deleted":
             changes.append({"kind": "deleted", "before": old, "after": "",
-                            "location": tr("第 {value1}–{value2} 行", value1=hunk['after_start'], value2=hunk['after_end'] or hunk['after_start'])})
+                            "location": tr("第 {value1}–{value2} 行", value1=hunk['before_start'], value2=hunk['before_end'] or hunk['before_start'])})
         else:
             changes.append({"kind": "modified", "before": old, "after": new,
                             "location": tr("第 {value1}–{value2} 行 → 第 {value3}–{value4} 行", value1=hunk['before_start'], value2=hunk['before_end'], value3=hunk['after_start'], value4=hunk['after_end'])})
@@ -351,8 +351,9 @@ def _format_label(props):
             if key == "jc":
                 text = {"both": tr("两端对齐"), "center": tr("居中"), "left": tr("左对齐"), "right": tr("右对齐")}.get(text, text)
             parts.append(f"{attributes.get(attr, attr)} {text}".strip())
-        labels.append(f"{names.get(key, key)}：{', '.join(parts) if parts else tr("开启")}")
-    return "；".join(dict.fromkeys(labels)) or tr("沿用样式默认格式")
+        labels.append(tr("{label}：{value}", label=names.get(key, key),
+                         value=', '.join(parts) if parts else tr("开启")))
+    return tr("；").join(dict.fromkeys(labels)) or tr("沿用样式默认格式")
 
 
 class ReviewStore:
@@ -931,7 +932,8 @@ class ReviewStore:
                 db.execute("INSERT INTO attachment_imports(source_id,path) VALUES (?,?)", (source_id, relative))
         return relative
 
-    def begin_run(self, label=tr("写作请求")):
+    def begin_run(self, label=None):
+        label = label or tr("写作请求")
         run_id = uuid4().hex
         self.snapshot_truncated = False
         entries, _ = self._snapshot_entries()
@@ -1017,7 +1019,7 @@ class ReviewStore:
             parts.append(tr("文本变更 {added} 处增加、{deleted} 处删除", added=added, deleted=deleted))
         if format_changes:
             parts.append(tr("排版/格式变更 {value1} 处", value1=len(format_changes)))
-        return "；".join(parts) or tr("文件内容无变化")
+        return tr("；").join(parts) or tr("文件内容无变化")
 
     def scan_run(self, run_id, *, include_payload=True, only_path=None):
         self.last_scan_changed = False
