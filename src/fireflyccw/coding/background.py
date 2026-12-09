@@ -45,6 +45,7 @@ class _BackgroundTask:
     ended: float | None = None
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 class BackgroundProcessManager:
     """Thread-safe, session-scoped manager for bounded background processes."""
 
@@ -274,6 +275,7 @@ class BackgroundProcessManager:
                 continue
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _format_result(result: dict, *, include_output: bool = True) -> str:
     text = (
         f"任务：{result['task_id']}\n"
@@ -290,6 +292,7 @@ def _format_result(result: dict, *, include_output: bool = True) -> str:
     return text
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def background_shell_tools(
     workspace_root: Path,
     *,

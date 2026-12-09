@@ -44,6 +44,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --locked --extra dev --extra macos
       - run: uv run --locked python scripts/check_package.py --source-root .
+      - run: uv run --locked python scripts/check_i18n.py
       - run: uv run --locked fireflyccw check
       - name: Test platform and macOS native support
         run: >

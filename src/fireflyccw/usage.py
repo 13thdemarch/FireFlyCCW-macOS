@@ -12,6 +12,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QMetaObject, QObject, QThread, Qt, Signal, Slot
 from shiboken6 import isValid
+from .i18n import tr
 
 logger = logging.getLogger(__name__)
 _INIT_CACHE_LOCK = threading.Lock()
@@ -37,14 +38,14 @@ def _totals(rows):
 
 def _location(row):
     if row["source"] == "desktop_companion":
-        return "桌面角色 · 屏幕陪伴"
-    title = row["conversation_title"] or "新对话"
-    label = f"聊天 · {title}"
+        return tr("桌面角色 · 屏幕陪伴")
+    title = row["conversation_title"] or tr("新对话")
+    label = tr("聊天 · {title}", title=title)
     if row["mode"] == "writing":
-        label = f"写作 · {row['project_name'] or '新项目'} / {title}"
+        label = tr("写作 · {value1} / {title}", value1=row['project_name'] or tr("新项目"), title=title)
     elif row["mode"] == "code":
-        label = f"编程 · {row['project_name'] or '新代码项目'} / {title}"
-    return label + ("（上下文压缩）" if row["source"] == "compaction" else "")
+        label = tr("编程 · {value1} / {title}", value1=row['project_name'] or tr("新代码项目"), title=title)
+    return label + (tr("（上下文压缩）") if row["source"] == "compaction" else "")
 
 
 class _IntegerSum:
@@ -127,7 +128,7 @@ class TokenUsageStore:
             with conn:
                 yield conn
 
-    def record(self, *, mode="chat", source="model", model="未知模型", provider="",
+    def record(self, *, mode="chat", source="model", model="", provider="",
                project_id="", project_name="", conversation_id="", conversation_title="",
                input_tokens=0, output_tokens=0, total_tokens=0, estimated=False,
                timestamp: datetime | None = None):
@@ -144,7 +145,7 @@ class TokenUsageStore:
                     input_tokens, output_tokens, total_tokens, estimated
                 ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, (ts.isoformat(timespec="seconds"), ts.strftime("%Y-%m-%d"), ts.hour,
-                  _name(mode), _name(source), _name(model) or "未知模型", _name(provider),
+                  _name(mode), _name(source), _name(model) or tr("未知模型"), _name(provider),
                   _name(project_id), _name(project_name), _name(conversation_id),
                   _name(conversation_title), incoming, outgoing, total, int(bool(estimated))))
 
@@ -158,9 +159,9 @@ class TokenUsageStore:
         today = datetime.now().astimezone().date()
         year, month = year or today.year, month or today.month
         if not isinstance(year, int) or not 1970 <= year <= 2100:
-            raise ValueError("年份须在 1970–2100 之间。")
+            raise ValueError(tr("年份须在 1970–2100 之间。"))
         if not isinstance(month, int) or not 1 <= month <= 12:
-            raise ValueError("月份须在 1–12 之间。")
+            raise ValueError(tr("月份须在 1–12 之间。"))
         first_weekday, length = calendar.monthrange(year, month)
         prefix = f"{year:04d}-{month:02d}"
         with self._connect() as conn:
@@ -199,7 +200,7 @@ class TokenUsageStore:
 
     def day_detail(self, date_str: str) -> dict:
         if not isinstance(date_str, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_str):
-            raise ValueError("日期须为 YYYY-MM-DD。")
+            raise ValueError(tr("日期须为 YYYY-MM-DD。"))
         date.fromisoformat(date_str)
         token_keys = ("input_tokens", "output_tokens", "total_tokens")
         sums = ", ".join(f"SUM({key}) {key}" for key in token_keys) + ", COUNT(*) calls"
@@ -272,7 +273,7 @@ class TokenUsageStore:
 
         periods = []
         for index, (key, label) in enumerate((
-            ("night", "凌晨"), ("morning", "上午"), ("afternoon", "下午"), ("evening", "晚上"),
+            ("night", tr("凌晨")), ("morning", tr("上午")), ("afternoon", tr("下午")), ("evening", tr("晚上")),
         )):
             start = index * 6
             span = f"{start:02d}–{start + 6:02d}"
@@ -321,7 +322,7 @@ class UsageBridge(QObject):
         try:
             result = {"ok": True, **method(*args)}
         except (sqlite3.Error, OSError, ValueError, TypeError):
-            result = {"ok": False, "error": "无法读取 Token 统计，请检查日期或本地数据目录。"}
+            result = {"ok": False, "error": tr("无法读取 Token 统计，请检查日期或本地数据目录。")}
         return json.dumps(result, ensure_ascii=False)
 
     @Slot(int, int, result=str)

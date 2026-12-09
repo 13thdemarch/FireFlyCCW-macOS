@@ -13,13 +13,20 @@ from uuid import uuid4
 
 from fireflyccw.thinking import bounded_thinking
 from fireflyccw.storage_cache import clean_figures, read_cache_policy
+from ..i18n import tr
 
 
 MAX_ATTACHMENT_SIZE = 50 * 1024 * 1024
 MODES = ("chat", "writing", "code")
 PROJECT_MODES = frozenset({"writing", "code"})
 DESKTOP_COMPANION_KIND = "desktop_companion"
-DESKTOP_COMPANION_TITLE = "桌面互动"
+DESKTOP_COMPANION_TITLE = "桌面互动"  # i18n: not-user-visible — catalogue key, translated at use
+
+
+def _default_project_names() -> set[str]:
+    """Stored placeholder names that a workspace binding may replace."""
+    # i18n: not-user-visible — stored default project names, not display copy.
+    return {tr("新项目"), tr("新代码项目"), "新的写作", ""}
 
 
 class ConversationStore:
@@ -106,17 +113,17 @@ class ConversationStore:
     def validate_workspace_dir(path: str | Path) -> Path:
         raw = str(path or "").strip()
         if not raw:
-            raise ValueError("请选择有效的本地项目文件夹。")
+            raise ValueError(tr("请选择有效的本地项目文件夹。"))
         resolved = Path(raw).expanduser().resolve()
         if resolved == resolved.parent:
-            raise ValueError("不能直接将磁盘根目录作为写作项目文件夹，请创建或选择子文件夹。")
+            raise ValueError(tr("不能直接将磁盘根目录作为写作项目文件夹，请创建或选择子文件夹。"))
         if not resolved.exists() or not resolved.is_dir():
-            raise ValueError("所选项目文件夹不存在或不是有效目录。")
+            raise ValueError(tr("所选项目文件夹不存在或不是有效目录。"))
         return resolved
 
     def create_project(self, *, name=None, workspace_path=None, mode="writing") -> dict:
         if mode not in PROJECT_MODES:
-            raise ValueError("未知模式")
+            raise ValueError(tr("未知模式"))
         workspace = ""
         if workspace_path is not None:
             resolved = self.validate_workspace_dir(workspace_path)
@@ -129,18 +136,18 @@ class ConversationStore:
         with self.db:
             self.db.execute("INSERT INTO projects(id,name,workspace_path,mode) VALUES (?,?,?,?)",
                             (key, (name or "").strip() or (
-                                "新代码项目" if mode == "code" else "新项目"), workspace, mode))
+                                tr("新代码项目") if mode == "code" else tr("新项目")), workspace, mode))
         return self.get_project(key)
 
     def get_project(self, project_id: str) -> dict:
         row = self.db.execute("SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
         if row is None:
-            raise ValueError("项目不存在")
+            raise ValueError(tr("项目不存在"))
         return dict(row)
 
     def list_projects(self, *, archived=False, mode="writing") -> list[dict]:
         if mode is not None and mode not in PROJECT_MODES:
-            raise ValueError("未知模式")
+            raise ValueError(tr("未知模式"))
         return [dict(row) for row in self.db.execute(
             "SELECT * FROM projects WHERE archived=?"
             + (" AND mode=?" if mode is not None else "")
@@ -164,9 +171,9 @@ class ConversationStore:
         resolved = self.validate_workspace_dir(workspace_path)
         existing = self.find_project_by_workspace(resolved, mode=item["mode"])
         if existing and existing["id"] != project_id:
-            raise ValueError("该文件夹已绑定其他项目，请打开已有项目。")
+            raise ValueError(tr("该文件夹已绑定其他项目，请打开已有项目。"))
         name = item["name"]
-        if rename and (name in {"新项目", "新代码项目", "新的写作", ""} or
+        if rename and (name in _default_project_names() or
                        (item["workspace_path"] and Path(item["workspace_path"]).name == name)):
             name = resolved.name
         with self.db:
@@ -209,28 +216,28 @@ class ConversationStore:
             for key in keys:
                 self._remove_attachment_dir(key)
         except (OSError, ValueError) as error:
-            raise ValueError("项目记录已删除，但内部文件清理失败，请手动检查数据目录。") from error
+            raise ValueError(tr("项目记录已删除，但内部文件清理失败，请手动检查数据目录。")) from error
 
     def create(self, mode: str, *, title: str | None = None,
                workspace_path: str | Path | None = None, project_id: str | None = None,
                kind: str = "") -> str:
         if mode not in MODES:
-            raise ValueError("未知模式")
+            raise ValueError(tr("未知模式"))
         kind = str(kind or "") if mode == "chat" else ""
         workspace = ""
         if mode in PROJECT_MODES:
             project = self.get_project(project_id) if project_id else self.create_project(
                 workspace_path=workspace_path, mode=mode)
             if project["mode"] != mode:
-                raise ValueError("项目模式与会话模式不一致。")
+                raise ValueError(tr("项目模式与会话模式不一致。"))
             project_id, workspace = project["id"], project["workspace_path"]
         else:
             if workspace_path is not None:
-                raise ValueError("仅写作模式支持绑定本地项目文件夹。")
+                raise ValueError(tr("仅写作模式支持绑定本地项目文件夹。"))
             project_id = ""
         key = uuid4().hex
         label = " ".join(str(title or "").split()).strip()[:36] or (
-            "新对话" if mode == "chat" else "新会话"
+            tr("新对话") if mode == "chat" else tr("新会话")
         )
         with self.db:
             self.db.execute(
@@ -245,7 +252,7 @@ class ConversationStore:
     def set_workspace(self, key: str, workspace_path: str | Path, *, rename: bool = True) -> dict:
         item = self.get(key)
         if item["mode"] not in PROJECT_MODES:
-            raise ValueError("仅写作模式支持绑定本地项目文件夹。")
+            raise ValueError(tr("仅写作模式支持绑定本地项目文件夹。"))
         self.set_project_workspace(item["project_id"], workspace_path, rename=rename)
         return self.get(key)
 
@@ -266,14 +273,14 @@ class ConversationStore:
     def get(self, key: str) -> dict:
         row = self.db.execute("SELECT * FROM conversations WHERE id=?", (key,)).fetchone()
         if row is None:
-            raise ValueError("会话不存在")
+            raise ValueError(tr("会话不存在"))
         return dict(row)
 
     def rename(self, key: str, title: str) -> dict:
         self.get(key)
         cleaned = " ".join(str(title or "").split()).strip()[:36]
         if not cleaned:
-            raise ValueError("会话标题不能为空。")
+            raise ValueError(tr("会话标题不能为空。"))
         with self.db:
             self.db.execute(
                 "UPDATE conversations SET title=?, custom_title=1 WHERE id=?",
@@ -293,7 +300,7 @@ class ConversationStore:
     def get_or_create_desktop_companion(self) -> str:
         item = self.find_desktop_companion()
         return item["id"] if item else self.create(
-            "chat", title=DESKTOP_COMPANION_TITLE, kind=DESKTOP_COMPANION_KIND
+            "chat", title=tr(DESKTOP_COMPANION_TITLE), kind=DESKTOP_COMPANION_KIND
         )
 
     def list(self, mode: str | None = None, archived: bool = False) -> list[dict]:
@@ -301,7 +308,7 @@ class ConversationStore:
         params: list[object] = [int(archived)]
         if mode is not None:
             if mode not in MODES:
-                raise ValueError("未知模式")
+                raise ValueError(tr("未知模式"))
             clauses.append("mode=?")
             params.append(mode)
         query = (
@@ -313,13 +320,13 @@ class ConversationStore:
 
     def _conversation_dir(self, mode: str, key: str) -> Path:
         if mode not in MODES:
-            raise ValueError("未知模式")
+            raise ValueError(tr("未知模式"))
         parent = (self.root / mode).resolve()
         if (parent / key).is_symlink() or (parent / key).is_junction():
-            raise ValueError("会话目录不能是符号链接或目录联接")
+            raise ValueError(tr("会话目录不能是符号链接或目录联接"))
         target = (parent / key).resolve()
         if target == parent or parent not in target.parents:
-            raise ValueError("会话目录路径无效")
+            raise ValueError(tr("会话目录路径无效"))
         return target
 
     def _remove_conversation_dir(self, mode: str, key: str) -> None:
@@ -327,20 +334,20 @@ class ConversationStore:
         if not target.exists():
             return
         if not target.is_dir():
-            raise ValueError("会话目录不是文件夹")
+            raise ValueError(tr("会话目录不是文件夹"))
         shutil.rmtree(target)
 
     def _remove_attachment_dir(self, key: str) -> None:
         parent = self.attachments_root.resolve()
         if (parent / key).is_symlink() or (parent / key).is_junction():
-            raise ValueError("附件目录不能是符号链接或目录联接")
+            raise ValueError(tr("附件目录不能是符号链接或目录联接"))
         target = (parent / key).resolve()
         if target == parent or parent not in target.parents:
-            raise ValueError("附件目录路径无效")
+            raise ValueError(tr("附件目录路径无效"))
         if not target.exists():
             return
         if not target.is_dir():
-            raise ValueError("附件目录不是文件夹")
+            raise ValueError(tr("附件目录不是文件夹"))
         shutil.rmtree(target)
 
     def archive(self, key: str) -> None:
@@ -371,7 +378,7 @@ class ConversationStore:
                 self._remove_conversation_dir(item["mode"], key)
             self._remove_attachment_dir(key)
         except (OSError, ValueError) as error:
-            raise ValueError("会话记录已删除，但文件清理失败，请手动检查数据目录。") from error
+            raise ValueError(tr("会话记录已删除，但文件清理失败，请手动检查数据目录。")) from error
 
     def messages(self, key: str) -> list[dict]:
         messages = []
@@ -404,7 +411,7 @@ class ConversationStore:
     @staticmethod
     def _display_name(source: Path) -> str:
         name = source.name.replace("\x00", "").strip()
-        return name[:240] or "未命名文件"
+        return name[:240] or tr("未命名文件")
 
     @staticmethod
     def _stored_name(attachment_id: str, name: str) -> str:
@@ -419,27 +426,27 @@ class ConversationStore:
     def _prepare_attachment_dir(self, key: str, stored_name: str) -> tuple[Path, Path]:
         parent = self.attachments_root.resolve()
         if self._is_link(self.attachments_root):
-            raise ValueError("附件目录不能是符号链接或目录联接")
+            raise ValueError(tr("附件目录不能是符号链接或目录联接"))
         raw_dir = parent / key
         if self._is_link(raw_dir):
-            raise ValueError("附件目录不能是符号链接或目录联接")
+            raise ValueError(tr("附件目录不能是符号链接或目录联接"))
         target_dir = raw_dir.resolve()
         if target_dir == parent or parent not in target_dir.parents:
-            raise ValueError("附件目录路径无效")
+            raise ValueError(tr("附件目录路径无效"))
         target_dir.mkdir(parents=True, exist_ok=True)
         target = target_dir / stored_name
         if self._is_link(target) or target.parent != target_dir:
-            raise ValueError("附件文件路径无效")
+            raise ValueError(tr("附件文件路径无效"))
         return target_dir, target
 
     def add_attachment(self, key: str, source_path: str | Path) -> dict:
         self.get(key)
         source = Path(source_path).expanduser().resolve(strict=True)
         if not source.is_file():
-            raise ValueError("只能上传文件，不能上传文件夹。")
+            raise ValueError(tr("只能上传文件，不能上传文件夹。"))
         size = source.stat().st_size
         if size > MAX_ATTACHMENT_SIZE:
-            raise ValueError("单个文件不能超过 50 MB。")
+            raise ValueError(tr("单个文件不能超过 50 MB。"))
         attachment_id = uuid4().hex
         name = self._display_name(source)
         stored_name = self._stored_name(attachment_id, name)
@@ -467,11 +474,11 @@ class ConversationStore:
         self, key: str, name: str, data: bytes, mime: str | None = None
     ) -> dict:
         self.get(key)
-        name = str(name or "未命名文件")
+        name = str(name or tr("未命名文件"))
         if not data:
-            raise ValueError("粘贴的文件内容为空。")
+            raise ValueError(tr("粘贴的文件内容为空。"))
         if len(data) > MAX_ATTACHMENT_SIZE:
-            raise ValueError("单个文件不能超过 50 MB。")
+            raise ValueError(tr("单个文件不能超过 50 MB。"))
         mime = mime or mimetypes.guess_type(name)[0] or "application/octet-stream"
         image_suffixes = {
             "image/png": ".png",
@@ -509,15 +516,15 @@ class ConversationStore:
             (attachment_id, key),
         ).fetchone()
         if row is None:
-            raise ValueError("附件不存在。")
+            raise ValueError(tr("附件不存在。"))
         target = (self.attachments_root / key / row["stored_name"]).resolve()
         folder = (self.attachments_root / key).resolve()
         if folder not in target.parents:
-            raise ValueError("附件路径无效。")
+            raise ValueError(tr("附件路径无效。"))
         try:
             target.unlink(missing_ok=True)
         except OSError as error:
-            raise ValueError("附件文件删除失败，请检查文件是否被其他程序占用。") from error
+            raise ValueError(tr("附件文件删除失败，请检查文件是否被其他程序占用。")) from error
         with self.db:
             self.db.execute(
                 "DELETE FROM attachments WHERE id=? AND conversation_id=?",
@@ -578,7 +585,7 @@ class ConversationStore:
                 (message_id, key),
             )
             if first and item.get("kind") != DESKTOP_COMPANION_KIND and not item.get("custom_title"):
-                title = text or next((a["name"] for a in self.attachments(key)), "附件")
+                title = text or next((a["name"] for a in self.attachments(key)), tr("附件"))
                 self.db.execute("UPDATE conversations SET title=? WHERE id=?", (" ".join(title.split())[:24], key))
             self.db.execute("UPDATE conversations SET updated_at=strftime('%Y-%m-%dT%H:%M:%f','now') WHERE id=?", (key,))
             if item["project_id"]:
@@ -588,7 +595,7 @@ class ConversationStore:
 
     def set_message_status(self, key: str, message_id: int, status: str):
         if status not in {"sending", "sent", "failed"}:
-            raise ValueError("无效的消息状态。")
+            raise ValueError(tr("无效的消息状态。"))
         with self.db:
             self.db.execute(
                 "UPDATE messages SET status=? WHERE conversation_id=? AND id=? AND role='user'",

@@ -17,6 +17,7 @@ from .code_ledger import CODE_MEMORY_KINDS, GuardrailLockedError, open_code_ledg
 from .core import decode_row, utc_now
 from .extractors import backfill_chat_history, backfill_writing_project
 from .writing_ledger import open_writing_ledger
+from ..i18n import tr
 
 
 class MemoryBridge(QObject):
@@ -40,7 +41,9 @@ class MemoryBridge(QObject):
         return cls._json({"ok": False, "error": str(error)})
 
     @staticmethod
-    def _parse_object(payload_json, error_message="请求数据必须是 JSON 对象。"):
+    def _parse_object(payload_json, error_message=None):
+        if error_message is None:
+            error_message = tr("请求数据必须是 JSON 对象。")
         payload = json.loads(payload_json or "{}")
         if not isinstance(payload, dict):
             raise ValueError(error_message)
@@ -107,7 +110,7 @@ class MemoryBridge(QObject):
                 pass
         model = self.owner.model_factory(mode)
         if model is None or not callable(getattr(model, "invoke", None)):
-            raise ValueError("模型不可用")
+            raise ValueError(tr("模型不可用"))
         return model, None
 
     @Slot(result=str)
@@ -115,7 +118,7 @@ class MemoryBridge(QObject):
         try:
             project_id = self._project()
             if not project_id:
-                return self._error("请先新建或选择一个写作项目。")
+                return self._error(tr("请先新建或选择一个写作项目。"))
         except (OSError, ValueError, sqlite3.Error) as error:
             return self._error(error)
         return self._queue_backfill("writing", project_id)
@@ -125,11 +128,11 @@ class MemoryBridge(QObject):
         return self._queue_backfill("chat")
 
     def _queue_backfill(self, mode, project_id=None):
-        label = "写作" if mode == "writing" else "聊天"
+        label = tr("写作") if mode == "writing" else tr("聊天")
         try:
             model, fallback = self._extraction_models(mode)
         except Exception:
-            return self._error(f"请先在设置 → API 与模型中配置可用的{label}模型，再从历史提炼记忆。")
+            return self._error(tr("请先在设置 → API 与模型中配置可用的{label}模型，再从历史提炼记忆。", label=label))
         root = self.owner.root
 
         def backfill():
@@ -159,23 +162,21 @@ class MemoryBridge(QObject):
                 extraction_failed = isinstance(summary, dict) and summary.get("ok") is False
                 if isinstance(summary, dict):
                     if extraction_failed:
-                        done_message = f"历史提炼失败：{summary.get('error', '提炼失败')}"
+                        done_message = tr("历史提炼失败：{value1}", value1=summary.get('error', '提炼失败'))
                     else:
                         turns = int(summary.get("turns_processed", 0))
                         if mode == "chat":
                             if turns == 0:
-                                done_message = "历史提炼完成：没有新的未处理聊天对话。"
+                                done_message = tr("历史提炼完成：没有新的未处理聊天对话。")
                             else:
                                 done_message = (
-                                    f"历史提炼完成：已处理 {turns} 轮对话，"
-                                    f"新增 {int(summary.get('nodes', 0))} 个节点、"
-                                    f"{int(summary.get('edges', 0))} 条连线。"
+                                    tr("历史提炼完成：已处理 {turns} 轮对话，新增 {value2} 个节点、{value3} 条连线。", turns=turns, value2=int(summary.get('nodes', 0)), value3=int(summary.get('edges', 0)))
                                 )
                         else:
                             added = sum(int(v) for v in (summary.get("extracted_counts") or {}).values())
                             done_message = (
-                                "历史提炼完成：没有新的未处理写作对话。" if turns == 0
-                                else f"历史提炼完成：已处理 {turns} 轮对话，登记 {added} 项写作记忆。"
+                                tr("历史提炼完成：没有新的未处理写作对话。") if turns == 0
+                                else tr("历史提炼完成：已处理 {turns} 轮对话，登记 {added} 项写作记忆。", turns=turns, added=added)
                             )
                 # Never emit a QWebChannel-bound signal from a non-Qt Python thread.
                 if isValid(self):
@@ -192,7 +193,7 @@ class MemoryBridge(QObject):
                 if isValid(self):
                     QMetaObject.invokeMethod(
                         self, "notify_status", Qt.ConnectionType.QueuedConnection,
-                        Q_ARG(str, mode), Q_ARG(str, f"历史提炼失败：{error}"),
+                        Q_ARG(str, mode), Q_ARG(str, tr("历史提炼失败：{error}", error=error)),
                     )
                 raise
 
@@ -200,8 +201,8 @@ class MemoryBridge(QObject):
             self.owner.memory_queue.submit(backfill)
         except RuntimeError as error:
             return self._error(error)
-        message = ("已开始在后台从当前项目历史提炼记忆…" if mode == "writing"
-                   else "已开始在后台从历史对话提炼聊天记忆…")
+        message = (tr("已开始在后台从当前项目历史提炼记忆…") if mode == "writing"
+                   else tr("已开始在后台从历史对话提炼聊天记忆…"))
         return self._ok(queued=True, message=message)
 
     @Slot(bool, result=str)
@@ -252,7 +253,7 @@ class MemoryBridge(QObject):
                 network = self._chat()
                 for key in ("node_type", "label"):
                     if key not in fields:
-                        raise ValueError(f"缺少字段：{key}")
+                        raise ValueError(tr("缺少字段：{key}", key=key))
                 node = network.upsert_node(source="manual", **fields)
             self.changed.emit("chat")
             return self._ok(node=node)
@@ -409,7 +410,7 @@ class MemoryBridge(QObject):
             if getattr(self.owner, "mode", None) != "code" or not getattr(
                 self.owner, "active_project", None
             ):
-                raise ValueError("请先新建或选择一个代码项目。")
+                raise ValueError(tr("请先新建或选择一个代码项目。"))
             project_id = self.owner.active_project
             ledger = open_code_ledger(self.owner.root, project_id)
             result = callback(ledger)
@@ -431,21 +432,21 @@ class MemoryBridge(QObject):
                 str(kind), str(title), str(content), locked=bool(locked),
                 actor="user", entry_id=str(entry_id or ""),
             ),
-            "工程记忆已保存。",
+            tr("工程记忆已保存。"),
         )
 
     @Slot(str, result=str)
     def deleteCodeMemory(self, entry_id):
         return self._code_mutation(
             lambda ledger: {"deleted": ledger.delete_entry(str(entry_id), actor="user")},
-            "工程记忆已删除。",
+            tr("工程记忆已删除。"),
         )
 
     @Slot(str, bool, result=str)
     def setCodeMemoryLocked(self, entry_id, locked):
         return self._code_mutation(
             lambda ledger: ledger.set_locked(str(entry_id), bool(locked), actor="user"),
-            "工程记忆锁定状态已更新。",
+            tr("工程记忆锁定状态已更新。"),
         )
 
     @Slot(result=str)
@@ -552,14 +553,14 @@ class MemoryBridge(QObject):
     def writingResolveAlert(self, alert_id, status):
         def resolve(ledger):
             if status not in {"acknowledged", "resolved"}:
-                raise ValueError("告警状态必须为 acknowledged 或 resolved。")
+                raise ValueError(tr("告警状态必须为 acknowledged 或 resolved。"))
             with ledger.db:
                 cursor = ledger.db.execute(
                     "UPDATE consistency_alerts SET status=?,resolved_at=? WHERE id=?",
                     (status, utc_now() if status == "resolved" else None, int(alert_id)),
                 )
                 if not cursor.rowcount:
-                    raise ValueError("告警不存在。")
+                    raise ValueError(tr("告警不存在。"))
             row = ledger.db.execute(
                 "SELECT * FROM consistency_alerts WHERE id=?", (int(alert_id),)
             ).fetchone()

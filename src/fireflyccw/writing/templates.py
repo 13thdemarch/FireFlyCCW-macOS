@@ -10,6 +10,7 @@ from pathlib import Path
 from fireflyccw.writing.exporter import _safe_relative
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _common_brief(title: str, author: str, kind: str) -> str:
     return f"""---
 title: {json.dumps(title or '待定标题', ensure_ascii=False)}
@@ -35,10 +36,12 @@ citation_style: GB/T 7714-2015
 """
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _outline(title: str, sections: list[str]) -> str:
     return "# " + (title or "论文提纲") + "\n\n" + "\n".join(f"## {section}\n\n- 论点：\n- 证据：\n- 状态：未写" for section in sections) + "\n"
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _abstract() -> str:
     return """# 摘要与关键词
 
@@ -62,14 +65,17 @@ def _abstract() -> str:
 """
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _cn_chapter(number: str, title: str, prompts: list[str]) -> str:
     return f"# 第{number}章 {title}\n\n" + "\n".join(f"## {p}\n\n" for p in prompts)
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _ref(title: str = "参考文献与致谢") -> str:
     return f"# {title}\n\n## 参考文献\n\n按 GB/T 7714-2015 顺序编码制或著者-出版年制统一著录。\n\n## 致谢\n\n"
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _empirical_files() -> dict[str, str]:
     return {
         "writing/brief.md": _common_brief("", "", "实证/实验研究论文（IMRaD）"),
@@ -83,6 +89,7 @@ def _empirical_files() -> dict[str, str]:
     }
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 ACADEMIC_TEMPLATES = {
     "cn_thesis": {"name": "中文学位论文", "summary": "本科、硕士或博士学位论文的分章写作骨架。", "citation_style": "GB/T 7714-2015", "files": {
         "writing/brief.md": _common_brief("", "", "中文学位论文"),
@@ -129,6 +136,7 @@ def list_academic_templates() -> list[dict]:
     return [{"id": key, "name": value["name"], "summary": value["summary"], "citation_style": value["citation_style"], "files": [*value["files"], *(f"{item}/" for item in value["dirs"]) ]} for key, value in ACADEMIC_TEMPLATES.items()]
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def apply_academic_template(root: Path, template_id: str, *, title: str = "", author: str = "", target_dir: str = "/") -> dict:
     for value, label in ((title, "title"), (author, "author")):
         if not isinstance(value, str) or any(ord(c) < 32 for c in value) or len(value) > 300:
@@ -202,6 +210,7 @@ def apply_academic_template(root: Path, template_id: str, *, title: str = "", au
     return {"ok": True, "template_id": template_id, "template_name": template["name"], "created": created, "skipped": skipped}
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def template_tools(files_root: Path) -> list:
     from langchain_core.tools import tool
     root = Path(files_root).resolve()

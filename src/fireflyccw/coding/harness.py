@@ -13,6 +13,7 @@ from fireflyccw.coding.tools import is_link
 from fireflyccw.context import ContextMeter
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 CODE_DEFAULT_RUBRIC = (
     "implement/debug 验收标准：已读取并检查所有修改文件，修改后对相关文件运行 code_diagnostics；"
     "已运行相关测试或检查，未运行的项目必须明确说明；不得编造文件、行号、输出或测试结果，"
@@ -111,6 +112,7 @@ def discover_workspace_skill_sources(workspace_root: Path) -> list[str]:
     return sources
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def build_code_subagents(
     *,
     files: Path,

@@ -31,6 +31,7 @@ def is_link(path: Path) -> bool:
     )
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def resolve_path(workspace_root: Path, path: str | Path = "") -> Path:
     """Resolve an in-workspace path, rejecting links, junctions and traversal."""
     root = Path(workspace_root).absolute()
@@ -143,6 +144,7 @@ def is_binary(path: Path, data: bytes | None = None) -> bool:
     return b"\x00" in data[:8192]
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def read_text_file(path: Path, max_bytes: int) -> str:
     """Bounded UTF-8/GB18030 read without document/Office conversion."""
     if path.stat().st_size > max_bytes or is_binary(path):
@@ -202,6 +204,7 @@ def _run(args, root, timeout):
     )
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def coding_tools(workspace_root: Path) -> list:
     """Bind read-only LangChain tools to one repository."""
     from langchain_core.tools import tool

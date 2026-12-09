@@ -98,6 +98,7 @@ def reading_tools(data_root: Path, project_id: str, *, on_change=None) -> list:
         """把文献卡中已核实的一项推送到当前项目写作记忆。"""
         payload = payload or {}
 
+        # i18n: not-user-visible — tool-layer error.
         def promote(store):
             note = store.get_paper_note(paper_key)
             if note is None:

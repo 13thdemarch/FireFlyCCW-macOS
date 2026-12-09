@@ -12,6 +12,7 @@ from fireflyccw.review.documents import MAX_TEXT, decode, office, parse
 from .tools import _LOCK, _atomic_save, _path, _version
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 class DraftBlock(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -20,6 +21,7 @@ class DraftBlock(BaseModel):
     level: int = Field(default=1, ge=1, le=3, description="heading 的级别；title/paragraph 忽略此字段")
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _draft(root, file_path, blocks, mode, version):
     create = mode == "create"
     path = _path(root, file_path, create=create)
@@ -94,6 +96,7 @@ def _draft(root, file_path, blocks, mode, version):
     }
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def drafting_tool(files_root):
     root = Path(files_root).resolve()
 

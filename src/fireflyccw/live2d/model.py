@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+# i18n: not-user-visible — prompt/tool-layer text.
 MUTED_MOTION_SOUNDS = {"表情组:点燃星海（点击）"}
 VALID_MOODS = (
     "idle",
@@ -26,6 +27,7 @@ VALID_MOODS = (
     "cute",
 )
 
+# i18n: not-user-visible — prompt/tool-layer text.
 _CHAT_MOOD_CUES: tuple[tuple[str, tuple[str, ...], re.Pattern[str] | None], ...] = (
     (
         "ignite",

@@ -15,6 +15,7 @@ from urllib.request import Request, urlopen
 
 from langchain_core.tools import tool
 
+from fireflyccw.i18n import tr
 from fireflyccw.search_settings import DEFAULTS, SEARCH_SETTINGS_PATH, SearchSettings
 
 SEARCH_URL = "https://www.bing.com/search?q={query}"
@@ -85,10 +86,12 @@ def parse_search_results(html: str) -> list[dict[str, str]]:
     return results
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _failure(message: str) -> str:
     return f"最新资讯查询失败：{message}。请不要根据未核实的信息下结论。"
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 WEATHER_CODES = {
     0: "晴",
     1: "大部晴朗",
@@ -120,10 +123,13 @@ def _get_json(url: str) -> dict:
         return json.loads(response.read(1_000_000).decode("utf-8"))
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _weather_line(code: int | None) -> str:
     return WEATHER_CODES.get(code, "天气状况待确认")
 
+# i18n: not-user-visible — prompt/tool-layer text.
 @tool
+# i18n: not-user-visible — prompt/tool-layer text.
 def get_weather(location: str, days: int = 5) -> str:
     """查询指定城市当前天气和未来几天预报。天气问题优先使用此工具。"""
     if not isinstance(location, str):
@@ -279,6 +285,7 @@ def search_bing(query, *, max_results=MAX_RESULTS, timeout=12):
     ]
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def search_error(error):
     # Provider exceptions and response bodies may contain credentials.
     if isinstance(error, HTTPError):
@@ -339,6 +346,7 @@ def _numeric_decimal(value, *, allow_none=False):
     return _decimal_value(value)
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _redact_quota(value, keys):
     if isinstance(value, str):
         for key in keys:
@@ -370,7 +378,7 @@ def fetch_keenable_quota(api_key: str, *, mode: str = "realtime", timeout: int =
             else None
         )
         if not isinstance(available, dict):
-            return _quota_error("keenable", "认证失败或无法读取余额，请检查搜索密钥。")
+            return _quota_error("keenable", tr("认证失败或无法读取余额，请检查搜索密钥。"))
         amount = _decimal_value(
             available.get("amount_decimal") or available.get("amount")
         )
@@ -403,8 +411,10 @@ def fetch_keenable_quota(api_key: str, *, mode: str = "realtime", timeout: int =
         )
         remaining = max(0, int(amount // unit_price)) if unit_price > 0 else None
         summary = (
-            f"剩余约 {remaining:,} 次（余额 {_money(amount, currency)}）"
-            if remaining is not None else f"余额 {_money(amount, currency)}"
+            tr("剩余约 {remaining} 次（余额 {balance}）",
+               remaining=f"{remaining:,}", balance=_money(amount, currency))
+            if remaining is not None
+            else tr("余额 {balance}", balance=_money(amount, currency))
         )
         as_of = account.get("as_of") or payload.get("as_of")
         return _redact_quota({
@@ -416,13 +426,13 @@ def fetch_keenable_quota(api_key: str, *, mode: str = "realtime", timeout: int =
         }, (api_key,))
     except HTTPError as error:
         return _quota_error("keenable", (
-            "认证失败或无法读取余额，请检查搜索密钥。" if error.code in (401, 403)
-            else "余额查询服务暂时不可用，请稍后再试。"
+            tr("认证失败或无法读取余额，请检查搜索密钥。") if error.code in (401, 403)
+            else tr("余额查询服务暂时不可用，请稍后再试。")
         ))
     except (URLError, TimeoutError, OSError):
-        return _quota_error("keenable", "余额查询网络连接失败，请稍后再试。")
+        return _quota_error("keenable", tr("余额查询网络连接失败，请稍后再试。"))
     except Exception:
-        return _quota_error("keenable", "认证失败或无法读取余额，请检查搜索密钥。")
+        return _quota_error("keenable", tr("认证失败或无法读取余额，请检查搜索密钥。"))
 
 
 def _format_quota_number(value):
@@ -463,25 +473,29 @@ def fetch_tavily_quota(api_key: str, *, timeout: int = 10) -> dict:
         if plan is not None and not isinstance(plan, str):
             raise ValueError("Invalid plan")
         if key_limit is not None and plan_limit is not None:
-            summary = (
-                f"本 Key 剩余 {_format_quota_number(key_remaining)} / "
-                f"{_format_quota_number(key_limit)} credits（账户剩余 "
-                f"{_format_quota_number(account_remaining)} / {_format_quota_number(plan_limit)}）"
+            summary = tr(
+                "本 Key 剩余 {remaining} / {limit} credits（账户剩余 {account_remaining} / {plan_limit}）",
+                remaining=_format_quota_number(key_remaining),
+                limit=_format_quota_number(key_limit),
+                account_remaining=_format_quota_number(account_remaining),
+                plan_limit=_format_quota_number(plan_limit),
             )
         elif plan_limit is not None:
             summary = (
-                f"剩余 {_format_quota_number(account_remaining)} / "
-                f"{_format_quota_number(plan_limit)} credits"
-                + (f"（{plan}）" if plan else "")
-                + (f" · 本 Key 已用 {key_use}" if key_usage else "")
+                tr("剩余 {remaining} / {limit} credits",
+                   remaining=_format_quota_number(account_remaining),
+                   limit=_format_quota_number(plan_limit))
+                + (tr("（{plan}）", plan=plan) if plan else "")
+                + (tr(" · 本 Key 已用 {usage}", usage=key_use) if key_usage else "")
             )
         elif key_limit is not None:
-            summary = (
-                f"剩余 {_format_quota_number(key_remaining)} / "
-                f"{_format_quota_number(key_limit)} credits"
+            summary = tr(
+                "剩余 {remaining} / {limit} credits",
+                remaining=_format_quota_number(key_remaining),
+                limit=_format_quota_number(key_limit),
             )
         else:
-            summary = f"已用 {key_use} credits（无上限）"
+            summary = tr("已用 {usage} credits（无上限）", usage=key_use)
         remaining_value = (
             int(remaining) if remaining is not None and remaining == remaining.to_integral_value()
             else float(remaining) if remaining is not None else None
@@ -494,16 +508,16 @@ def fetch_tavily_quota(api_key: str, *, timeout: int = 10) -> dict:
         }, (api_key,))
     except HTTPError as error:
         if error.code == 429:
-            message = "额度查询频次受限（10 分钟内最多 10 次），请稍后再试。"
+            message = tr("额度查询频次受限（10 分钟内最多 10 次），请稍后再试。")
         elif error.code in (401, 403):
-            message = "认证失败或无法读取额度，请检查搜索密钥。"
+            message = tr("认证失败或无法读取额度，请检查搜索密钥。")
         else:
-            message = "额度查询服务暂时不可用，请稍后再试。"
+            message = tr("额度查询服务暂时不可用，请稍后再试。")
         return _quota_error("tavily", message)
     except (URLError, TimeoutError, OSError):
-        return _quota_error("tavily", "额度查询网络连接失败，请稍后再试。")
+        return _quota_error("tavily", tr("额度查询网络连接失败，请稍后再试。"))
     except Exception:
-        return _quota_error("tavily", "认证失败或无法读取额度，请检查搜索密钥。")
+        return _quota_error("tavily", tr("认证失败或无法读取额度，请检查搜索密钥。"))
 
 
 def fetch_search_quotas(config: dict, *, providers: tuple[str, ...] = ("keenable", "tavily"), timeout: int = 10) -> dict[str, dict]:
@@ -511,13 +525,13 @@ def fetch_search_quotas(config: dict, *, providers: tuple[str, ...] = ("keenable
     pending = []
     for provider in providers:
         if provider not in ("keenable", "tavily"):
-            raise ValueError("搜索服务无效。")
+            raise ValueError(tr("搜索服务无效。"))
         values = config.get(provider, {}) if isinstance(config, dict) else {}
         api_key = values.get("api_key") if isinstance(values, dict) else ""
         if not api_key:
             results[provider] = {
                 "ok": False, "provider": provider, "status": "unconfigured",
-                "summary": "未配置密钥", "message": "", "fetched_at": "",
+                "summary": tr("未配置密钥"), "message": "", "fetched_at": "",
             }
             continue
         pending.append((provider, api_key))
@@ -538,6 +552,7 @@ def fetch_search_quotas(config: dict, *, providers: tuple[str, ...] = ("keenable
     return _redact_quota(results, tuple(key for _, key in pending))
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def execute_search(query: str, *, config: dict | None = None, settings_path=None, environ=None) -> dict:
     result = {"ok": False, "provider": None, "results": [], "message": "", "attempts": []}
     if not isinstance(query, str) or not query.strip():
@@ -604,6 +619,7 @@ def execute_search(query: str, *, config: dict | None = None, settings_path=None
     return result
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _format_search(result):
     if not result["ok"]:
         return _failure(result["message"])
@@ -616,12 +632,14 @@ def _format_search(result):
     return "\n\n".join(lines)[:MAX_OUTPUT]
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 @tool
 def web_search(query: str) -> str:
     """查询公开网页中的最新资讯，返回少量标题、来源和摘要。"""
     return _format_search(execute_search(query))
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def search_tool(settings):
     @tool("web_search")
     def configured_search(query: str) -> str:

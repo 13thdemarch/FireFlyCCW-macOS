@@ -1,4 +1,4 @@
-﻿"""Controlled shell execution for code mode."""
+"""Controlled shell execution for code mode."""
 
 from __future__ import annotations
 
@@ -170,6 +170,7 @@ def _bounded_append(current: bytes, chunk: bytes, limit: int) -> tuple[bytes, bo
     return combined[:head_size] + combined[-tail_size:], True
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _run_shell_process(
     command: str,
     *,
@@ -286,6 +287,7 @@ def run_shell_process(command: str, *, workspace_root: Path, cwd: str = "", time
                               cancel_event=cancel_event, on_output=on_output, max_output_bytes=max_output_bytes)
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def shell_tool(workspace_root: Path, *, permission_state: SessionPermissionState,
                cancel_event: threading.Event | None = None, on_command_event: Callable[[dict], None] | None = None):
     """Create a permission-aware LangChain shell tool bound to one workspace."""

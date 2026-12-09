@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from .i18n import tr
 
 if sys.platform == "win32":
     import ctypes.wintypes
@@ -95,6 +96,7 @@ def _restart_command(*, executable: str | Path | None = None, platform: str | No
 
 
 AVATAR_PNG = Path(__file__).resolve().parent / "conversation" / "web" / "assets" / "firefly_avatar.png"
+# i18n: not-user-visible — catalogue keys, translated where the menu renders them.
 MOOD_ITEMS = [
     ("默认", "idle"),
     ("开心", "happy"),
@@ -108,6 +110,7 @@ MOOD_ITEMS = [
     ("猫耳", "cat"),
     ("墨镜", "sunglasses"),
 ]
+# i18n: not-user-visible — catalogue keys, translated where the menu renders them.
 ACTION_ITEMS = [
     ("点燃星海", "ignite"),
     ("笑一笑", "smile"),
@@ -353,7 +356,7 @@ class FireflyDesktopMenu(QWidget):
         avatar.setPixmap(_rounded_avatar_pixmap(22, t["ring"]))
         self.avatar = avatar
         header.addWidget(avatar)
-        name = QLabel("流萤", card)
+        name = QLabel(tr("流萤"), card)
         name.setObjectName("menuTitle")
         header.addWidget(name)
         badge = QLabel("CCW", card)
@@ -365,7 +368,7 @@ class FireflyDesktopMenu(QWidget):
         header.addWidget(self.status_label)
         layout.addLayout(header)
 
-        self.primary_btn = QPushButton("打开对话", card)
+        self.primary_btn = QPushButton(tr("打开对话"), card)
         self.primary_btn.setObjectName("menuPrimaryBtn")
         self.primary_btn.setFixedHeight(32)
         self.primary_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -375,25 +378,25 @@ class FireflyDesktopMenu(QWidget):
         companion_row = QHBoxLayout()
         companion_row.setContentsMargins(0, 0, 0, 0)
         companion_row.setSpacing(6)
-        look_btn = QPushButton("看看屏幕", card)
+        look_btn = QPushButton(tr("看看屏幕"), card)
         look_btn.setObjectName("menuSmallBtn")
         look_btn.setFixedHeight(28)
-        look_btn.setToolTip("让流萤看一眼当前屏幕并搭话")
+        look_btn.setToolTip(tr("让流萤看一眼当前屏幕并搭话"))
         look_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         look_btn.clicked.connect(self._look_screen_now)
         companion_on = getattr(self.owner, "is_screen_companion_active", lambda: False)()
-        self.companion_btn = QPushButton("屏幕陪伴", card)
+        self.companion_btn = QPushButton(tr("屏幕陪伴"), card)
         self.companion_btn.setObjectName("menuChip")
         self.companion_btn.setFixedHeight(28)
         self.companion_btn.setProperty("active", companion_on)
-        self.companion_btn.setToolTip("开启或暂停自动屏幕陪伴互动")
+        self.companion_btn.setToolTip(tr("开启或暂停自动屏幕陪伴互动"))
         self.companion_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.companion_btn.clicked.connect(self._toggle_screen_companion)
         companion_row.addWidget(look_btn, 1)
         companion_row.addWidget(self.companion_btn, 1)
         layout.addLayout(companion_row)
 
-        for title, items, columns in (("表情", MOOD_ITEMS, 4), ("动作", ACTION_ITEMS, 2)):
+        for title, items, columns in ((tr("表情"), MOOD_ITEMS, 4), (tr("动作"), ACTION_ITEMS, 2)):
             section_layout = QVBoxLayout()
             section_layout.setContentsMargins(0, 0, 0, 0)
             section_layout.setSpacing(4)
@@ -406,7 +409,7 @@ class FireflyDesktopMenu(QWidget):
         scale_row = QHBoxLayout()
         scale_row.setContentsMargins(0, 0, 0, 0)
         scale_row.setSpacing(6)
-        size_title = QLabel("大小", card)
+        size_title = QLabel(tr("大小"), card)
         size_title.setObjectName("menuControlLabel")
         scale_row.addWidget(size_title)
         scale_row.addStretch(1)
@@ -420,7 +423,7 @@ class FireflyDesktopMenu(QWidget):
         shrink_btn = QPushButton("−", stepper)
         shrink_btn.setObjectName("menuStepperBtn")
         shrink_btn.setFixedSize(28, 22)
-        shrink_btn.setToolTip("缩小")
+        shrink_btn.setToolTip(tr("缩小"))
         shrink_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         shrink_btn.clicked.connect(lambda: self._scale_by(1 / 1.15))
         self.size_label = QLabel(f"{self.owner.width()}px", stepper)
@@ -429,7 +432,7 @@ class FireflyDesktopMenu(QWidget):
         grow_btn = QPushButton("+", stepper)
         grow_btn.setObjectName("menuStepperBtn")
         grow_btn.setFixedSize(28, 22)
-        grow_btn.setToolTip("放大")
+        grow_btn.setToolTip(tr("放大"))
         grow_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         grow_btn.clicked.connect(lambda: self._scale_by(1.15))
         stepper_layout.addWidget(shrink_btn)
@@ -441,7 +444,7 @@ class FireflyDesktopMenu(QWidget):
         theme_row = QHBoxLayout()
         theme_row.setContentsMargins(0, 0, 0, 0)
         theme_row.setSpacing(6)
-        theme_title = QLabel("主题", card)
+        theme_title = QLabel(tr("主题"), card)
         theme_title.setObjectName("menuControlLabel")
         theme_row.addWidget(theme_title)
         theme_row.addStretch(1)
@@ -452,13 +455,13 @@ class FireflyDesktopMenu(QWidget):
         theme_layout = QHBoxLayout(theme_switch)
         theme_layout.setContentsMargins(2, 2, 2, 2)
         theme_layout.setSpacing(2)
-        self.dark_theme_btn = QPushButton("深色", theme_switch)
+        self.dark_theme_btn = QPushButton(tr("深色"), theme_switch)
         self.dark_theme_btn.setObjectName("menuThemeBtn")
         self.dark_theme_btn.setFixedHeight(20)
         self.dark_theme_btn.setProperty("active", self.theme_name == "dark")
         self.dark_theme_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.dark_theme_btn.clicked.connect(lambda: self._set_theme("dark"))
-        self.light_theme_btn = QPushButton("明亮", theme_switch)
+        self.light_theme_btn = QPushButton(tr("明亮"), theme_switch)
         self.light_theme_btn.setObjectName("menuThemeBtn")
         self.light_theme_btn.setFixedHeight(20)
         self.light_theme_btn.setProperty("active", self.theme_name == "light")
@@ -472,7 +475,7 @@ class FireflyDesktopMenu(QWidget):
         mirror_row = QHBoxLayout()
         mirror_row.setContentsMargins(0, 0, 0, 0)
         mirror_row.setSpacing(6)
-        mirror_title = QLabel("朝向", card)
+        mirror_title = QLabel(tr("朝向"), card)
         mirror_title.setObjectName("menuControlLabel")
         mirror_row.addWidget(mirror_title)
         mirror_row.addStretch(1)
@@ -485,9 +488,9 @@ class FireflyDesktopMenu(QWidget):
         mirror_layout.setSpacing(2)
         active_mirror_mode = getattr(self.owner, "mirror_mode", "auto")
         for label, mode, tip in (
-            ("自动", "auto", "根据屏幕左右区域自动镜像"),
-            ("默认", "normal", "固定保持默认朝向"),
-            ("镜像", "mirrored", "手动固定为水平镜像"),
+            (tr("自动"), "auto", tr("根据屏幕左右区域自动镜像")),
+            (tr("默认"), "normal", tr("固定保持默认朝向")),
+            (tr("镜像"), "mirrored", tr("手动固定为水平镜像")),
         ):
             btn = QPushButton(label, mirror_switch)
             btn.setObjectName("menuThemeBtn")
@@ -504,13 +507,13 @@ class FireflyDesktopMenu(QWidget):
         quick_row = QHBoxLayout()
         quick_row.setContentsMargins(0, 0, 0, 0)
         quick_row.setSpacing(6)
-        self.top_btn = QPushButton("置顶", card)
+        self.top_btn = QPushButton(tr("置顶"), card)
         self.top_btn.setObjectName("menuChip")
         self.top_btn.setFixedHeight(26)
         self.top_btn.setProperty("active", bool(self.owner.always_on_top))
         self.top_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.top_btn.clicked.connect(self._toggle_on_top)
-        reset_btn = QPushButton("归位", card)
+        reset_btn = QPushButton(tr("归位"), card)
         reset_btn.setObjectName("menuSmallBtn")
         reset_btn.setFixedHeight(26)
         reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -523,12 +526,12 @@ class FireflyDesktopMenu(QWidget):
         footer = QHBoxLayout()
         footer.setContentsMargins(0, 0, 0, 0)
         footer.setSpacing(6)
-        restart_btn = QPushButton("重启", card)
+        restart_btn = QPushButton(tr("重启"), card)
         restart_btn.setObjectName("menuFooterBtn")
         restart_btn.setFixedHeight(26)
         restart_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         restart_btn.clicked.connect(self._restart)
-        quit_btn = QPushButton("退出", card)
+        quit_btn = QPushButton(tr("退出"), card)
         quit_btn.setObjectName("menuDangerBtn")
         quit_btn.setFixedHeight(26)
         quit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -553,7 +556,7 @@ class FireflyDesktopMenu(QWidget):
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(3)
             for label, mood in items[start:start + columns]:
-                btn = QPushButton(label, tray)
+                btn = QPushButton(tr(label), tray)
                 btn.setObjectName("menuChip")
                 btn.setFixedHeight(26)
                 btn.setProperty("active", mood == self.owner.current_mood)
@@ -567,7 +570,7 @@ class FireflyDesktopMenu(QWidget):
 
     @staticmethod
     def _mood_label(mood: str) -> str:
-        return {mood: label for label, mood in MOOD_ITEMS + ACTION_ITEMS}.get(mood, "")
+        return tr({mood: label for label, mood in MOOD_ITEMS + ACTION_ITEMS}.get(mood, ""))
 
     @staticmethod
     def _divider(parent) -> QFrame:
@@ -981,7 +984,7 @@ class FireflySpeechBubble(QWidget):
         self.dot = QLabel(self.card)
         self.dot.setObjectName("bubbleAvatar")
         self.dot.setFixedSize(20, 20)
-        self.title = QLabel("流萤", self.card)
+        self.title = QLabel(tr("流萤"), self.card)
         self.title.setObjectName("bubbleTitle")
         self.topic_label = QLabel("", self.card)
         self.topic_label.setObjectName("bubbleTopic")
@@ -990,7 +993,7 @@ class FireflySpeechBubble(QWidget):
         self.close_btn.setObjectName("bubbleClose")
         self.close_btn.setFixedSize(22, 22)
         self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.close_btn.setToolTip("关闭")
+        self.close_btn.setToolTip(tr("关闭"))
         self.close_btn.clicked.connect(self.hide)
         head.addWidget(self.dot)
         head.addWidget(self.title)
@@ -1020,11 +1023,11 @@ class FireflySpeechBubble(QWidget):
         reply_layout.setSpacing(5)
         self.reply_input = QLineEdit(self.reply_row)
         self.reply_input.setObjectName("bubbleReplyInput")
-        self.reply_input.setPlaceholderText("说一句…")
+        self.reply_input.setPlaceholderText(tr("说一句…"))
         self.reply_input.setFixedHeight(26)
         self.reply_input.installEventFilter(self)
         self.reply_input.returnPressed.connect(self._submit_input)
-        self.send_reply_btn = QPushButton("发", self.reply_row)
+        self.send_reply_btn = QPushButton(tr("发"), self.reply_row)
         self.send_reply_btn.setObjectName("bubbleReplySend")
         self.send_reply_btn.setFixedSize(28, 26)
         self.send_reply_btn.clicked.connect(self._submit_input)
@@ -1042,16 +1045,16 @@ class FireflySpeechBubble(QWidget):
         foot_layout = QHBoxLayout(self.footer)
         foot_layout.setContentsMargins(0, 0, 0, 0)
         foot_layout.setSpacing(6)
-        self.reply_btn = QPushButton("接着聊 →", self.footer)
+        self.reply_btn = QPushButton(tr("接着聊 →"), self.footer)
         self.reply_btn.setObjectName("bubblePrimary")
         self.reply_btn.setFixedHeight(26)
         self.reply_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reply_btn.clicked.connect(self._on_reply)
-        self.snooze_btn = QPushButton("静音 1h", self.footer)
+        self.snooze_btn = QPushButton(tr("静音 1h"), self.footer)
         self.snooze_btn.setObjectName("bubbleGhost")
         self.snooze_btn.setFixedHeight(26)
         self.snooze_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.snooze_btn.setToolTip("接下来 1 小时暂停自动看屏互动")
+        self.snooze_btn.setToolTip(tr("接下来 1 小时暂停自动看屏互动"))
         self.snooze_btn.clicked.connect(self._on_snooze)
         foot_layout.addWidget(self.reply_btn)
         foot_layout.addStretch(1)
@@ -1173,7 +1176,7 @@ class FireflySpeechBubble(QWidget):
         self._waiting = False
         self.refresh_theme()
         safe_message = html.escape(message).replace("\n", "<br/>")
-        echo = f'<div style="color: #92a29f; font-size: 11px;">你：{html.escape(user_echo)}</div>' if user_echo else ""
+        echo = tr("<div style=\"color: #92a29f; font-size: 11px;\">你：{value1}</div>", value1=html.escape(user_echo)) if user_echo else ""
         self.body.setText(echo + f'<div style="line-height: 138%;">{safe_message}</div>')
         width = self._message_width(message)
         self._set_topic(topic, width)
@@ -1283,7 +1286,7 @@ class FireflySpeechBubble(QWidget):
         self._dismiss_timer.stop()
         self._quick_replies = []
         self.quick_replies.setVisible(False)
-        self.body.setText(f'<div style="color: #92a29f; font-size: 11px;">你：{html.escape(text)}</div><div style="line-height: 138%;">流萤正在想……</div>')
+        self.body.setText(tr("<div style=\"color: #92a29f; font-size: 11px;\">你：{value1}</div><div style=\"line-height: 138%;\">流萤正在想……</div>", value1=html.escape(text)))
         self._set_engaged(True)
         self._fit_height()
         self.reposition()
@@ -1293,10 +1296,10 @@ class FireflySpeechBubble(QWidget):
         if not self._waiting or not status:
             return
         echo = (
-            f'<div style="color: #92a29f; font-size: 11px;">你：{html.escape(self._pending_user_text)}</div>'
+            tr("<div style=\"color: #92a29f; font-size: 11px;\">你：{value1}</div>", value1=html.escape(self._pending_user_text))
             if self._pending_user_text else ""
         )
-        self.body.setText(echo + f'<div style="line-height: 138%;">流萤{html.escape(status)}</div>')
+        self.body.setText(echo + tr("<div style=\"line-height: 138%;\">流萤{value1}</div>", value1=html.escape(status)))
         self._fit_height()
         self.reposition()
 
@@ -1317,7 +1320,7 @@ class FireflySpeechBubble(QWidget):
         self._message = message
         self._waiting = False
         self._quick_replies = list(quick_replies or [])[:3]
-        echo = f'<div style="color: #92a29f; font-size: 11px;">你：{html.escape(user_echo)}</div>' if user_echo else ""
+        echo = tr("<div style=\"color: #92a29f; font-size: 11px;\">你：{value1}</div>", value1=html.escape(user_echo)) if user_echo else ""
         self.body.setText(echo + f'<div style="line-height: 138%;">{html.escape(message).replace(chr(10), "<br/>")}</div>')
         self.reply_input.setEnabled(True)
         self.send_reply_btn.setEnabled(True)
@@ -1336,7 +1339,7 @@ class FireflySpeechBubble(QWidget):
     def set_status(self, status: str, user_echo: str = ""):
         if not self._message:
             return
-        echo = f'<div style="color: #92a29f; font-size: 11px;">你：{html.escape(user_echo)}</div>' if user_echo else ""
+        echo = tr("<div style=\"color: #92a29f; font-size: 11px;\">你：{value1}</div>", value1=html.escape(user_echo)) if user_echo else ""
         self.body.setText(
             echo + f'<div style="line-height: 138%;">{html.escape(self._message).replace(chr(10), "<br/>")}</div>'
             f'<div style="color: #92a29f; font-size: 10px; margin-top: 4px;">{html.escape(status)}</div>'
@@ -1584,7 +1587,7 @@ class Live2DWindow(QWidget):
             saved_mirror_mode if saved_mirror_mode in {"auto", "normal", "mirrored"} else "auto"
         )
         self.mirrored = False
-        self.setWindowTitle("FireFlyCCW · 流萤")
+        self.setWindowTitle(tr("FireFlyCCW · 流萤"))
         if sys.platform == "darwin":
             flags = _darwin_pet_flags(always_on_top=self.always_on_top)
         else:
@@ -1594,7 +1597,7 @@ class Live2DWindow(QWidget):
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setMouseTracking(True)
-        self.setToolTip("单击互动 · 双击对话 · 左键拖动 · 滚轮缩放 · 右键菜单")
+        self.setToolTip(tr("单击互动 · 双击对话 · 左键拖动 · 滚轮缩放 · 右键菜单"))
         width = 430 if check else int(self.settings.value("width", 430))
         self.resize(max(240, min(900, width)), round(max(240, min(900, width)) * 0.7))
         screen = QApplication.primaryScreen().availableGeometry()
@@ -1615,7 +1618,7 @@ class Live2DWindow(QWidget):
         page = Live2DPage(self.view)
         page.setBackgroundColor(QColor(0, 0, 0, 0))
         self.view.setPage(page)
-        page.renderProcessTerminated.connect(lambda *_: self.failed("WebEngine 渲染进程退出"))
+        page.renderProcessTerminated.connect(lambda *_: self.failed(tr("WebEngine 渲染进程退出")))
         self.view.loadFinished.connect(self.loaded)
         self.view.setGeometry(self.rect())
         self.poll = QTimer(self)
@@ -1623,7 +1626,7 @@ class Live2DWindow(QWidget):
         self.poll.timeout.connect(self.read_state)
         self.deadline = QTimer(self)
         self.deadline.setSingleShot(True)
-        self.deadline.timeout.connect(lambda: self.failed("Live2D 加载超过 60 秒"))
+        self.deadline.timeout.connect(lambda: self.failed(tr("Live2D 加载超过 60 秒")))
         self.deadline.start(60000)
         self.view.load(QUrl(url))
         if not check:
@@ -1658,7 +1661,7 @@ class Live2DWindow(QWidget):
         if success:
             self.poll.start()
         else:
-            self.failed("Live2D 页面加载失败")
+            self.failed(tr("Live2D 页面加载失败"))
 
     def failed(self, message: str):
         self.poll.stop()
@@ -2170,7 +2173,7 @@ class Live2DWindow(QWidget):
         TokenUsageStore(root).record_safe(
             mode="chat",
             source=kwargs.get("source", "desktop_companion"),
-            model=kwargs.get("model", "") or "未知模型",
+            model=kwargs.get("model", "") or tr("未知模型"),
             provider=kwargs.get("provider", ""),
             input_tokens=kwargs.get("input_tokens", 0),
             output_tokens=kwargs.get("output_tokens", 0),
@@ -2270,7 +2273,7 @@ class Live2DWindow(QWidget):
         if self.screen_companion is not None:
             self.screen_companion.snooze(minutes)
         self.show_speech_bubble(
-            f"好的，接下来 {minutes} 分钟我先安静待着，不打扰你啦。",
+            tr("好的，接下来 {minutes} 分钟我先安静待着，不打扰你啦。", minutes=minutes),
             mood="smile",
             interactive=False,
             duration_ms=3200,
@@ -2314,7 +2317,7 @@ class Live2DWindow(QWidget):
         if self.screen_companion is None or not self.screen_companion.send_bubble_reply(text):
             if self.speech_bubble is not None:
                 self.speech_bubble.set_waiting(False)
-                self.speech_bubble.update_reply("我还在整理刚才的话，你再等我一下，好吗？")
+                self.speech_bubble.update_reply(tr("我还在整理刚才的话，你再等我一下，好吗？"))
         elif self.speech_bubble is not None:
             self.speech_bubble.set_waiting(True)
 
@@ -2345,7 +2348,7 @@ class Live2DWindow(QWidget):
             self.speech_bubble.set_status(message, user_echo=user_text)
 
     def _on_companion_loading(self):
-        self.show_speech_bubble("我先瞄一眼屏幕…", mood="watch", interactive=False, duration_ms=30000)
+        self.show_speech_bubble(tr("我先瞄一眼屏幕…"), mood="watch", interactive=False, duration_ms=30000)
 
     def _on_companion_notice(self, message: str):
         self.show_speech_bubble(message, mood="thinking", interactive=False, duration_ms=4200)
@@ -2460,15 +2463,15 @@ class Live2DWindow(QWidget):
             )
         ):
             bridge = self.conversation_window.bridge
-            action = "重启" if self.restart_requested else "退出"
+            action = tr("重启") if self.restart_requested else tr("退出")
             updating = (
                 getattr(self.conversation_window, "preferences", None) is not None
                 and self.conversation_window.preferences.is_update_in_progress()
             )
             bridge.notice = (
-                f"当前正在检查或安装更新，请等待完成后{action}。"
+                tr("当前正在检查或安装更新，请等待完成后{action}。", action=action)
                 if updating else
-                f"当前模型请求仍在进行，请等待完成后{action}。关闭对话窗口可暂时隐藏。"
+                tr("当前模型请求仍在进行，请等待完成后{action}。关闭对话窗口可暂时隐藏。", action=action)
             )
             bridge.publish()
             self.conversation_window.reveal()
@@ -2538,7 +2541,7 @@ def run_desktop(*, check: bool = False, screenshot: Path | None = None) -> int:
     DATA_ROOT.mkdir(parents=True, exist_ok=True)
     lock = QLockFile(str(DATA_ROOT / ("live2d-check.lock" if check else "desktop.lock")))
     if not lock.tryLock(0):
-        raise ValueError("FireFlyCCW Live2D 已在运行。")
+        raise ValueError(tr("FireFlyCCW Live2D 已在运行。"))
     _configure_webengine_memory()
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication([])

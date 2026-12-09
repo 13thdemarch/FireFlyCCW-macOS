@@ -11,6 +11,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
 from fireflyccw.runtime import open_agent
+from .i18n import tr
 
 
 class OfflineModel(BaseChatModel):
@@ -58,13 +59,13 @@ def run_check() -> None:
             assert {"get_weather", "web_search"} <= model.bound_tools
             assert (root / "chat" / "probe" / "files" / "probe.txt").read_text() == "offline-tool-ok"
             saved_count = len(result["messages"])
-        print("PASS: Deep Agent 工具循环和工作区写入；规划及子任务工具已注册")
+        print(tr("PASS: Deep Agent 工具循环和工作区写入；规划及子任务工具已注册"))
 
         with open_agent("chat", session="probe", model=OfflineModel(), data_root=root) as (agent, config):
             restored = agent.get_state(config).values
             assert len(restored["messages"]) == saved_count
             assert restored["messages"][-1].content == "offline-ok"
-        print("PASS: 关闭并重开 SQLite checkpoint 后恢复会话")
+        print(tr("PASS: 关闭并重开 SQLite checkpoint 后恢复会话"))
 
         for mode, project, session in [
             ("writing", "paper-a", "probe"),
@@ -107,4 +108,4 @@ def run_check() -> None:
         ) as (agent, config):
             assert not agent.get_state(config).values.get("messages")
             assert (root / "writing" / "paper-a" / "files" / "probe.txt").exists()
-        print("PASS: 编程工具和外置技能已注册；聊天、写作、编程的项目、会话及文件隔离")
+        print(tr("PASS: 编程工具和外置技能已注册；聊天、写作、编程的项目、会话及文件隔离"))

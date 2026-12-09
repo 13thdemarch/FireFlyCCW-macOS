@@ -6,6 +6,7 @@ import re
 import shlex
 import threading
 from pathlib import PurePath
+from ..i18n import tr
 
 PERMISSION_MODES = ("request_review", "turbo")
 
@@ -29,27 +30,27 @@ def classify_command_risk(command: str) -> dict:
     text = _command_text(command)
     stripped = text.strip()
     if not stripped:
-        return {"level": "high", "reason": "命令不能为空。", "blocked": True}
+        return {"level": "high", "reason": tr("命令不能为空。"), "blocked": True}
     if "\x00" in text:
-        return {"level": "high", "reason": "命令不能包含空字节。", "blocked": True}
+        return {"level": "high", "reason": tr("命令不能包含空字节。"), "blocked": True}
 
     compact, debackticked = _risk_views(text)
     views = (compact, debackticked)
 
     catastrophic = (
-        (r"\bformat(?:\.com)?\s+[a-z]:", "磁盘格式化命令被禁止。"),
-        (r"\bdiskpart\b", "磁盘分区命令被禁止。"),
-        (r"\bmkfs(?:\.[\w.-]+)?\b", "文件系统格式化命令被禁止。"),
-        (r"\brm\s+(?:-[a-z]*\s+)*-rf\s+(?:--\S+\s+)*(?:/\*?|/)(?:\s|$)", "根目录删除命令被禁止。"),
-        (r"\brd\s+/[sq]\s+/[sq]\s+c:\\", "系统盘删除命令被禁止。"),
-        (r"\bdel\s+/[sq]\s+/[sq]\s+c:\\", "系统盘删除命令被禁止。"),
+        (r"\bformat(?:\.com)?\s+[a-z]:", tr("磁盘格式化命令被禁止。")),
+        (r"\bdiskpart\b", tr("磁盘分区命令被禁止。")),
+        (r"\bmkfs(?:\.[\w.-]+)?\b", tr("文件系统格式化命令被禁止。")),
+        (r"\brm\s+(?:-[a-z]*\s+)*-rf\s+(?:--\S+\s+)*(?:/\*?|/)(?:\s|$)", tr("根目录删除命令被禁止。")),
+        (r"\brd\s+/[sq]\s+/[sq]\s+c:\\", tr("系统盘删除命令被禁止。")),
+        (r"\bdel\s+/[sq]\s+/[sq]\s+c:\\", tr("系统盘删除命令被禁止。")),
         (
             r"\bremove-item\b.*\bc:\\(?:\\|\s|$).*-(?:recurse|force)\b"
             r"|\bremove-item\b.*-(?:recurse|force)\b.*\bc:\\",
-            "系统盘删除命令被禁止。",
+            tr("系统盘删除命令被禁止。"),
         ),
-        (r"\bshutdown(?:\.exe)?\s+/[sr]\b", "关机或重启命令被禁止。"),
-        (r"\b(?:restart-computer|stop-computer)\b", "关机或重启命令被禁止。"),
+        (r"\bshutdown(?:\.exe)?\s+/[sr]\b", tr("关机或重启命令被禁止。")),
+        (r"\b(?:restart-computer|stop-computer)\b", tr("关机或重启命令被禁止。")),
     )
     for view in views:
         for pattern, reason in catastrophic:
@@ -57,37 +58,37 @@ def classify_command_risk(command: str) -> dict:
                 return {"level": "high", "reason": reason, "blocked": True}
 
     high_risk = (
-        (r"git\s+push\b.*(?:--force\b|(?:^|\s)-f(?:\s|$))", "Git 强制推送需要人工审批。"),
-        (r"git\s+reset\b.*--hard\b", "Git 硬重置需要人工审批。"),
-        (r"git\s+clean\b.*-fdx\b", "Git 清理未跟踪文件需要人工审批。"),
-        (r"rm\s+(?:-[a-z]*\s+)*-rf\b", "递归强制删除需要人工审批。"),
-        (r"remove-item\b.*-recurse\b", "递归删除需要人工审批。"),
-        (r"reg(?:\.exe)?\s+delete\b", "注册表删除需要人工审批。"),
-        (r"set-executionpolicy\b", "修改执行策略需要人工审批。"),
+        (r"git\s+push\b.*(?:--force\b|(?:^|\s)-f(?:\s|$))", tr("Git 强制推送需要人工审批。")),
+        (r"git\s+reset\b.*--hard\b", tr("Git 硬重置需要人工审批。")),
+        (r"git\s+clean\b.*-fdx\b", tr("Git 清理未跟踪文件需要人工审批。")),
+        (r"rm\s+(?:-[a-z]*\s+)*-rf\b", tr("递归强制删除需要人工审批。")),
+        (r"remove-item\b.*-recurse\b", tr("递归删除需要人工审批。")),
+        (r"reg(?:\.exe)?\s+delete\b", tr("注册表删除需要人工审批。")),
+        (r"set-executionpolicy\b", tr("修改执行策略需要人工审批。")),
         (
             r"\b(?:invoke-webrequest|iwr|invoke-restmethod|irm|curl|wget)\b[^;\r\n]*\|\s*"
             r"(?:iex|invoke-expression|sh|bash|powershell|pwsh|cmd|python|py|node)\b",
-            "远程下载并管道执行需要人工审批。",
+            tr("远程下载并管道执行需要人工审批。"),
         ),
-        (r"\b(?:iex|invoke-expression)\b", "动态代码执行需要人工审批。"),
-        (r"\[scriptblock\]::create\b", "动态代码执行需要人工审批。"),
-        (r"\badd-type\b", "动态代码执行需要人工审批。"),
-        (r"\bdownloadstring\b", "动态代码执行需要人工审批。"),
-        (r"\bdownloadfile\b", "动态代码执行需要人工审批。"),
-        (r"net\.webclient\b", "动态代码执行需要人工审批。"),
-        (r"-(?:e|ec|enc|encodedcommand|encodedarguments)(?:\s|$)", "编码命令需要人工审批。"),
-        (r"\bcertutil(?:\.exe)?\b[^\r\n]*-urlcache\b", "LOLBin 下载器需要人工审批。"),
-        (r"\bbitsadmin(?:\.exe)?\b[^\r\n]*/transfer\b", "LOLBin 下载器需要人工审批。"),
-        (r"\b(?:mshta|rundll32|regsvr32)(?:\.exe)?\b", "LOLBin 加载器需要人工审批。"),
-        (r"\b(?:powershell|pwsh)(?:\.exe)?\b", "嵌套 Shell 需要人工审批。"),
-        (r"\bcmd(?:\.exe)?\s+/[ck]\b", "嵌套 Shell 需要人工审批。"),
-        (r"\b(?:start-process|saps)\b", "启动进程需要人工审批。"),
-        (r"\b(?:bash|sh)\s+-c\b", "嵌套 Shell 需要人工审批。"),
-        (r"\bwsl(?:\.exe)?\b", "嵌套 Shell 需要人工审批。"),
-        (r"\b(?:get-childitem|gci|dir|ls|get-item)\s+env:", "读取环境变量需要人工审批。"),
-        (r"\$\{?env:", "读取环境变量需要人工审批。"),
-        (r"\[(?:system\.)?environment\]::getenvironmentvariable", "读取环境变量需要人工审批。"),
-        (r"^\s*(?:printenv|env|set)\s*$", "读取环境变量需要人工审批。"),
+        (r"\b(?:iex|invoke-expression)\b", tr("动态代码执行需要人工审批。")),
+        (r"\[scriptblock\]::create\b", tr("动态代码执行需要人工审批。")),
+        (r"\badd-type\b", tr("动态代码执行需要人工审批。")),
+        (r"\bdownloadstring\b", tr("动态代码执行需要人工审批。")),
+        (r"\bdownloadfile\b", tr("动态代码执行需要人工审批。")),
+        (r"net\.webclient\b", tr("动态代码执行需要人工审批。")),
+        (r"-(?:e|ec|enc|encodedcommand|encodedarguments)(?:\s|$)", tr("编码命令需要人工审批。")),
+        (r"\bcertutil(?:\.exe)?\b[^\r\n]*-urlcache\b", tr("LOLBin 下载器需要人工审批。")),
+        (r"\bbitsadmin(?:\.exe)?\b[^\r\n]*/transfer\b", tr("LOLBin 下载器需要人工审批。")),
+        (r"\b(?:mshta|rundll32|regsvr32)(?:\.exe)?\b", tr("LOLBin 加载器需要人工审批。")),
+        (r"\b(?:powershell|pwsh)(?:\.exe)?\b", tr("嵌套 Shell 需要人工审批。")),
+        (r"\bcmd(?:\.exe)?\s+/[ck]\b", tr("嵌套 Shell 需要人工审批。")),
+        (r"\b(?:start-process|saps)\b", tr("启动进程需要人工审批。")),
+        (r"\b(?:bash|sh)\s+-c\b", tr("嵌套 Shell 需要人工审批。")),
+        (r"\bwsl(?:\.exe)?\b", tr("嵌套 Shell 需要人工审批。")),
+        (r"\b(?:get-childitem|gci|dir|ls|get-item)\s+env:", tr("读取环境变量需要人工审批。")),
+        (r"\$\{?env:", tr("读取环境变量需要人工审批。")),
+        (r"\[(?:system\.)?environment\]::getenvironmentvariable", tr("读取环境变量需要人工审批。")),
+        (r"^\s*(?:printenv|env|set)\s*$", tr("读取环境变量需要人工审批。")),
     )
     for view in views:
         for pattern, reason in high_risk:
@@ -95,19 +96,19 @@ def classify_command_risk(command: str) -> dict:
                 return {"level": "high", "reason": reason, "blocked": False}
 
     if "`" in text:
-        return {"level": "high", "reason": "PowerShell 反引号混淆需要人工审批。", "blocked": False}
+        return {"level": "high", "reason": tr("PowerShell 反引号混淆需要人工审批。"), "blocked": False}
 
     if any(token in text for token in _SHELL_META):
-        return {"level": "medium", "reason": "复合命令需要人工审批。", "blocked": False}
+        return {"level": "medium", "reason": tr("复合命令需要人工审批。"), "blocked": False}
 
     medium_risk = (
-        (r"\bpip(?:3)?\s+install\b", "依赖安装命令。"),
-        (r"\buv\s+(?:add|sync)\b", "依赖同步或更新命令。"),
-        (r"\b(?:npm|pnpm)\s+(?:install|i|add)\b", "依赖安装命令。"),
-        (r"\byarn\s+(?:install|add)\b", "依赖安装命令。"),
-        (r"\bgit\s+(?:commit|push|checkout|switch|merge|rebase)\b", "Git 命令可能修改仓库。"),
-        (r"\b(?:cargo\s+(?:add|build)|go\s+build|make|cmake|docker\s+build)\b", "构建命令可能修改工作区或运行环境。"),
-        (r"^(?:touch|mkdir|cp|copy|mv|move|rename|del|rm)\b", "文件系统命令可能修改工作区。"),
+        (r"\bpip(?:3)?\s+install\b", tr("依赖安装命令。")),
+        (r"\buv\s+(?:add|sync)\b", tr("依赖同步或更新命令。")),
+        (r"\b(?:npm|pnpm)\s+(?:install|i|add)\b", tr("依赖安装命令。")),
+        (r"\byarn\s+(?:install|add)\b", tr("依赖安装命令。")),
+        (r"\bgit\s+(?:commit|push|checkout|switch|merge|rebase)\b", tr("Git 命令可能修改仓库。")),
+        (r"\b(?:cargo\s+(?:add|build)|go\s+build|make|cmake|docker\s+build)\b", tr("构建命令可能修改工作区或运行环境。")),
+        (r"^(?:touch|mkdir|cp|copy|mv|move|rename|del|rm)\b", tr("文件系统命令可能修改工作区。")),
     )
     for matched, reason in medium_risk:
         if re.search(matched, compact):
@@ -136,9 +137,9 @@ def classify_command_risk(command: str) -> dict:
         r"(?:get-childitem|dir|ls)(?:\s|$)",
     )
     if any(re.match(pattern, compact) for pattern in low_risk):
-        return {"level": "low", "reason": "只读或测试命令。", "blocked": False}
+        return {"level": "low", "reason": tr("只读或测试命令。"), "blocked": False}
 
-    return {"level": "medium", "reason": "命令可能修改工作区或运行环境。", "blocked": False}
+    return {"level": "medium", "reason": tr("命令可能修改工作区或运行环境。"), "blocked": False}
 
 
 def _strip_quotes(token: str) -> str:
@@ -208,7 +209,7 @@ class SessionPermissionState:
 
     def set_mode(self, mode: str, *, from_settings: bool = False) -> None:
         if mode not in PERMISSION_MODES:
-            raise ValueError(f"未知权限模式：{mode}")
+            raise ValueError(tr("未知权限模式：{mode}", mode=mode))
         with self._lock:
             self._mode = mode
             self._from_settings = bool(from_settings)
@@ -216,7 +217,7 @@ class SessionPermissionState:
     def is_auto_approved(self, command: str, risk: dict | None = None) -> tuple[bool, str]:
         risk = risk or classify_command_risk(command)
         if risk.get("blocked"):
-            return False, str(risk.get("reason") or "命令被禁止。")
+            return False, str(risk.get("reason") or tr("命令被禁止。"))
         if risk.get("level") == "high":
             return False, "high_risk_requires_approval"
         if self.mode == "turbo":

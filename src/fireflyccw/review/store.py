@@ -21,6 +21,7 @@ from uuid import uuid4
 from fireflyccw.coding.tools import BINARY_EXTENSIONS, IgnoreRules, is_binary, read_text_file, resolve_path
 
 from .documents import FORMATS, decode, extract_docx_text, parse, parse_docx
+from ..i18n import tr
 
 PREVIEWABLE = set(FORMATS)
 TRACKED = {".md", ".markdown", ".txt", ".tex", ".latex", ".docx"}
@@ -174,7 +175,7 @@ def _decode_code_bytes(data):
             return data.decode(encoding)
         except UnicodeDecodeError:
             continue
-    raise ValueError("无法识别文本编码，请使用 UTF-8 或 GB18030。")
+    raise ValueError(tr("无法识别文本编码，请使用 UTF-8 或 GB18030。"))
 
 
 def _segments(before, after):
@@ -193,13 +194,13 @@ def _text_changes(hunks):
         new = hunk["after"].strip()
         if hunk["kind"] == "added":
             changes.append({"kind": "added", "before": "", "after": new,
-                            "location": f"第 {hunk['after_start']}–{hunk['after_end'] or hunk['after_start']} 行"})
+                            "location": tr("第 {value1}–{value2} 行", value1=hunk['after_start'], value2=hunk['after_end'] or hunk['after_start'])})
         elif hunk["kind"] == "deleted":
             changes.append({"kind": "deleted", "before": old, "after": "",
-                            "location": f"第 {hunk['before_start']}–{hunk['before_end']} 行"})
+                            "location": tr("第 {value1}–{value2} 行", value1=hunk['before_start'], value2=hunk['before_end'] or hunk['before_start'])})
         else:
             changes.append({"kind": "modified", "before": old, "after": new,
-                            "location": f"第 {hunk['before_start']}–{hunk['before_end']} 行 → 第 {hunk['after_start']}–{hunk['after_end']} 行"})
+                            "location": tr("第 {value1}–{value2} 行 → 第 {value3}–{value4} 行", value1=hunk['before_start'], value2=hunk['before_end'], value3=hunk['after_start'], value4=hunk['after_end'])})
     return changes
 
 
@@ -298,7 +299,7 @@ def _docx_changes(before, after):
         if old_item["props"] == new_item["props"]:
             continue
         format_changes.append({
-            "location": f"DOCX 第 {new_item['index']} 个段落",
+            "location": tr("DOCX 第 {value1} 个段落", value1=new_item['index']),
             "before": _format_label(old_item["props"]),
             "after": _format_label(new_item["props"]),
         })
@@ -306,15 +307,15 @@ def _docx_changes(before, after):
         for index, (old_section, new_section) in enumerate(zip(_docx_sections(before), _docx_sections(after)), 1):
             if old_section != new_section:
                 format_changes.append({
-                    "location": f"DOCX 第 {index} 节页面设置",
+                    "location": tr("DOCX 第 {index} 节页面设置", index=index),
                     "before": _format_label((old_section, ())),
                     "after": _format_label((new_section, ())),
                 })
     if before and after and _docx_style_digest(before) != _docx_style_digest(after):
         format_changes.append({
-            "location": "DOCX 全局样式定义",
-            "before": "原样式表",
-            "after": "样式表已调整（可能影响标题、正文或其他套用样式的段落）",
+            "location": tr("DOCX 全局样式定义"),
+            "before": tr("原样式表"),
+            "after": tr("样式表已调整（可能影响标题、正文或其他套用样式的段落）"),
         })
     return changes, format_changes, old_text, new_text, hunks
 
@@ -322,16 +323,16 @@ def _docx_changes(before, after):
 def _format_label(props):
     pprops, runs = props
     labels = []
-    names = {"pStyle": "段落样式", "jc": "对齐", "rFonts": "字体", "sz": "字号",
-             "szCs": "复杂文字字号", "b": "加粗", "i": "斜体", "u": "下划线",
-             "color": "颜色", "highlight": "高亮", "vertAlign": "上下标",
-             "keepNext": "与下段同页", "keepLines": "段内不分页", "pageBreakBefore": "段前分页",
-             "pgSz": "纸张", "pgMar": "页边距", "cols": "分栏", "spacing": "间距", "ind": "缩进"}
-    attributes = {"before": "段前", "after": "段后", "line": "行距", "firstLine": "首行",
-                  "hanging": "悬挂", "left": "左", "right": "右", "top": "上", "bottom": "下",
-                  "header": "页眉", "footer": "页脚", "w": "宽", "h": "高", "num": "栏数",
-                  "ascii": "西文", "hAnsi": "西文扩展", "eastAsia": "中文", "cs": "复杂文字",
-                  "val": "", "orient": "方向", "space": "栏间距", "gutter": "装订线"}
+    names = {"pStyle": tr("段落样式"), "jc": tr("对齐"), "rFonts": tr("字体"), "sz": tr("字号"),
+             "szCs": tr("复杂文字字号"), "b": tr("加粗"), "i": tr("斜体"), "u": tr("下划线"),
+             "color": tr("颜色"), "highlight": tr("高亮"), "vertAlign": tr("上下标"),
+             "keepNext": tr("与下段同页"), "keepLines": tr("段内不分页"), "pageBreakBefore": tr("段前分页"),
+             "pgSz": tr("纸张"), "pgMar": tr("页边距"), "cols": tr("分栏"), "spacing": tr("间距"), "ind": tr("缩进")}
+    attributes = {"before": tr("段前"), "after": tr("段后"), "line": tr("行距"), "firstLine": tr("首行"),
+                  "hanging": tr("悬挂"), "left": tr("左"), "right": tr("右"), "top": tr("上"), "bottom": tr("下"),
+                  "header": tr("页眉"), "footer": tr("页脚"), "w": tr("宽"), "h": tr("高"), "num": tr("栏数"),
+                  "ascii": tr("西文"), "hAnsi": tr("西文扩展"), "eastAsia": tr("中文"), "cs": tr("复杂文字"),
+                  "val": "", "orient": tr("方向"), "space": tr("栏间距"), "gutter": tr("装订线")}
     for key, value in [*pprops, *(pair for run in runs for pair in run)]:
         values = {attr.rsplit("}", 1)[-1]: text for attr, text in value}
         parts = []
@@ -344,25 +345,26 @@ def _format_label(props):
                 text = f"{int(text) / 1440 * 2.54:.2f} cm"
             elif key in {"spacing", "ind"} and text.lstrip("-").isdigit():
                 if attr == "line" and values.get("lineRule", "auto") == "auto":
-                    text = f"{int(text) / 240:g} 倍"
+                    text = tr("{value1} 倍", value1=format(int(text) / 240, "g"))
                 elif attr in {"line", "before", "after", "firstLine", "hanging", "left", "right"}:
                     text = f"{int(text) / 20:g} pt"
             if key == "jc":
-                text = {"both": "两端对齐", "center": "居中", "left": "左对齐", "right": "右对齐"}.get(text, text)
+                text = {"both": tr("两端对齐"), "center": tr("居中"), "left": tr("左对齐"), "right": tr("右对齐")}.get(text, text)
             parts.append(f"{attributes.get(attr, attr)} {text}".strip())
-        labels.append(f"{names.get(key, key)}：{', '.join(parts) if parts else '开启'}")
-    return "；".join(dict.fromkeys(labels)) or "沿用样式默认格式"
+        labels.append(tr("{label}：{value}", label=names.get(key, key),
+                         value=', '.join(parts) if parts else tr("开启")))
+    return tr("；").join(dict.fromkeys(labels)) or tr("沿用样式默认格式")
 
 
 class ReviewStore:
     def __init__(self, root, project, *, files_root: Path | None = None, mode="writing"):
         self.mode = mode if mode in {"writing", "code"} else "writing"
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", project):
-            raise ValueError("无效的写作项目。")
+            raise ValueError(tr("无效的写作项目。"))
         parent = (Path(root) / self.mode).resolve()
         self.folder = (parent / project).resolve()
         if self.folder.parent != parent:
-            raise ValueError("无效的项目目录。")
+            raise ValueError(tr("无效的项目目录。"))
         self.folder.mkdir(parents=True, exist_ok=True)
         supplied_root = Path(files_root).expanduser().absolute() if files_root is not None else None
         if self.mode == "code" and supplied_root is not None:
@@ -423,14 +425,14 @@ class ReviewStore:
 
     def normalize_directory(self, relative: str) -> str:
         if not isinstance(relative, str):
-            raise ValueError("项目文件夹路径无效。")
+            raise ValueError(tr("项目文件夹路径无效。"))
         if self.mode == "code":
             if Path(relative).is_absolute() or PureWindowsPath(relative).drive:
-                raise ValueError("项目文件夹路径无效。")
+                raise ValueError(tr("项目文件夹路径无效。"))
             path = resolve_path(self.files_root, relative)
             normalized = path.relative_to(self.files_root).as_posix()
             if normalized != "." and self._ignore_rules()(normalized, path.is_dir()):
-                raise ValueError("项目文件路径已被忽略。")
+                raise ValueError(tr("项目文件路径已被忽略。"))
             return "" if normalized == "." else normalized
         raw = relative.replace("\\", "/")
         parts = [part for part in raw.split("/") if part]
@@ -439,25 +441,25 @@ class ReviewStore:
             or re.search(r'[<>:"|?*\x00-\x1f]', part)
             for part in parts
         ):
-            raise ValueError("项目文件夹路径无效。")
+            raise ValueError(tr("项目文件夹路径无效。"))
         return "/".join(parts)
 
     def _directory_path(self, relative):
         if self.mode == "code":
             directory = resolve_path(self.files_root, relative)
             if not directory.is_dir():
-                raise FileNotFoundError("项目文件夹不存在。")
+                raise FileNotFoundError(tr("项目文件夹不存在。"))
             return directory
         directory = self.files_root
         if directory.resolve(strict=True) != directory:
-            raise ValueError("项目文件夹路径无效。")
+            raise ValueError(tr("项目文件夹路径无效。"))
         for part in [""] + (relative.split("/") if relative else []):
             directory /= part
             metadata = directory.lstat()
             if not stat.S_ISDIR(metadata.st_mode) or _is_link(metadata) or (
                 part and _file_attributes(metadata) & stat.FILE_ATTRIBUTE_HIDDEN
             ):
-                raise ValueError("项目文件夹路径无效。")
+                raise ValueError(tr("项目文件夹路径无效。"))
         return directory
 
     def _ignore_rules(self):
@@ -467,7 +469,7 @@ class ReviewStore:
         executable = shutil.which("git")
         empty = {"ok": True, "is_git": False, "branch": "", "files": []}
         if not executable:
-            return {**empty, "notice": "未安装 Git。"}
+            return {**empty, "notice": tr("未安装 Git。")}
 
         def run(args, *, text=False, cwd=None, input=None):
             try:
@@ -484,7 +486,7 @@ class ReviewStore:
                     env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"},
                 )
             except subprocess.TimeoutExpired as error:
-                raise OSError("Git 查询超时。") from error
+                raise OSError(tr("Git 查询超时。")) from error
 
         repo_info = run(
             ["rev-parse", "--is-inside-work-tree", "--show-toplevel", "--abbrev-ref", "HEAD"],
@@ -493,7 +495,7 @@ class ReviewStore:
         )
         info = repo_info.stdout.splitlines()
         if len(info) < 2 or info[0].strip() != "true":
-            return {**empty, "notice": "当前目录不是 Git 仓库。"}
+            return {**empty, "notice": tr("当前目录不是 Git 仓库。")}
 
         repo_root = Path(info[1].strip()).resolve()
         branch = info[2].strip() if len(info) > 2 and info[2].strip() else "HEAD"
@@ -501,7 +503,7 @@ class ReviewStore:
         try:
             repo_prefix = files_root.relative_to(repo_root)
         except ValueError:
-            raise OSError("Git 仓库根目录与工作区不一致。") from None
+            raise OSError(tr("Git 仓库根目录与工作区不一致。")) from None
 
         status = run(
             ["-c", "core.quotePath=false", "status", "--porcelain=v1", "-uall", "--", "."],
@@ -509,7 +511,7 @@ class ReviewStore:
             text=True,
         )
         if status.returncode:
-            raise OSError(status.stderr.strip() or "Git 工作区状态读取失败。")
+            raise OSError(status.stderr.strip() or tr("Git 工作区状态读取失败。"))
 
         entries = []
         for line in status.stdout.splitlines():
@@ -555,7 +557,7 @@ class ReviewStore:
                 input=("".join(f"HEAD:{path}\n" for path in blob_requests)).encode("utf-8"),
             )
             if batch.returncode:
-                raise OSError(batch.stderr.decode("utf-8", "replace").strip() or "Git 文件读取失败。")
+                raise OSError(batch.stderr.decode("utf-8", "replace").strip() or tr("Git 文件读取失败。"))
             data = batch.stdout
             offset = 0
             for path in blob_requests:
@@ -621,7 +623,7 @@ class ReviewStore:
             "is_git": True,
             "branch": branch,
             "files": files,
-            "notice": "" if files else "Git 工作区当前没有未提交的源码变更。",
+            "notice": "" if files else tr("Git 工作区当前没有未提交的源码变更。"),
         }
 
     def _scan_directory(self, directory, remaining, extensions=None, *, ignores=None):
@@ -769,16 +771,16 @@ class ReviewStore:
             path = resolve_path(self.files_root, relative)
             metadata = path.lstat()
             if not stat.S_ISREG(metadata.st_mode):
-                raise ValueError("项目文件路径无效。")
+                raise ValueError(tr("项目文件路径无效。"))
             return path, metadata
         path = self.files_root
         for part in relative.split("/"):
             path /= part
             metadata = path.lstat()
             if _is_link(metadata) or _file_attributes(metadata) & stat.FILE_ATTRIBUTE_HIDDEN:
-                raise ValueError("项目文件路径无效。")
+                raise ValueError(tr("项目文件路径无效。"))
         if not stat.S_ISREG(metadata.st_mode):
-            raise ValueError("项目文件路径无效。")
+            raise ValueError(tr("项目文件路径无效。"))
         return path, metadata
 
     def _snapshot_path_missing(self, relative):
@@ -793,7 +795,7 @@ class ReviewStore:
     def _tracked_snapshot_path(self, relative):
         relative = self.normalize_directory(relative)
         if not relative or (self.mode == "writing" and Path(relative).suffix.lower() not in TRACKED):
-            raise ValueError("项目文件路径无效。")
+            raise ValueError(tr("项目文件路径无效。"))
         root = self._directory_path("")
         try:
             return self._snapshot_path_stat(relative)
@@ -844,45 +846,45 @@ class ReviewStore:
         if self.mode == "code":
             normalized = self.normalize_directory(relative)
             if not normalized:
-                raise ValueError("名称不能为空。")
+                raise ValueError(tr("名称不能为空。"))
             return resolve_path(self.files_root, normalized)
         raw = str(relative or "").strip().replace("\\", "/").strip("/")
         if not raw or ":" in raw:
-            raise ValueError("请输入有效的相对名称，例如 outline.md 或 chapters/intro.md。")
+            raise ValueError(tr("请输入有效的相对名称，例如 outline.md 或 chapters/intro.md。"))
         parts = [part.strip() for part in raw.split("/") if part.strip()]
         if not parts:
-            raise ValueError("名称不能为空。")
+            raise ValueError(tr("名称不能为空。"))
         for part in parts:
             if part in {".", ".."} or part.startswith(".") or part in IGNORED_DIRS:
-                raise ValueError(f"名称“{part}”不可用。")
+                raise ValueError(tr("名称“{part}”不可用。", part=part))
             if re.search(r'[<>:"|?*\x00-\x1f]', part):
-                raise ValueError(f"名称“{part}”包含非法字符。")
+                raise ValueError(tr("名称“{part}”包含非法字符。", part=part))
             stem = part.split(".", 1)[0].lower()
             if stem in WINDOWS_RESERVED:
-                raise ValueError(f"名称“{part}”为系统保留名称。")
+                raise ValueError(tr("名称“{part}”为系统保留名称。", part=part))
         root = self.files_root.resolve()
         target = (root / "/".join(parts)).resolve()
         if target == root or not target.is_relative_to(root):
-            raise ValueError("路径必须位于当前项目文件夹内。")
+            raise ValueError(tr("路径必须位于当前项目文件夹内。"))
         return target
 
     def create_folder(self, relative: str) -> str:
         target = self._validate_new_relative(relative)
         if target.exists() and not target.is_dir():
-            raise ValueError("同名文件已存在，无法创建文件夹。")
+            raise ValueError(tr("同名文件已存在，无法创建文件夹。"))
         target.mkdir(parents=True, exist_ok=True)
         return target.relative_to(self.files_root.resolve()).as_posix()
 
     def create_file(self, relative: str, content: str = "") -> str:
         target = self._validate_new_relative(relative)
         if target.exists():
-            raise ValueError("同名文件或文件夹已存在。")
+            raise ValueError(tr("同名文件或文件夹已存在。"))
         suffix = target.suffix.lower()
         if self.mode == "code":
             if suffix in BINARY_EXTENSIONS or "\x00" in content or len(content.encode("utf-8")) > CODE_MAX_FILE_BYTES:
-                raise ValueError("新建源码必须是不超过 2 MB 的纯文本文件。")
+                raise ValueError(tr("新建源码必须是不超过 2 MB 的纯文本文件。"))
         elif suffix not in TRACKED:
-            raise ValueError("新建文档支持 .md、.txt、.tex、.docx 格式。")
+            raise ValueError(tr("新建文档支持 .md、.txt、.tex、.docx 格式。"))
         target.parent.mkdir(parents=True, exist_ok=True)
         if self.mode == "writing" and suffix == ".docx":
             from .documents import office
@@ -907,11 +909,11 @@ class ReviewStore:
             if saved:
                 target = self.files_root / saved["path"]
                 if not target.is_file():
-                    raise ValueError("该附件的项目副本已删除，请重新添加附件。")
+                    raise ValueError(tr("该附件的项目副本已删除，请重新添加附件。"))
                 return saved["path"]
         source = Path(path)
         if not source.is_file() or source.stat().st_size > MAX_FILE_BYTES:
-            raise ValueError("文件不存在或超过 50 MB。")
+            raise ValueError(tr("文件不存在或超过 50 MB。"))
         filename = self._safe_name(name or source.name)
         target_dir = self.files_root / "documents"
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -930,7 +932,8 @@ class ReviewStore:
                 db.execute("INSERT INTO attachment_imports(source_id,path) VALUES (?,?)", (source_id, relative))
         return relative
 
-    def begin_run(self, label="写作请求"):
+    def begin_run(self, label=None):
+        label = label or tr("写作请求")
         run_id = uuid4().hex
         self.snapshot_truncated = False
         entries, _ = self._snapshot_entries()
@@ -1009,14 +1012,14 @@ class ReviewStore:
         deleted = sum(1 for item in text_changes if item["kind"] in {"deleted", "modified"} and item["before"])
         parts = []
         if kind == "added":
-            parts.append("新增文件")
+            parts.append(tr("新增文件"))
         elif kind == "deleted":
-            parts.append("删除文件")
+            parts.append(tr("删除文件"))
         elif added or deleted:
-            parts.append(f"文本变更 {added} 处增加、{deleted} 处删除")
+            parts.append(tr("文本变更 {added} 处增加、{deleted} 处删除", added=added, deleted=deleted))
         if format_changes:
-            parts.append(f"排版/格式变更 {len(format_changes)} 处")
-        return "；".join(parts) or "文件内容无变化"
+            parts.append(tr("排版/格式变更 {value1} 处", value1=len(format_changes)))
+        return tr("；").join(parts) or tr("文件内容无变化")
 
     def scan_run(self, run_id, *, include_payload=True, only_path=None):
         self.last_scan_changed = False
@@ -1033,7 +1036,7 @@ class ReviewStore:
         with self.connect() as db:
             run = db.execute("SELECT * FROM review_runs WHERE id=?", (run_id,)).fetchone()
             if run is None:
-                raise ValueError("变更审视记录不存在。")
+                raise ValueError(tr("变更审视记录不存在。"))
             self.snapshot_truncated |= bool(run["baseline_truncated"])
             query = "SELECT path,before_hash,after_hash,change_type FROM review_files WHERE run_id=?"
             params = (run_id,)
@@ -1043,7 +1046,7 @@ class ReviewStore:
             baseline = {row["path"]: row for row in db.execute(query, params)
                 if self.mode == "code" or Path(row["path"]).suffix.lower() in TRACKED}
             if only_path is not None and only_path not in baseline:
-                raise ValueError("文件不在当前审视记录中。")
+                raise ValueError(tr("文件不在当前审视记录中。"))
             paths = sorted(set(baseline) | set(current))
             file_count = len(baseline)
             for path in paths:
@@ -1185,14 +1188,14 @@ class ReviewStore:
         if self.mode == "code":
             normalized = self.normalize_directory(relative)
             if not normalized:
-                raise ValueError("项目文件路径无效。")
+                raise ValueError(tr("项目文件路径无效。"))
             return resolve_path(self.files_root, normalized)
         root = self.files_root.resolve()
         path = (root / relative).resolve()
         if path == root or not path.is_relative_to(root):
-            raise ValueError("项目文件路径无效。")
+            raise ValueError(tr("项目文件路径无效。"))
         if path.relative_to(root).parts[0] == "skills":
-            raise ValueError("项目文件路径无效。")
+            raise ValueError(tr("项目文件路径无效。"))
         return path
 
     def _atomic_write(self, path, data):
@@ -1218,7 +1221,7 @@ class ReviewStore:
                 "SELECT * FROM review_files WHERE run_id=? AND path=?", (run_id, path)
             ).fetchone()
         if row is None:
-            raise ValueError("文件不在当前审视记录中。")
+            raise ValueError(tr("文件不在当前审视记录中。"))
         return row
 
     def set_file_status(self, run_id, path, status):
@@ -1252,7 +1255,7 @@ class ReviewStore:
         target, metadata = self._tracked_snapshot_path(row["path"])
         change_type = row["change_type"]
         expected_hash = row["after_hash"]
-        error = "文件在审阅期间已被外部修改，已取消覆盖，请重新扫描审阅。"
+        error = tr("文件在审阅期间已被外部修改，已取消覆盖，请重新扫描审阅。")
         if change_type == "deleted":
             if metadata is not None:
                 raise ValueError(error)
@@ -1305,16 +1308,16 @@ class ReviewStore:
         value = json.loads(row["diff_json"] or "{}")
         hunks = value.get("hunks", [])
         if not isinstance(index, int) or index < 0 or index >= len(hunks):
-            raise ValueError("无效的变更块。")
+            raise ValueError(tr("无效的变更块。"))
         hunk = hunks[index]
         if not hunk.get("hunk_rejectable", False):
-            raise ValueError("DOCX 格式/段落级变更请使用“拒绝此文件”整份恢复。")
+            raise ValueError(tr("DOCX 格式/段落级变更请使用“拒绝此文件”整份恢复。"))
         target, metadata = self._tracked_snapshot_path(path)
         if metadata is None:
-            raise ValueError("当前文件不存在，无法拒绝此变更块。")
+            raise ValueError(tr("当前文件不存在，无法拒绝此变更块。"))
         data = target.read_bytes()
         if row["after_hash"] is not None and _sha(data) != row["after_hash"]:
-            raise ValueError("文件在审阅期间已被外部修改，已取消覆盖，请重新扫描审阅。")
+            raise ValueError(tr("文件在审阅期间已被外部修改，已取消覆盖，请重新扫描审阅。"))
         text, encoding = decode(data)
         newline = "\r\n" if "\r\n" in text else "\n"
         lines = text.splitlines(keepends=True)
@@ -1344,12 +1347,12 @@ class ReviewStore:
     def read_file_preview(self, path):
         target = self._path(path)
         if not target.is_file():
-            raise ValueError("项目文件不存在。")
+            raise ValueError(tr("项目文件不存在。"))
         if self.mode == "code":
             suffix = target.suffix.lower()
             if suffix in CODE_IMAGE_EXTENSIONS:
                 if target.stat().st_size > CODE_MAX_IMAGE_BYTES:
-                    raise ValueError("预览图片不能超过 25 MB。")
+                    raise ValueError(tr("预览图片不能超过 25 MB。"))
                 raw = target.read_bytes()
                 from fireflyccw.web_media import WebMediaError, image_bytes_to_png
 
@@ -1373,9 +1376,9 @@ class ReviewStore:
             return {"path": path, "content": text[:200000], "truncated": len(text) > 200000}
         suffix = target.suffix.lower()
         if suffix not in PREVIEWABLE:
-            raise ValueError("该文件格式不支持预览。")
+            raise ValueError(tr("该文件格式不支持预览。"))
         if target.stat().st_size > MAX_FILE_BYTES:
-            raise ValueError("预览文件不能超过 50 MB。")
+            raise ValueError(tr("预览文件不能超过 50 MB。"))
         data = target.read_bytes()
         if suffix == ".docx":
             text = extract_docx_text(data, allow_empty=True)

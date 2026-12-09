@@ -7,6 +7,7 @@ import plistlib
 import subprocess
 import sys
 from pathlib import Path
+from .i18n import tr
 
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -59,7 +60,7 @@ def _autostart_argv(
     command = [str(executable), "-m", "fireflyccw.cli", "desktop"]
     override = environ.get("FIREFLY_DATA_DIR", "").strip()
     if any(char in str(executable) + str(data_dir or "") + override for char in ("\r", "\n", "\x00")):
-        raise ValueError("自启动命令无效。")
+        raise ValueError(tr("自启动命令无效。"))
     explicit = data_dir is not None
     selected_data_dir = Path(data_dir or override).expanduser().resolve() if (data_dir or override) else None
     installed_data_dir = _installed_data_dir(environ)
@@ -135,8 +136,8 @@ def _set_launch_agent_enabled(
                 _run_launchctl(["launchctl", "bootout", domain, str(path)], runner)
                 path.unlink()
         except OSError:
-            return False, "开机自启设置保存失败，请检查当前用户的 LaunchAgents 权限。"
-        return True, "已关闭开机自动启动。"
+            return False, tr("开机自启设置保存失败，请检查当前用户的 LaunchAgents 权限。")
+        return True, tr("已关闭开机自动启动。")
     try:
         command = _autostart_argv(
             executable=executable,
@@ -156,7 +157,7 @@ def _set_launch_agent_enabled(
                 sort_keys=True,
             )
     except (OSError, ValueError):
-        return False, "开机自启设置保存失败，请检查当前用户的 LaunchAgents 权限。"
+        return False, tr("开机自启设置保存失败，请检查当前用户的 LaunchAgents 权限。")
     if was_installed:
         _run_launchctl(["launchctl", "bootout", domain, str(path)], runner)
     if not _run_launchctl(["launchctl", "bootstrap", domain, str(path)], runner):
@@ -164,8 +165,8 @@ def _set_launch_agent_enabled(
             path.unlink()
         except OSError:
             pass
-        return False, "开机自启设置保存失败，请检查当前用户的 LaunchAgents 权限。"
-    return True, "已开启开机自动启动。"
+        return False, tr("开机自启设置保存失败，请检查当前用户的 LaunchAgents 权限。")
+    return True, tr("已开启开机自动启动。")
 
 
 def get_autostart_enabled(*, registry=None) -> bool:
@@ -202,7 +203,7 @@ def set_autostart_enabled(
             uid=uid,
         )
     if sys.platform != "win32":
-        return False, "当前系统暂不支持开机自启。"
+        return False, tr("当前系统暂不支持开机自启。")
     registry = _registry(registry)
     try:
         if enabled:
@@ -223,7 +224,7 @@ def set_autostart_enabled(
                         environ=environ,
                     ),
                 )
-            return True, "已开启开机自动启动。"
+            return True, tr("已开启开机自动启动。")
         try:
             with registry.OpenKey(
                 registry.HKEY_CURRENT_USER,
@@ -234,6 +235,6 @@ def set_autostart_enabled(
                 registry.DeleteValue(key, RUN_VALUE)
         except FileNotFoundError:
             pass
-        return True, "已关闭开机自动启动。"
+        return True, tr("已关闭开机自动启动。")
     except OSError:
-        return False, "开机自启设置保存失败，请检查当前 Windows 用户权限。"
+        return False, tr("开机自启设置保存失败，请检查当前 Windows 用户权限。")

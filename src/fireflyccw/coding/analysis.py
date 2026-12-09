@@ -339,6 +339,7 @@ def _walk_candidates(root: Path, start: Path, ignores: IgnoreRules):
     return iter([(start, False, 0)])
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _git_command(root: Path, args: list[str], timeout: int = 10) -> str:
     executable = shutil.which("git")
     if not executable:
@@ -369,12 +370,14 @@ def _mutation_result(ok: bool, **values) -> str:
     return json.dumps({"ok": ok, **values}, ensure_ascii=False)
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _validate_mutation_path(root: Path, value: str, label: str) -> Path:
     if not value:
         raise ValueError(f"{label}不能为空。")
     return resolve_path(root, value)
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def coding_analysis_tools(workspace_root: Path, *, readonly: bool = False) -> list:
     """Bind code intelligence tools to one workspace."""
     from langchain_core.tools import tool

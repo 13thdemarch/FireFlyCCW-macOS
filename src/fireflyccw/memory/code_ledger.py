@@ -27,6 +27,7 @@ def code_ledger_path(data_root: Path, project: str) -> Path:
     return Path(data_root) / "code" / project / "code_memory.sqlite"
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _project_id(project: str) -> str:
     value = str(project or "").strip()
     if not value or Path(value).name != value or value in {".", ".."}:
@@ -34,6 +35,7 @@ def _project_id(project: str) -> str:
     return value
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 class CodeLedger:
     def __init__(self, path: Path):
         self.path = Path(path)

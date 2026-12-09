@@ -66,6 +66,7 @@ def _response_header(response, name: str) -> str:
     return str(getter(name) or "") if getter else ""
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _read_limited(response, max_bytes: int) -> bytes:
     chunks: list[bytes] = []
     size = 0
@@ -80,6 +81,7 @@ def _read_limited(response, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _bounded_gzip(data: bytes, max_bytes: int) -> bytes:
     decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
     output = bytearray()
@@ -106,6 +108,7 @@ def _open_response(opener, request, *, use_default: bool, timeout: float):
     return opener(request, timeout=timeout)
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _download_web_bytes(url: str, *, max_bytes: int, opener=None, timeout: float = 20.0):
     use_default = opener is None or opener is urllib.request.urlopen
     cleaned_url = str(url or "").strip()
@@ -411,6 +414,7 @@ def _looks_like_html(text: str) -> bool:
     return bool(re.search(r"<!doctype\s+html|<html(?:\s|>)|<head(?:\s|>)|<body(?:\s|>)", text[:10000], re.I))
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _xml_text(text: str) -> tuple[str, str]:
     if re.search(r"<!ENTITY\b", text, re.I):
         raise WebFetchError("XML 内容包含不安全的实体声明，已拒绝解析。")
@@ -437,6 +441,7 @@ def _xml_text(text: str) -> tuple[str, str]:
     return _clean_lines("\n\n".join(entries) or " ".join(root.itertext())), title
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def _effective_search_config(config, settings_path, environ):
     try:
         return (
@@ -456,6 +461,7 @@ def _cancelled(message: str) -> dict | None:
     return {"ok": False, "error": message} if event is not None and event.is_set() else None
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def fetch_web_page_content(
     url: str,
     *,
@@ -532,6 +538,7 @@ def fetch_web_page_content(
         return {"ok": False, "error": f"网页读取失败：{type(error).__name__}。"}
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def download_web_file_to_workspace(
     url: str,
     save_path: str,
@@ -595,6 +602,7 @@ def download_web_file_to_workspace(
             temp_path.unlink(missing_ok=True)
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def web_fetch_tools(
     *,
     search_settings=None,

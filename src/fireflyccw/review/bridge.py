@@ -19,8 +19,13 @@ from fireflyccw.conversation.store import PROJECT_MODES
 from fireflyccw.writing.exporter import PRESETS, _safe_relative, collect_sources, export_document
 from fireflyccw.writing.compliance import audit_academic_compliance
 from .store import ReviewStore
+from ..i18n import tr
 
-SNAPSHOT_NOTICE = "目录可编辑文件超过快照上限，部分大文件/超额文件未纳入本次变更审视，但不影响继续写作。"
+
+def _snapshot_notice() -> str:
+    return tr("目录可编辑文件超过快照上限，部分大文件/超额文件未纳入本次变更审视，但不影响继续写作。")
+
+
 MAX_EXPORT_PATHS = 256
 
 
@@ -70,8 +75,8 @@ class ReviewBridge(QObject):
         self._generation = 0
         self._polling = False
         self.import_picker = lambda: QFileDialog.getOpenFileNames(
-            parent, "导入项目文件" if self.owner.mode == "code" else "导入写作项目文档", "",
-            "源码文件 (*)" if self.owner.mode == "code" else "文档 (*.md *.markdown *.txt *.tex *.latex *.docx)"
+            parent, tr("导入项目文件") if self.owner.mode == "code" else tr("导入写作项目文档"), "",
+            tr("源码文件 (*)") if self.owner.mode == "code" else tr("文档 (*.md *.markdown *.txt *.tex *.latex *.docx)")
         )[0]
         # The legacy Python helpers expose this timer; application requests use worker signals.
         self.timer = QTimer(self)
@@ -79,13 +84,13 @@ class ReviewBridge(QObject):
 
     def project(self, create=False):
         if self.owner.mode not in PROJECT_MODES:
-            raise ValueError("变更审视仅在写作或编程模式中使用。")
+            raise ValueError(tr("变更审视仅在写作或编程模式中使用。"))
         key = self.owner.active_project
         if not key and create:
             self.owner.newConversation()
             key = self.owner.active_project
         if not key:
-            raise ValueError("请先创建项目。")
+            raise ValueError(tr("请先创建项目。"))
         self.owner.store.get_project(key)
         return key
 
@@ -104,7 +109,7 @@ class ReviewBridge(QObject):
     def academic_project(self):
         project = self.project()
         if self.store(project).mode != "writing":
-            raise ValueError("学术体检与文稿导出仅在写作模式中使用。")
+            raise ValueError(tr("学术体检与文稿导出仅在写作模式中使用。"))
         return project
 
     def forget_project(self, project):
@@ -276,7 +281,7 @@ class ReviewBridge(QObject):
                 attachments = [a for a in self.owner.store.attachments(key) if a["message_id"] is not None] if key else []
                 imported = self.prepare_attachments(project, attachments)
                 if imported:
-                    self.notices[project] = f"项目中有 {len(imported)} 份已发送的文档副本。"
+                    self.notices[project] = tr("项目中有 {value1} 份已发送的文档副本。", value1=len(imported))
                     self._invalidate_preview(store)
         except (ValueError, OSError) as error:
             self.notices[project] = str(error)
@@ -295,7 +300,7 @@ class ReviewBridge(QObject):
             folder = (self.owner.store.attachments_root / item["conversation_id"]).resolve()
             source = (folder / item["stored_name"]).resolve()
             if source.parent != folder:
-                raise ValueError("附件路径无效。")
+                raise ValueError(tr("附件路径无效。"))
             relative = store.import_file(source, item["name"], source_id=item["id"])
             documents.append({"name": item["name"], "path": "/" + relative})
         return documents
@@ -305,7 +310,7 @@ class ReviewBridge(QObject):
         try:
             project = self.project()
             if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.store(project).files_root))):
-                raise ValueError("系统未能打开项目文件夹。")
+                raise ValueError(tr("系统未能打开项目文件夹。"))
         except (ValueError, OSError) as error:
             self.notices[self.owner.active_project] = str(error)
             self.changed.emit()
@@ -327,7 +332,7 @@ class ReviewBridge(QObject):
                 except (ValueError, OSError) as error:
                     errors.append(f"{Path(path).name}：{error}")
             self._invalidate_preview(store)
-            self.notices[project] = f"已载入 {imported} 份文档。" + ("\n" + "\n".join(errors) if errors else "")
+            self.notices[project] = tr("已载入 {imported} 份文档。", imported=imported) + ("\n" + "\n".join(errors) if errors else "")
         except (ValueError, OSError) as error:
             self.notices[self.owner.active_project] = str(error)
         self.changed.emit()
@@ -338,7 +343,7 @@ class ReviewBridge(QObject):
             project = self.project()
             if run_id:
                 if self.store(project).run_payload(run_id) is None:
-                    raise ValueError("变更审视记录不存在。")
+                    raise ValueError(tr("变更审视记录不存在。"))
                 self.selected_runs[project] = run_id
             else:
                 self.selected_runs.pop(project, None)
@@ -356,7 +361,7 @@ class ReviewBridge(QObject):
             store = self.store(project)
             if run_id:
                 if store.run_payload(run_id) is None:
-                    raise ValueError("变更审视记录不存在。")
+                    raise ValueError(tr("变更审视记录不存在。"))
                 self.selected_runs[project] = run_id
             if path:
                 self.selection[project] = path
@@ -396,7 +401,7 @@ class ReviewBridge(QObject):
             project = self.project()
             run_id = self._selected_run(project)
             if not run_id:
-                raise ValueError("没有可审视的变更。")
+                raise ValueError(tr("没有可审视的变更。"))
             self.store(project).reject_file(run_id, path)
         except (ValueError, OSError) as error:
             self.notices[self.owner.active_project] = str(error)
@@ -409,7 +414,7 @@ class ReviewBridge(QObject):
             project = self.project()
             run_id = self._selected_run(project)
             if not run_id:
-                raise ValueError("没有可审视的变更。")
+                raise ValueError(tr("没有可审视的变更。"))
             self.store(project).set_file_status(run_id, path, status)
         except (ValueError, OSError) as error:
             self.notices[self.owner.active_project] = str(error)
@@ -429,7 +434,7 @@ class ReviewBridge(QObject):
             project = self.project()
             run_id = self._selected_run(project)
             if not run_id:
-                raise ValueError("没有可审视的变更。")
+                raise ValueError(tr("没有可审视的变更。"))
             self.store(project).reject_hunk(run_id, path, index)
         except (ValueError, OSError) as error:
             self.notices[self.owner.active_project] = str(error)
@@ -442,12 +447,12 @@ class ReviewBridge(QObject):
             project = self.project()
             run_id = self._selected_run(project)
             if not run_id:
-                raise ValueError("没有可审视的变更。")
+                raise ValueError(tr("没有可审视的变更。"))
             store = self.store(project)
             row = store._change_row(run_id, path)
             value = json.loads(row["diff_json"] or "{}")
             if not isinstance(index, int) or index < 0 or index >= len(value.get("hunks", [])):
-                raise ValueError("无效的变更块。")
+                raise ValueError(tr("无效的变更块。"))
             value["hunks"][index]["status"] = status
             if all(hunk.get("status") != "pending" for hunk in value["hunks"]):
                 value["status"] = status
@@ -472,7 +477,7 @@ class ReviewBridge(QObject):
             project = self.project()
             run_id = self._selected_run(project)
             if not run_id:
-                raise ValueError("没有可审视的变更。")
+                raise ValueError(tr("没有可审视的变更。"))
             store = self.store(project)
             store.reject_all_files(run_id)
         except (ValueError, OSError) as error:
@@ -486,7 +491,7 @@ class ReviewBridge(QObject):
             project = self.project()
             run_id = self._selected_run(project)
             if not run_id:
-                raise ValueError("没有可审视的变更。")
+                raise ValueError(tr("没有可审视的变更。"))
             store = self.store(project)
             store.set_all_status(run_id, status)
         except (ValueError, OSError) as error:
@@ -542,7 +547,7 @@ class ReviewBridge(QObject):
     @Slot(str, result=str)
     def createFolder(self, relative_path):
         if self.owner.busy_id:
-            return json.dumps({"ok": False, "error": "当前请求正在进行中，完成后再试。"}, ensure_ascii=False)
+            return json.dumps({"ok": False, "error": tr("当前请求正在进行中，完成后再试。")}, ensure_ascii=False)
         try:
             project = self.project(create=True)
             store = self.store(project)
@@ -556,7 +561,7 @@ class ReviewBridge(QObject):
     @Slot(str, result=str)
     def createFile(self, relative_path):
         if self.owner.busy_id:
-            return json.dumps({"ok": False, "error": "当前请求正在进行中，完成后再试。"}, ensure_ascii=False)
+            return json.dumps({"ok": False, "error": tr("当前请求正在进行中，完成后再试。")}, ensure_ascii=False)
         try:
             project = self.project(create=True)
             store = self.store(project)
@@ -572,8 +577,8 @@ class ReviewBridge(QObject):
         self.active_runs[project] = run_id
         self.selected_runs[project] = run_id
         self._pending_counts[project] = 0
-        label = "编程" if self.store(project).mode == "code" else "写作"
-        self.notices[project] = f"正在记录{label} Agent 的文件修改…" + ("\n" + SNAPSHOT_NOTICE if truncated else "")
+        label = tr("编程") if self.store(project).mode == "code" else tr("写作")
+        self.notices[project] = tr("正在记录{label} Agent 的文件修改…", label=label) + ("\n" + _snapshot_notice() if truncated else "")
         self.changed.emit()
         if self.owner.active_project == project:
             self.owner.publish()
@@ -582,8 +587,8 @@ class ReviewBridge(QObject):
     def request_progressed(self, project, run_id, truncated):
         if self.active_runs.get(project) != run_id:
             return
-        if truncated and SNAPSHOT_NOTICE not in self.notices.get(project, ""):
-            self.notices[project] += "\n" + SNAPSHOT_NOTICE
+        if truncated and _snapshot_notice() not in self.notices.get(project, ""):
+            self.notices[project] += "\n" + _snapshot_notice()
         self._pending_counts.pop(project, None)
         self._invalidate_preview(self._stores[project])
         self.changed.emit()
@@ -599,10 +604,10 @@ class ReviewBridge(QObject):
         self._pending_counts.pop(project, None)
         self._invalidate_preview(self._stores[project])
         count = summary["change_count"] if summary else 0
-        label = "编程" if self.store(project).mode == "code" else "写作"
-        self.notices[project] = error or f"本次{label}请求已完成，记录 {count} 个文件的实际变更。"
+        label = tr("编程") if self.store(project).mode == "code" else tr("写作")
+        self.notices[project] = error or tr("本次{label}请求已完成，记录 {count} 个文件的实际变更。", label=label, count=count)
         if truncated:
-            self.notices[project] += "\n" + SNAPSHOT_NOTICE
+            self.notices[project] += "\n" + _snapshot_notice()
         self.changed.emit()
 
     def pending_count(self, project) -> int:
@@ -617,7 +622,7 @@ class ReviewBridge(QObject):
 
     def begin_request(self, project):
         store = self.store(project)
-        self.request_started(project, store.begin_run("编程请求" if store.mode == "code" else "写作请求"),
+        self.request_started(project, store.begin_run(tr("编程请求") if store.mode == "code" else tr("写作请求")),
                              store.snapshot_truncated)
         self.timer.start()
 
@@ -649,8 +654,8 @@ class ReviewBridge(QObject):
                     store = self.store(project)
                     store.scan_run(run_id)
                     changed = store.last_scan_changed
-                    if store.snapshot_truncated and SNAPSHOT_NOTICE not in previous_notice:
-                        self.notices[project] = previous_notice + "\n" + SNAPSHOT_NOTICE
+                    if store.snapshot_truncated and _snapshot_notice() not in previous_notice:
+                        self.notices[project] = previous_notice + "\n" + _snapshot_notice()
                 except (ValueError, OSError) as error:
                     self.notices[project] = str(error)
                 if changed or self.notices.get(project, "") != previous_notice:
@@ -704,7 +709,7 @@ class ReviewBridge(QObject):
     def exportCapabilities(self):
         import shutil
         if self.owner.mode != "writing":
-            return json.dumps({"ok": False, "error": "文稿导出仅在写作模式中使用。"}, ensure_ascii=False)
+            return json.dumps({"ok": False, "error": tr("文稿导出仅在写作模式中使用。")}, ensure_ascii=False)
         return json.dumps({
             "pandoc_available": shutil.which("pandoc") is not None,
             "presets": list(PRESETS),
@@ -740,7 +745,7 @@ class ReviewBridge(QObject):
         try:
             payload = json.loads(payload_json)
             if not isinstance(payload, dict):
-                raise ValueError("payload 必须为 JSON 对象。")
+                raise ValueError(tr("payload 必须为 JSON 对象。"))
             project = self.academic_project()
             root = self.store(project).files_root
             output_path = payload.get("output_path") or None
@@ -749,7 +754,7 @@ class ReviewBridge(QObject):
             elif output_path:
                 output_path = Path(output_path).expanduser().resolve()
             if output_path is not None and output_path.suffix.lower() not in {".docx", ".pdf"}:
-                raise ValueError("导出目标必须是 .docx 或 .pdf。")
+                raise ValueError(tr("导出目标必须是 .docx 或 .pdf。"))
         except (ValueError, OSError, json.JSONDecodeError) as error:
             try:
                 self._exportReady.emit(json.dumps({"ok": False, "error": str(error)}, ensure_ascii=False))
@@ -776,7 +781,7 @@ class ReviewBridge(QObject):
             except (ValueError, OSError, subprocess.SubprocessError) as error:
                 result = {"ok": False, "error": str(error)}
             except Exception:
-                result = {"ok": False, "error": "导出失败，请检查文稿、输出路径或本机导出引擎。"}
+                result = {"ok": False, "error": tr("导出失败，请检查文稿、输出路径或本机导出引擎。")}
             if not self._shutting_down and generation == self._generation and isValid(self):
                 try:
                     self._exportReady.emit(json.dumps(result, ensure_ascii=False))
@@ -791,7 +796,7 @@ class ReviewBridge(QObject):
             return ""
         suffix = ".pdf" if fmt == "pdf" else ".docx"
         name = default_name if str(default_name).lower().endswith(suffix) else f"{default_name}{suffix}"
-        path, _ = QFileDialog.getSaveFileName(self.parent(), "保存导出文稿", name,
+        path, _ = QFileDialog.getSaveFileName(self.parent(), tr("保存导出文稿"), name,
                                                f"{'PDF' if fmt == 'pdf' else 'Word'} (*{suffix})")
         return path
 
@@ -802,9 +807,9 @@ class ReviewBridge(QObject):
         with self._export_paths_lock:
             known = path in self._export_paths
         if not known and not path.is_relative_to(root):
-            raise ValueError("只能打开当前项目或本次会话导出的文件。")
+            raise ValueError(tr("只能打开当前项目或本次会话导出的文件。"))
         if not path.exists():
-            raise ValueError("导出文件不存在。")
+            raise ValueError(tr("导出文件不存在。"))
         return path
 
     @Slot(str, result=str)
@@ -812,7 +817,7 @@ class ReviewBridge(QObject):
         try:
             path = self._export_path(host_path)
             if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
-                raise ValueError("系统未能打开导出文件。")
+                raise ValueError(tr("系统未能打开导出文件。"))
             return json.dumps({"ok": True}, ensure_ascii=False)
         except (ValueError, OSError) as error:
             return json.dumps({"ok": False, "error": str(error)}, ensure_ascii=False)
@@ -823,7 +828,7 @@ class ReviewBridge(QObject):
             path = self._export_path(host_path)
             if platform_support.reveal_in_file_manager(path) is not True:
                 if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent))):
-                    raise ValueError("系统未能打开导出目录。")
+                    raise ValueError(tr("系统未能打开导出目录。"))
             return json.dumps({"ok": True}, ensure_ascii=False)
         except (ValueError, OSError) as error:
             return json.dumps({"ok": False, "error": str(error)}, ensure_ascii=False)

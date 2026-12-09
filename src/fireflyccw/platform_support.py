@@ -19,11 +19,13 @@ IS_POSIX = os.name != "nt"
 
 ASSETS_DIR = Path(__file__).resolve().parent / "conversation" / "web" / "assets"
 
+# i18n: not-user-visible — prompt/tool-layer text.
 WINDOWS_SHELL_NOTE = (
     "在 Windows 上 run_command 运行于 PowerShell（非 bash），禁止使用 <<'EOF' heredoc 或 && 连接命令，"
     "请改用 ; 与简洁单行命令或独立脚本；工具调用参数必须保持简短且为合法 JSON，"
     "切勿把大段原始文本或整份 CSV 塞进命令参数。"
 )
+# i18n: not-user-visible — prompt/tool-layer text.
 POSIX_SHELL_NOTE = "运行命令时使用 POSIX shell（bash/sh），支持 &&、管道与 heredoc；Windows 专用命令不可用。"
 
 
@@ -55,6 +57,7 @@ def shell_spec(command: str) -> ShellSpec:
     return ShellSpec(argv=argv, creationflags=creationflags, start_new_session=start_new_session)
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def shell_flavor_note() -> str:
     """Describe the shell that ``run_command`` actually uses."""
     return WINDOWS_SHELL_NOTE if IS_WINDOWS else POSIX_SHELL_NOTE

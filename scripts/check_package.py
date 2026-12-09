@@ -16,6 +16,7 @@ REQUIRED_FILES = (
     "fireflyccw/live2d/ATTRIBUTION.md",
     "fireflyccw/live2d/UPSTREAM-LICENSE",
     "fireflyccw/character/firefly/prompt.md",
+    "fireflyccw/i18n/en-US.json",
 )
 REQUIRED_PREFIXES = (
     "fireflyccw/live2d/assets/",

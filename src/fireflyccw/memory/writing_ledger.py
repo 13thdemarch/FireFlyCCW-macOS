@@ -17,6 +17,7 @@ class CharterLockedError(PermissionError):
     """An agent cannot silently change a user-locked writing direction."""
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 class WritingMemoryLedger:
     def __init__(self, project_dir: Path):
         self.project_dir = Path(project_dir)
@@ -640,6 +641,7 @@ class WritingMemoryLedger:
         return data
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def open_writing_ledger(data_root: Path, project_id: str) -> WritingMemoryLedger:
     if not str(project_id).strip() or Path(project_id).name != project_id or project_id in {".", ".."}:
         raise ValueError("project_id 必须是单个项目目录名。")

@@ -35,6 +35,7 @@ from fireflyccw.web_search import (
     fetch_search_quotas,
     search_error,
 )
+from .i18n import tr
 
 QUOTA_CACHE_TTL = 120
 QUOTA_CACHE_MAX_ENTRIES = 64
@@ -45,18 +46,18 @@ def configuration(raw, environ, *, require_model=True):
     try:
         data = json.loads(raw)
     except (TypeError, ValueError):
-        raise ValueError("设置数据无效，请重新打开设置。") from None
+        raise ValueError(tr("设置数据无效，请重新打开设置。")) from None
     if not isinstance(data, dict):
-        raise ValueError("设置数据无效。")
+        raise ValueError(tr("设置数据无效。"))
     fields = ("provider", "base_url", "api_key", "model", "system_role")
     if any(not isinstance(data.get(name, ""), str) for name in fields):
-        raise ValueError("设置字段必须为文本。")
+        raise ValueError(tr("设置字段必须为文本。"))
     data = {name: data.get(name, "").strip() for name in fields}
     if any(len(value) > 8192 or any(ord(c) < 32 for c in value) for value in data.values()):
-        raise ValueError("设置字段过长或包含无效控制字符。")
+        raise ValueError(tr("设置字段过长或包含无效控制字符。"))
     provider = data["provider"]
     if provider not in DEFAULT_URLS:
-        raise ValueError("请选择 OpenAI 兼容接口或 Anthropic 接口。")
+        raise ValueError(tr("请选择 OpenAI 兼容接口或 Anthropic 接口。"))
     base = data["base_url"] or DEFAULT_URLS[provider]
     try:
         parts = urlsplit(base)
@@ -67,13 +68,13 @@ def configuration(raw, environ, *, require_model=True):
     except ValueError:
         valid = False
     if not valid or any(c.isspace() for c in base):
-        raise ValueError("接口地址需为 http(s) URL，不要包含密钥、查询参数或 # 片段。")
+        raise ValueError(tr("接口地址需为 http(s) URL，不要包含密钥、查询参数或 # 片段。"))
     path = parts.path.rstrip("/")
     if path.lower().endswith((
         "/chat/completions", "/responses", "/messages", "/models",
         "/images/generations", "/images/edits", "/completions", "/embeddings",
     )):
-        raise ValueError("请填写 API 基础地址，不要包含 /chat/completions、/messages 等操作路径。")
+        raise ValueError(tr("请填写 API 基础地址，不要包含 /chat/completions、/messages 等操作路径。"))
     if provider == "openai" and not path:
         path = "/v1"
     if provider == "anthropic" and path.lower().endswith("/v1"):
@@ -82,12 +83,12 @@ def configuration(raw, environ, *, require_model=True):
     prefix = provider.upper()
     key = data["api_key"] or environ.get(f"{prefix}_API_KEY", "").strip()
     if not key:
-        raise ValueError("请填写 API 密钥。")
+        raise ValueError(tr("请填写 API 密钥。"))
     if require_model and not data["model"]:
-        raise ValueError("请先选择模型。")
+        raise ValueError(tr("请先选择模型。"))
     role = data["system_role"] or "system"
     if role not in {"system", "developer"}:
-        raise ValueError("指令角色需为 system 或 developer。")
+        raise ValueError(tr("指令角色需为 system 或 developer。"))
     values = {
         "FIREFLY_PROVIDER": provider,
         "FIREFLY_MODEL": data["model"],
@@ -124,6 +125,7 @@ def _extract_error_detail(error) -> str:
 sanitize_error_detail = _extract_error_detail
 
 
+# i18n: not-user-visible — provider error keywords used for matching.
 def is_tool_call_json_error(error) -> bool:
     detail = _extract_error_detail(error).lower()
     text = str(error).lower()
@@ -232,8 +234,7 @@ def connection_error(error, *, model="", mode=""):
     logger.debug("Provider error detail: %s", _extract_error_detail(error))
     if type(error).__name__ == "GraphRecursionError":
         return (
-            "本轮任务执行的工具步骤达到上限，已自动中止。"
-            "你可以让助手先总结目前查到的内容，或将问题拆小后继续。"
+            tr("本轮任务执行的工具步骤达到上限，已自动中止。你可以让助手先总结目前查到的内容，或将问题拆小后继续。")
         )
     response = getattr(error, "response", None)
     status = getattr(error, "status_code", None)
@@ -246,6 +247,7 @@ def connection_error(error, *, model="", mode=""):
                 bodies.append(response.json())
             except Exception:
                 pass  # An unreadable/non-JSON response must still get a safe error message.
+        # i18n: not-user-visible
         keywords = (
             "模型不存在", "未启用", "模型不可用", "unknown model", "model_not_found",
             "model not found", "does not exist", "not enabled", "invalid model",
@@ -267,58 +269,53 @@ def connection_error(error, *, model="", mode=""):
                     if isinstance(value := detail.get(field), str)
                     for keyword in keywords
                 ):
-                    mode_name = {"chat": "聊天模式", "writing": "写作模式", "code": "编程模式"}.get(mode, "")
+                    mode_name = {"chat": tr("聊天模式"), "writing": tr("写作模式"), "code": tr("编程模式")}.get(mode, "")
                     model_name = f"「{model}」" if model else ""
                     return (
-                        f"{mode_name}所选模型{model_name}不存在或未启用（HTTP {status}）。"
-                        "请点击右下角模型选择器，刷新列表并切换可用模型。"
+                        tr("{mode_name}所选模型{model_name}不存在或未启用（HTTP {status}）。请点击右下角模型选择器，刷新列表并切换可用模型。", mode_name=mode_name, model_name=model_name, status=status)
                     )
     if status in (401, 403):
-        return f"认证失败（HTTP {status}），请检查密钥和模型权限。"
+        return tr("认证失败（HTTP {status}），请检查密钥和模型权限。", status=status)
     if status == 404:
-        return "接口或模型不存在（HTTP 404），请检查基础地址与模型 ID。"
+        return tr("接口或模型不存在（HTTP 404），请检查基础地址与模型 ID。")
     if status == 405:
         downgraded, same_host_https, _ = _redirect_downgraded_post_info(error)
         if same_host_https:
             return (
-                "接口发生重定向导致请求方法不被允许（HTTP 405）：http:// 自动跳转为 https:// 时 "
-                "POST 被转成了 GET。请将 API 地址改为 https:// 开头后重试。"
+                tr("接口发生重定向导致请求方法不被允许（HTTP 405）：http:// 自动跳转为 https:// 时 POST 被转成了 GET。请将 API 地址改为 https:// 开头后重试。")
             )
         if downgraded:
             return (
-                "接口发生重定向导致请求方法不被允许（HTTP 405）：地址跳转把 POST 转成了 GET，"
-                "请填写跳转后的真实 API 基础地址（注意 https:// 与 /v1 路径）。"
+                tr("接口发生重定向导致请求方法不被允许（HTTP 405）：地址跳转把 POST 转成了 GET，请填写跳转后的真实 API 基础地址（注意 https:// 与 /v1 路径）。")
             )
         return (
-            "接口不支持当前请求方式（HTTP 405），请检查：① API 基础地址是否正确"
-            "（如使用 https://、是否缺少或多了 /v1、未填成网页控制台地址）；"
-            "② 接口协议是否选对（OpenAI 兼容 / Anthropic）。"
+            tr("接口不支持当前请求方式（HTTP 405），请检查：① API 基础地址是否正确（如使用 https://、是否缺少或多了 /v1、未填成网页控制台地址）；② 接口协议是否选对（OpenAI 兼容 / Anthropic）。")
         )
     if status == 429:
-        return "接口限流或额度不足（HTTP 429），请稍后重试或检查账户额度。"
+        return tr("接口限流或额度不足（HTTP 429），请稍后重试或检查账户额度。")
     if is_tool_call_json_error(error):
-        return "模型生成的工具调用参数不是有效 JSON，本轮已中断。请点击重试，或简化单次请求内容。"
+        return tr("模型生成的工具调用参数不是有效 JSON，本轮已中断。请点击重试，或简化单次请求内容。")
     if status == 400:
-        return "接口拒绝请求（HTTP 400），请检查模型 ID、指令角色，以及当前模型或网关是否支持所发送的图片 / PDF。"
+        return tr("接口拒绝请求（HTTP 400），请检查模型 ID、指令角色，以及当前模型或网关是否支持所发送的图片 / PDF。")
     if status:
-        return f"接口请求失败（HTTP {status}），请检查服务状态。"
+        return tr("接口请求失败（HTTP {status}），请检查服务状态。", status=status)
     error_type = type(error).__name__
     error_text = str(error).lower()
     if "Timeout" in error_type or isinstance(error, TimeoutError):
         if any(token in error_type for token in ("Connect", "Pool")):
-            return "连接超时，请检查地址与网络后重试。"
-        return "等待模型响应超时（深度思考或单次大文件输出耗时较长），请重试、拆分任务，或切换更快的模型。"
+            return tr("连接超时，请检查地址与网络后重试。")
+        return tr("等待模型响应超时（深度思考或单次大文件输出耗时较长），请重试、拆分任务，或切换更快的模型。")
     if isinstance(error, ssl.SSLError) or any(
         phrase in error_text for phrase in ("ssl", "tls", "certificate", "cert verify")
     ):
-        return f"安全连接验证失败（{error_type}），请检查接口证书或网络代理配置。"
+        return tr("安全连接验证失败（{error_type}），请检查接口证书或网络代理配置。", error_type=error_type)
     if isinstance(error, socket.gaierror) or any(
         phrase in error_text
         for phrase in ("getaddrinfo failed", "name or service not known", "nodename nor servname")
     ):
-        return f"域名解析失败（{error_type}），请检查接口地址与网络连接。"
+        return tr("域名解析失败（{error_type}），请检查接口地址与网络连接。", error_type=error_type)
     if isinstance(error, ConnectionRefusedError) or "connection refused" in error_text:
-        return f"目标服务拒绝连接（{error_type}），请检查接口地址与服务状态。"
+        return tr("目标服务拒绝连接（{error_type}），请检查接口地址与服务状态。", error_type=error_type)
     if (
         isinstance(error, (ConnectionResetError, BrokenPipeError, ConnectionAbortedError))
         or any(
@@ -329,8 +326,8 @@ def connection_error(error, *, model="", mode=""):
             )
         )
     ):
-        return f"上游连接中断（{error_type}），请检查网络或重试。"
-    return f"请求未完成（{error_type}），请检查网络和接口配置。"
+        return tr("上游连接中断（{error_type}），请检查网络或重试。", error_type=error_type)
+    return tr("请求未完成（{error_type}），请检查网络和接口配置。", error_type=error_type)
 
 
 
@@ -374,7 +371,7 @@ class SettingsWorker(QThread):
                 raise asyncio.CancelledError
             self.result = await asyncio.wait_for(self.execute(), self.deadlines[self.operation])
         except asyncio.CancelledError:
-            self.result = {"ok": False, "cancelled": True, "message": "已取消请求，可以继续操作。"}
+            self.result = {"ok": False, "cancelled": True, "message": tr("已取消请求，可以继续操作。")}
         except Exception as error:
             self.result = {
                 "ok": False,
@@ -419,8 +416,8 @@ class SettingsWorker(QThread):
         if self.operation == "models":
             models = await self.fetch_models()
             return {"ok": True, "models": models, "message": (
-                f"已获取 {len(models)} 个模型，点击列表中的模型即可选择。"
-                if models else "接口没有返回模型，可手动填写模型 ID。"
+                tr("已获取 {value1} 个模型，点击列表中的模型即可选择。", value1=len(models))
+                if models else tr("接口没有返回模型，可手动填写模型 ID。")
             )}
         if self.values.get("FIREFLY_TEST_MODE") == "image":
             await asyncio.to_thread(
@@ -431,9 +428,10 @@ class SettingsWorker(QThread):
                 timeout=35,
                 retries=0,
             )
-            return {"ok": True, "message": f"生图连接成功，已收到模型返回图像：{self.values['FIREFLY_MODEL']}。"}
+            return {"ok": True, "message": tr("生图连接成功，已收到模型返回图像：{value1}。", value1=self.values['FIREFLY_MODEL'])}
         from langchain_core.messages import HumanMessage, SystemMessage
 
+        # i18n: not-user-visible — connection probe prompt.
         test_messages = [
             SystemMessage(content="你正在执行连接测试，请简短回答。"),
             HumanMessage(content="仅回复：连接成功"),
@@ -461,14 +459,14 @@ class SettingsWorker(QThread):
                 if upgraded and upgraded != current_base:
                     retry_candidates.append((
                         upgraded,
-                        f"连接成功（原 http:// 地址发生重定向，已自动升级为 {upgraded}，请点击保存）：{self.values['FIREFLY_MODEL']}。",
+                        tr("连接成功（原 http:// 地址发生重定向，已自动升级为 {upgraded}，请点击保存）：{value2}。", upgraded=upgraded, value2=self.values['FIREFLY_MODEL']),
                     ))
             else:
                 v1_base = _v1_fallback_base_url(provider, current_base)
                 if v1_base and v1_base != current_base:
                     retry_candidates.append((
                         v1_base,
-                        f"连接成功（已自动补全地址为 {v1_base}，请点击保存）：{self.values['FIREFLY_MODEL']}。",
+                        tr("连接成功（已自动补全地址为 {v1_base}，请点击保存）：{value2}。", v1_base=v1_base, value2=self.values['FIREFLY_MODEL']),
                     ))
             for candidate_base, success_message in retry_candidates:
                 retry_values = {**self.values, base_key: candidate_base}
@@ -482,7 +480,7 @@ class SettingsWorker(QThread):
                     "message": success_message,
                 }
             raise
-        return {"ok": True, "message": f"连接成功，已收到模型回复：{self.values['FIREFLY_MODEL']}。"}
+        return {"ok": True, "message": tr("连接成功，已收到模型回复：{value1}。", value1=self.values['FIREFLY_MODEL'])}
 
     async def fetch_models(self):
         def model_record(model):
@@ -585,7 +583,7 @@ class SearchQuotaWorker(QThread):
             self.result = {
                 provider: {
                     "ok": False, "provider": provider, "status": "error", "summary": "",
-                    "message": "额度查询超时或未完成，请稍后再试。",
+                    "message": tr("额度查询超时或未完成，请稍后再试。"),
                     "fetched_at": datetime.now(timezone.utc).isoformat(),
                 } for provider in self.providers
             }
@@ -636,12 +634,12 @@ class SettingsBridge(QObject):
         try:
             data = json.loads(raw)
         except (ValueError, TypeError):
-            raise ValueError("设置数据无效。") from None
+            raise ValueError(tr("设置数据无效。")) from None
         if not isinstance(data, dict) or not isinstance(data.get("id", ""), str):
-            raise ValueError("设置数据无效。")
+            raise ValueError(tr("设置数据无效。"))
         profile = self.profiles.profile(data.get("id"))
         if data.get("id") and profile is None:
-            raise ValueError("此 API 已不存在，请重新打开设置。")
+            raise ValueError(tr("此 API 已不存在，请重新打开设置。"))
         # A new profile or a changed protocol must never borrow another API's key.
         existing = profile["values"] if profile else {}
         values = configuration(json.dumps(data), existing, require_model=test)
@@ -649,13 +647,13 @@ class SettingsBridge(QObject):
 
     def response(self, action):
         if self.worker:
-            return json.dumps({"ok": False, "message": "请先取消或等待当前请求完成。"}, ensure_ascii=False)
+            return json.dumps({"ok": False, "message": tr("请先取消或等待当前请求完成。")}, ensure_ascii=False)
         try:
             result = action()
         except ValueError as error:
             result = {"ok": False, "message": str(error)}
         except OSError:
-            result = {"ok": False, "message": "无法保存本地配置，请检查目录是否可写。"}
+            result = {"ok": False, "message": tr("无法保存本地配置，请检查目录是否可写。")}
         else:
             self.saved.emit()
             result.update(ok=True, settings=self.current_snapshot())
@@ -664,7 +662,7 @@ class SettingsBridge(QObject):
     @staticmethod
     def validate_model(model):
         if not isinstance(model, str) or not model.strip() or len(model) > 8192 or any(ord(c) < 32 for c in model):
-            raise ValueError("请输入有效的模型 ID。")
+            raise ValueError(tr("请输入有效的模型 ID。"))
         return model.strip()
 
     @Slot(str, result=str)
@@ -673,9 +671,9 @@ class SettingsBridge(QObject):
             try:
                 payload = json.loads(raw)
             except (TypeError, ValueError):
-                raise ValueError("文献设置数据无效。") from None
+                raise ValueError(tr("文献设置数据无效。")) from None
             self.literature_settings.save(payload)
-            return {"message": "学术文献检索设置已保存。"}
+            return {"message": tr("学术文献检索设置已保存。")}
         return self.response(action)
 
     @Slot(str, result=str)
@@ -684,9 +682,9 @@ class SettingsBridge(QObject):
             try:
                 payload = json.loads(raw)
             except (TypeError, ValueError):
-                raise ValueError("搜索设置数据无效。") from None
+                raise ValueError(tr("搜索设置数据无效。")) from None
             self.search_settings.save(payload)
-            return {"message": "联网搜索设置已保存。"}
+            return {"message": tr("联网搜索设置已保存。")}
         return self.response(action)
 
     @Slot(str, bool)
@@ -707,7 +705,7 @@ class SettingsBridge(QObject):
             config = self.search_settings.effective_config(overrides=payload)
         except (TypeError, ValueError):
             self.searchQuotaUpdated.emit(json.dumps({
-                "providers": {}, "message": "搜索设置数据无效。",
+                "providers": {}, "message": tr("搜索设置数据无效。"),
             }, ensure_ascii=False))
             return
 
@@ -722,7 +720,7 @@ class SettingsBridge(QObject):
             if not api_key:
                 results[provider] = {
                     "ok": False, "provider": provider, "status": "unconfigured",
-                    "summary": "未配置密钥", "message": "", "fetched_at": "",
+                    "summary": tr("未配置密钥"), "message": "", "fetched_at": "",
                 }
                 continue
             cache_key = (
@@ -786,7 +784,7 @@ class SettingsBridge(QObject):
         for provider, cache_key in worker.pending:
             value = worker.result.get(provider, {
                 "ok": False, "provider": provider, "status": "error",
-                "summary": "", "message": "额度查询未完成。", "fetched_at": "",
+                "summary": "", "message": tr("额度查询未完成。"), "fetched_at": "",
             })
             results[provider] = value
             if value.get("ok"):
@@ -803,13 +801,13 @@ class SettingsBridge(QObject):
             form, values = self.form_values(raw)
             name = form.get("name", "")
             if not isinstance(name, str) or not name.strip() or len(name) > 80 or any(ord(c) < 32 for c in name):
-                raise ValueError("请填写 1–80 字的 API 名称。")
+                raise ValueError(tr("请填写 1–80 字的 API 名称。"))
             data = copy.deepcopy(self.profiles.data)
             profile_id = form.get("id") or uuid.uuid4().hex
             old = self.profiles.profile(profile_id)
             submitted_models = form.get("models", [])
             if not isinstance(submitted_models, list):
-                raise ValueError("模型列表无效。")
+                raise ValueError(tr("模型列表无效。"))
             submitted_models = ApiProfiles.normalize_catalog(submitted_models)
             catalog = copy.deepcopy(self.catalog.get(connection_id(values)))
             if old and connection_id(old["values"]) == connection_id(values):
@@ -829,7 +827,7 @@ class SettingsBridge(QObject):
             selections = form.get("selections")
             if selections is not None:
                 if not isinstance(selections, dict):
-                    raise ValueError("聊天/写作/编程/生图/桌面互动模型选择无效。")
+                    raise ValueError(tr("聊天/写作/编程/生图/桌面互动模型选择无效。"))
                 next_selections = {}
                 for mode in ("chat", "writing", "code"):
                     if mode == "code" and mode not in selections:
@@ -842,7 +840,7 @@ class SettingsBridge(QObject):
                         continue
                     selected_id = selection.get("profile_id") or profile_id
                     if not any(p["id"] == selected_id for p in data["profiles"]):
-                        raise ValueError("选中的 API 已不存在。")
+                        raise ValueError(tr("选中的 API 已不存在。"))
                     next_selections[mode] = {
                         "profile_id": selected_id,
                         "model": self.validate_model(selection.get("model")),
@@ -852,7 +850,7 @@ class SettingsBridge(QObject):
                     if image_sel is not None:
                         selected_id = image_sel.get("profile_id") or profile_id
                         if not any(p["id"] == selected_id for p in data["profiles"]):
-                            raise ValueError("选中的 API 已不存在。")
+                            raise ValueError(tr("选中的 API 已不存在。"))
                         next_selections["image"] = {
                             "profile_id": selected_id,
                             "model": self.validate_model(image_sel.get("model")),
@@ -865,7 +863,7 @@ class SettingsBridge(QObject):
                     if companion_sel is not None:
                         selected_id = companion_sel.get("profile_id") or profile_id
                         if not any(p["id"] == selected_id for p in data["profiles"]):
-                            raise ValueError("选中的 API 已不存在。")
+                            raise ValueError(tr("选中的 API 已不存在。"))
                         next_selections["companion"] = {
                             "profile_id": selected_id,
                             "model": self.validate_model(companion_sel.get("model")),
@@ -875,47 +873,47 @@ class SettingsBridge(QObject):
                         next_selections["companion"] = existing_companion
                 data["selections"] = next_selections
             self.profiles.commit(data)
-            return {"message": "API 已保存，模型列表会保留在本机。", "profile_id": profile_id}
+            return {"message": tr("API 已保存，模型列表会保留在本机。"), "profile_id": profile_id}
         return self.response(action)
 
     @Slot(str, str, str, result=str)
     def selectModel(self, mode, profile_id, model):
         def action():
             if mode not in {"chat", "writing", "code", "image", "companion"}:
-                raise ValueError("模式无效。")
+                raise ValueError(tr("模式无效。"))
             if self.profiles.profile(profile_id) is None:
-                raise ValueError("API 已不存在，请重新打开模型列表。")
+                raise ValueError(tr("API 已不存在，请重新打开模型列表。"))
             data = copy.deepcopy(self.profiles.data)
             data["selections"][mode] = {"profile_id": profile_id, "model": self.validate_model(model)}
             self.profiles.commit(data)
-            return {"message": "模型已切换。"}
+            return {"message": tr("模型已切换。")}
         return self.response(action)
 
     @Slot(str, result=str)
     def clearModel(self, mode):
         def action():
             if mode != "companion":
-                raise ValueError("只有桌面互动模型可以恢复跟随对话模型。")
+                raise ValueError(tr("只有桌面互动模型可以恢复跟随对话模型。"))
             data = copy.deepcopy(self.profiles.data)
             data["selections"].pop("companion", None)
             self.profiles.commit(data)
-            return {"message": "桌面互动模型已恢复跟随对话模型。"}
+            return {"message": tr("桌面互动模型已恢复跟随对话模型。")}
         return self.response(action)
 
     @Slot(str, result=str)
     def deleteProfile(self, profile_id):
         def action():
             if self.profiles.profile(profile_id) is None:
-                raise ValueError("此 API 已不存在。")
+                raise ValueError(tr("此 API 已不存在。"))
             data = copy.deepcopy(self.profiles.data)
             if any(
                 selection and selection["profile_id"] == profile_id
                 for selection in data["selections"].values()
             ):
-                raise ValueError("当前正在使用此 API，请先切换到其他 API 再删除。")
+                raise ValueError(tr("当前正在使用此 API，请先切换到其他 API 再删除。"))
             data["profiles"] = [p for p in data["profiles"] if p["id"] != profile_id]
             self.profiles.commit(data)
-            return {"message": "API 已删除。"}
+            return {"message": tr("API 已删除。")}
         return self.response(action)
 
     @Slot(str, str)
@@ -927,18 +925,18 @@ class SettingsBridge(QObject):
                 try:
                     form = json.loads(raw)
                 except (TypeError, ValueError):
-                    raise ValueError("文献设置数据无效。") from None
+                    raise ValueError(tr("文献设置数据无效。")) from None
                 if not isinstance(form, dict):
-                    raise ValueError("文献设置数据无效。")
+                    raise ValueError(tr("文献设置数据无效。"))
                 values = {"config": self.literature_settings.effective_config(overrides=form),
                           "query": form.get("query", "model predictive control")}
             elif operation == "search_test":
                 try:
                     form = json.loads(raw)
                 except (TypeError, ValueError):
-                    raise ValueError("搜索设置数据无效。") from None
+                    raise ValueError(tr("搜索设置数据无效。")) from None
                 if not isinstance(form, dict):
-                    raise ValueError("搜索设置数据无效。")
+                    raise ValueError(tr("搜索设置数据无效。"))
                 values = {"config": self.search_settings.effective_config(overrides=form)}
                 values["query"] = form.get("query", "Python")
             else:
@@ -1002,24 +1000,23 @@ class SettingsBridge(QObject):
                 try:
                     self.profiles.commit(data)
                 except OSError:
-                    result["message"] = "模型已获取，但本地缓存写入失败，请检查目录是否可写。"
+                    result["message"] = tr("模型已获取，但本地缓存写入失败，请检查目录是否可写。")
                 if live_ids:
                     for mode, name in (
-                        ("chat", "聊天模式"),
-                        ("writing", "写作模式"),
-                        ("code", "编程模式"),
-                        ("image", "生图模型"),
-                        ("companion", "桌面互动"),
+                        ("chat", tr("聊天模式")),
+                        ("writing", tr("写作模式")),
+                        ("code", tr("编程模式")),
+                        ("image", tr("生图模型")),
+                        ("companion", tr("桌面互动")),
                     ):
                         selection = data["selections"].get(mode)
                         if (selection and selection["profile_id"] == profile["id"]
                                 and selection["model"] not in live_ids):
                             result["message"] += (
-                                f" {name}所选模型「{selection['model']}」已失效"
-                                "（不在本次返回的模型列表中），请点击右下角模型选择器重新选择可用模型。"
+                                tr(" {name}所选模型「{value2}」已失效（不在本次返回的模型列表中），请点击右下角模型选择器重新选择可用模型。", name=name, value2=selection['model'])
                             )
             else:
-                result["message"] += " 保存 API 后，列表会保留到下次启动。"
+                result["message"] += tr(" 保存 API 后，列表会保留到下次启动。")
             result["fetched_at"] = catalog["fetched_at"]
             self.saved.emit()
         result["settings"] = self.current_snapshot()

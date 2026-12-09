@@ -95,12 +95,14 @@ def decode_row(row) -> dict:
     return result
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def string_list(value) -> list[str]:
     if not isinstance(value, (list, tuple)) or any(not isinstance(item, str) for item in value):
         raise ValueError("列表字段必须为字符串列表。")
     return [item.strip() for item in value if item.strip()]
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 def pack_within_budget(sections: list[tuple[str, str, int]], max_tokens: int) -> str:
     """Lower priority numbers win; include headers and separators in the budget."""
     if max_tokens < 0:
@@ -118,6 +120,7 @@ def pack_within_budget(sections: list[tuple[str, str, int]], max_tokens: int) ->
     return output
 
 
+# i18n: not-user-visible — prompt/tool-layer text.
 class MemoryJobQueue:
     """One worker; jobs must open and close their SQLite stores on this thread."""
 
