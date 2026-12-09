@@ -35,6 +35,7 @@ class MenuBarIcon:
         pet=None,
         app=None,
         parent=None,
+        preferences=None,
         icon_path: Path | None = None,
     ):
         self.conversation = conversation
@@ -44,19 +45,27 @@ class MenuBarIcon:
             QIcon(str(icon_path or platform_support.app_icon_path())),
             parent,
         )
-        self.tray.setToolTip(tr("FireFlyCCW"))
         self.menu = QMenu()
-        self.open_action = self.menu.addAction(tr("打开主窗口"))
+        self.open_action = self.menu.addAction("")
         self.open_action.triggered.connect(self.open_main_window)
-        self.pet_action = self.menu.addAction(tr("显示桌面角色"))
+        self.pet_action = self.menu.addAction("")
         self.pet_action.triggered.connect(self.toggle_pet)
         self.menu.addSeparator()
-        self.quit_action = self.menu.addAction(tr("退出 FireFlyCCW"))
+        self.quit_action = self.menu.addAction("")
         self.quit_action.triggered.connect(self.quit)
         self.menu.aboutToShow.connect(self.refresh)
         self.tray.setContextMenu(self.menu)
-        self.refresh()
+        if preferences is not None:
+            preferences.languageChanged.connect(self.retranslate)
+        self.retranslate()
         self.tray.show()
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to every menu-bar surface."""
+        self.tray.setToolTip(tr("FireFlyCCW"))
+        self.open_action.setText(tr("打开主窗口"))
+        self.quit_action.setText(tr("退出 FireFlyCCW"))
+        self.refresh()
 
     def refresh(self) -> None:
         """Sync the pet action with the desktop pet's current visibility."""
@@ -95,7 +104,7 @@ class MenuBarIcon:
             pass
 
 
-def install_menu_bar(*, conversation=None, pet=None, app=None, icon_path: Path | None = None):
+def install_menu_bar(*, conversation=None, pet=None, app=None, preferences=None, icon_path: Path | None = None):
     """Install the macOS menu-bar icon, or return None when unsupported."""
     if not is_menu_bar_supported():
         return None
@@ -104,6 +113,7 @@ def install_menu_bar(*, conversation=None, pet=None, app=None, icon_path: Path |
             conversation=conversation,
             pet=pet,
             app=app,
+            preferences=preferences if preferences is not None else getattr(conversation, "preferences", None),
             icon_path=icon_path,
         )
     except (RuntimeError, OSError):

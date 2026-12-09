@@ -209,6 +209,7 @@ class PreferencesBridge(QObject):
     changed = Signal(str)
     themeChanged = Signal(str)
     paletteChanged = Signal(str)
+    languageChanged = Signal(str)
     screenCompanionChanged = Signal(str)
     updateProgress = Signal(str)
     updateCompleted = Signal(str)
@@ -353,7 +354,10 @@ class PreferencesBridge(QObject):
     @Slot(result=str)
     def i18nCatalog(self):
         language = _parse_ui_language(self.settings.value("ui_language", DEFAULT_UI_LANGUAGE))
+        changed = language != i18n.current_language()
         i18n.set_language(language)
+        if changed:
+            self.languageChanged.emit(language)
         return json.dumps({"language": language, "catalog": i18n.catalog()}, ensure_ascii=False)
 
     @Slot(str, str, result=str)
@@ -414,6 +418,7 @@ class PreferencesBridge(QObject):
             return self.result(False, tr("设置未能保存，请检查本地目录是否可写。"))
         if name == "ui_language":
             i18n.set_language(stored)
+            self.languageChanged.emit(stored)
         if name == "theme":
             self.themeChanged.emit(stored)
         if name == "paper_cache_limit_mb" and _parse_bool(self.settings.value("auto_clean_cache", True)):
