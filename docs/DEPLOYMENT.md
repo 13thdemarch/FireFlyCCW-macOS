@@ -40,6 +40,16 @@ uv run --locked python scripts/build_macos_release.py --dist-dir dist
 
 脚本仅在 macOS 上运行，产出 `dist/FireFlyCCW.app` 和 `dist/FireFlyCCW.dmg`（UDZO），并打印 DMG 的 SHA-256。发布包必须在 Apple Silicon（arm64）上构建：bundle 嵌入构建机的独立 Python，Intel 主机只能产出 Intel-only 包，脚本会拒绝构建，除非显式传 `--allow-x86_64`。脚本本身不会签名、公证或上传；GitHub Actions 的 `build-macos` 任务构建未签名产物，上传为 `fireflyccw-macos-dmg` artifact，并附加到对应的 GitHub Release（Release 不存在时创建）。可选参数：`--app-dir`（指定 `.app` 输出位置）、`--python-version`（默认 3.12）、`--allow-x86_64`（在 Intel 主机上继续构建）、`--dry-run`（只打印计划）。
 
+### 应用图标
+
+`src/fireflyccw/conversation/web/assets/firefly_avatar.icns` 是 macOS 风格的圆角（squircle）图标：824 px 画面居中于 1024 px 画布，带柔和阴影和 1 px 内描边，附带 16–512@2x 共 10 档尺寸。它由脚本从 `firefly_avatar.png` 重新生成，改图后执行：
+
+```bash
+.venv/bin/python scripts/make_macos_icon.py
+```
+
+脚本仅支持 macOS，依赖 PyObjC（`uv sync --extra macos`），会覆盖同名 `.icns` 并在用时删除临时 `.iconset`。构建脚本只负责把该文件复制为 `Resources/firefly.icns`，不做二次渲染。
+
 `.app` 内容布局：
 
 ```text

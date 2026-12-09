@@ -360,11 +360,13 @@ def test_make_dmg_shells_out_to_hdiutil(tmp_path, monkeypatch):
     assert "UDZO" in cmd
 
 
-def test_macos_icon_asset_is_a_small_committed_icns():
+def test_macos_icon_asset_is_a_committed_squircle_icns():
+    # Rendered by scripts/make_macos_icon.py: 824 px artwork on a 1024 px canvas,
+    # so the 512@2x variant alone accounts for most of the bytes.
     icns = ROOT / "src/fireflyccw/conversation/web/assets/firefly_avatar.icns"
     assert icns.is_file()
     assert icns.read_bytes()[:4] == b"icns"
-    assert icns.stat().st_size < 200 * 1024
+    assert 200 * 1024 < icns.stat().st_size < 3 * 1024 * 1024
 
 
 def test_architecture_guard_allows_arm64_and_opt_in_x86_64():
