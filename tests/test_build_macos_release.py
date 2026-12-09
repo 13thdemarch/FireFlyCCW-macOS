@@ -172,6 +172,32 @@ def test_build_script_dry_run_writes_nothing(tmp_path, monkeypatch, capsys):
     assert not dist.exists()
 
 
+def test_start_command_syncs_the_macos_extra():
+    text = START_COMMAND.read_text(encoding="utf-8")
+    assert "uv sync --locked --inexact --extra macos --python 3.12" in text
+
+
+def test_export_requirements_includes_the_macos_extra(tmp_path, monkeypatch):
+    from scripts import build_macos_release as b
+
+    calls = []
+
+    def fake_run(cmd, cwd=None):
+        calls.append((list(cmd), cwd))
+        return "pyobjc==13.1\n"
+
+    monkeypatch.setattr(b, "_run", fake_run)
+    dest = tmp_path / "requirements.lock.txt"
+    b._export_requirements(tmp_path, Path("/usr/bin/uv"), dest)
+
+    cmd, cwd = calls[0]
+    assert cwd == tmp_path
+    assert "--no-dev" in cmd
+    assert "--extra" in cmd
+    assert cmd[cmd.index("--extra") + 1] == "macos"
+    assert dest.read_text(encoding="utf-8") == "pyobjc==13.1\n"
+
+
 def test_build_script_refuses_to_run_off_darwin(capsys, monkeypatch):
     import sys
 
@@ -245,6 +271,35 @@ def test_build_app_assembles_the_bundle_layout(tmp_path, monkeypatch):
     assert list((resources / "wheel").glob("fireflyccw-*.whl"))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="symlink staging is POSIX-only")
+def test_promote_python_tree_dereferences_a_symlinked_staging_tree(tmp_path):
+    from scripts import build_macos_release as b
+
+    staging_root = tmp_path / "staging"
+    real_tree = staging_root / "store/cpython-3.12.9-macos-arm64-none"
+    (real_tree / "bin").mkdir(parents=True)
+    python = real_tree / "bin/python3.12"
+    python.write_text("#!/bin/sh\n", encoding="utf-8")
+    python.chmod(0o755)
+    (real_tree / "lib").mkdir()
+    (real_tree / "lib/marker.txt").write_text("ok", encoding="utf-8")
+
+    installed = staging_root / "cpython-3.12.9-macos-arm64-none"
+    installed.symlink_to(real_tree, target_is_directory=True)
+
+    dest = tmp_path / "bundle/runtime/python"
+    b._promote_python_tree(installed, dest)
+    assert not dest.is_symlink()
+    promoted = dest / "bin/python3.12"
+    assert promoted.is_file()
+    assert not promoted.is_symlink()
+    assert promoted.stat().st_mode & 0o111
+
+    shutil.rmtree(staging_root)
+    assert promoted.is_file()
+    assert (dest / "lib/marker.txt").read_text(encoding="utf-8") == "ok"
+
+
 def test_bundle_runtime_moves_python_to_the_launcher_path(tmp_path, monkeypatch):
     from scripts import build_macos_release as b
 
@@ -257,15 +312,23 @@ def test_bundle_runtime_moves_python_to_the_launcher_path(tmp_path, monkeypatch)
         calls.append([str(part) for part in cmd])
         if "install" in cmd and "python" in cmd:
             install_dir = Path(cmd[cmd.index("--install-dir") + 1])
-            python_bin = install_dir / "cpython-3.12.9-macos-arm64-none" / "bin"
+            real_tree = install_dir / "_store" / "cpython-3.12.9-macos-arm64-none"
+            python_bin = real_tree / "bin"
             python_bin.mkdir(parents=True)
             (python_bin / "python3.12").write_text("", encoding="utf-8")
+            entry = install_dir / "cpython-3.12.9-macos-arm64-none"
+            if sys.platform == "win32":
+                shutil.copytree(real_tree, entry)
+            else:
+                entry.symlink_to(real_tree, target_is_directory=True)
         return ""
 
     monkeypatch.setattr(b, "_run", fake_run)
     b._bundle_runtime(runtime_dir, "3.12", uv)
 
     assert (runtime_dir / "python/bin/python3.12").is_file()
+    assert not (runtime_dir / "python").is_symlink()
+    assert not (runtime_dir / "python/bin/python3.12").is_symlink()
     assert (runtime_dir / "uv").is_file()
     # The staged cpython-* wrapper directory must not survive as an extra level.
     assert not (runtime_dir / "python/python").exists()
@@ -295,3 +358,103 @@ def test_make_dmg_shells_out_to_hdiutil(tmp_path, monkeypatch):
     assert "FireFlyCCW" in cmd
     assert str(dest) in cmd
     assert "UDZO" in cmd
+
+
+def test_macos_icon_asset_is_a_committed_squircle_icns():
+    # Rendered by scripts/make_macos_icon.py: 824 px artwork on a 1024 px canvas,
+    # so the 512@2x variant alone accounts for most of the bytes.
+    icns = ROOT / "src/fireflyccw/conversation/web/assets/firefly_avatar.icns"
+    assert icns.is_file()
+    assert icns.read_bytes()[:4] == b"icns"
+    assert 200 * 1024 < icns.stat().st_size < 3 * 1024 * 1024
+
+
+def test_architecture_guard_allows_arm64_and_opt_in_x86_64():
+    from scripts import build_macos_release as b
+
+    assert b.architecture_error("arm64", allow_x86_64=False) is None
+    assert b.architecture_error("aarch64", allow_x86_64=False) is None
+    refusal = b.architecture_error("x86_64", allow_x86_64=False)
+    assert refusal is not None and "Apple Silicon" in refusal
+    assert b.architecture_error("x86_64", allow_x86_64=True) is None
+
+
+def test_build_script_refuses_an_intel_host_before_writing_anything(tmp_path, monkeypatch, capsys):
+    from scripts import build_macos_release as b
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(b, "host_machine", lambda: "x86_64")
+    dist = tmp_path / "dist"
+
+    assert b.main(["--dist-dir", str(dist)]) == 1
+    captured = capsys.readouterr()
+    assert "Apple Silicon" in captured.err
+    assert "--allow-x86_64" in captured.err
+    assert not dist.exists()
+
+
+def test_build_script_dry_run_warns_about_an_intel_host(tmp_path, monkeypatch, capsys):
+    from scripts import build_macos_release as b
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(b, "host_machine", lambda: "x86_64")
+
+    assert b.main(["--dry-run", "--dist-dir", str(tmp_path / "dist")]) == 0
+    captured = capsys.readouterr()
+    assert "warning:" in captured.err
+    assert "x86_64" in captured.out
+    assert "Apple Silicon" in captured.out
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX launcher run")
+def test_start_command_logs_outside_the_checkout(tmp_path):
+    if shutil.which("bash") is None:
+        pytest.skip("bash is not installed")
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    entry = checkout / "start-fireflyccw.command"
+    shutil.copy2(START_COMMAND, entry)
+    (checkout / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
+    (checkout / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+
+    result = subprocess.run(
+        ["bash", str(entry)],
+        env={"HOME": str(home), "PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path / "tmp")},
+        text=True,
+        capture_output=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 1
+    log = home / "Library/Logs/FireFlyCCW/launcher.log"
+    assert log.is_file()
+    assert "uv was not found" in log.read_text(encoding="utf-8")
+    assert not (checkout / ".fireflycw").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX launcher run")
+def test_start_command_falls_back_to_tmpdir_when_home_is_unwritable(tmp_path):
+    if shutil.which("bash") is None:
+        pytest.skip("bash is not installed")
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    entry = checkout / "start-fireflyccw.command"
+    shutil.copy2(START_COMMAND, entry)
+    (checkout / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
+    (checkout / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+    tmpdir = tmp_path / "tmp"
+
+    result = subprocess.run(
+        ["bash", str(entry)],
+        env={"HOME": "/dev/null", "PATH": "/usr/bin:/bin", "TMPDIR": str(tmpdir)},
+        text=True,
+        capture_output=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 1
+    log = tmpdir / "fireflyccw/launcher.log"
+    assert log.is_file()
+    assert "uv was not found" in log.read_text(encoding="utf-8")
