@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import platform
 import plistlib
 import shutil
 import subprocess
@@ -56,6 +57,27 @@ def render_info_plist(version: str, *, repo_root: Path = REPO_ROOT) -> bytes:
     data["CFBundleVersion"] = version
     data.pop("LSUIElement", None)
     return plistlib.dumps(data)
+
+
+def host_machine() -> str:
+    """Return the machine architecture of the build host (``arm64``/``x86_64``)."""
+    return platform.machine()
+
+
+def architecture_error(machine: str, *, allow_x86_64: bool) -> str | None:
+    """Return a refusal message for unsupported hosts, or ``None`` when allowed.
+
+    The bundle carries the host's standalone CPython, so an Intel build is
+    Intel-only. Building on Apple Silicon is the supported path; an explicit
+    opt-in keeps an Intel-only artifact possible for testing.
+    """
+    if machine == "x86_64" and not allow_x86_64:
+        return (
+            "Refusing to build on an Intel (x86_64) host: this produces an "
+            "Intel-only .app. Build the release on Apple Silicon (arm64), or "
+            "pass --allow-x86_64 to build an Intel-only bundle anyway."
+        )
+    return None
 
 
 def sha256_file(path: Path) -> str:
@@ -293,11 +315,19 @@ def _plan(*, repo_root: Path, dist_dir: Path, app_dir: Path, python_version: str
         f"  wheel:       {resources / 'wheel'}",
         f"  runtime:     {resources / 'runtime'} (uv + standalone Python {python_version})",
         f"  python:      {python_version}",
+        f"  host arch:   {host_machine()} (build releases on Apple Silicon)",
     ]
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Build a FireFlyCCW .app and .dmg for macOS.")
+    parser = argparse.ArgumentParser(
+        description="Build a FireFlyCCW .app and .dmg for macOS.",
+        epilog=(
+            "Build releases on Apple Silicon (arm64): the bundle embeds the host's "
+            "standalone Python, so an Intel build is Intel-only and is refused "
+            "unless --allow-x86_64 is given."
+        ),
+    )
     parser.add_argument("--source-root", type=Path, default=REPO_ROOT)
     parser.add_argument(
         "--dist-dir",
@@ -312,6 +342,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Exact .app path to create (default: <dist-dir>/FireFlyCCW.app).",
     )
     parser.add_argument("--python-version", default=DEFAULT_PYTHON_VERSION)
+    parser.add_argument(
+        "--allow-x86_64",
+        action="store_true",
+        help="Build on an Intel host anyway (produces an Intel-only .app).",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Print the destinations and exit.")
     args = parser.parse_args(argv)
 
@@ -328,9 +363,15 @@ def main(argv: list[str] | None = None) -> int:
     dist_dir = Path(args.dist_dir).resolve()
     app_dir = Path(args.app_dir).resolve() if args.app_dir else dist_dir / f"{APP_NAME}.app"
 
+    refusal = architecture_error(host_machine(), allow_x86_64=args.allow_x86_64)
     if args.dry_run:
+        if refusal:
+            print(f"warning: {refusal}", file=sys.stderr)
         print("\n".join(_plan(repo_root=repo_root, dist_dir=dist_dir, app_dir=app_dir, python_version=args.python_version)))
         return 0
+    if refusal:
+        print(f"error: {refusal}", file=sys.stderr)
+        return 1
 
     try:
         dist_dir.mkdir(parents=True, exist_ok=True)

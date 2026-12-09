@@ -21,13 +21,30 @@ MAX_DOCX_UNCOMPRESSED = 100 * 1024 * 1024
 MAX_DOCX_XML_BYTES = 20 * 1024 * 1024
 MAX_DOCX_COMPRESSION_RATIO = 100
 
+# Homebrew (Apple Silicon and Intel prefixes) locations of a GUI-less install.
+MACOS_OFFICECLI_CANDIDATES = (
+    Path("/opt/homebrew/bin/officecli"),
+    Path("/usr/local/bin/officecli"),
+)
+
+
+def _officecli_executable() -> str | None:
+    """Resolve OfficeCLI from PATH, then the platform's conventional install."""
+    executable = shutil.which("officecli")
+    if executable:
+        return executable
+    if platform_support.IS_WINDOWS:
+        candidate = Path.home() / "AppData/Local/OfficeCLI/officecli.exe"
+        return str(candidate) if candidate.is_file() else None
+    if platform_support.IS_MACOS:
+        for candidate in MACOS_OFFICECLI_CANDIDATES:
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
 
 def office(*args):
-    executable = shutil.which("officecli")
-    if not executable and platform_support.IS_WINDOWS:
-        candidate = Path.home() / "AppData/Local/OfficeCLI/officecli.exe"
-        if candidate.is_file():
-            executable = str(candidate)
+    executable = _officecli_executable()
     if not executable:
         raise ValueError(tr("DOCX 审阅需要安装 OfficeCLI；文本、Markdown 和 LaTeX 可直接使用。"))
     try:

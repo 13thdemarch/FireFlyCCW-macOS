@@ -34,6 +34,19 @@ def _source_checkout() -> bool:
     return (root / "pyproject.toml").is_file() and (root / ".git").exists()
 
 
+def _installed_data_dir(environ) -> Path | None:
+    """Return the Windows installed-app data root, or ``None`` on other platforms.
+
+    Only Windows installs default to ``%APPDATA%\\FireFlyCCW``. macOS uses
+    ``~/Library/Application Support/FireFlyCCW`` and has no ``APPDATA``; probing
+    it there would invent a directory that never exists.
+    """
+    if not sys.platform.startswith("win"):
+        return None
+    appdata = environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming")
+    return Path(appdata) / "FireFlyCCW"
+
+
 def _autostart_argv(
     *,
     executable: Path | None = None,
@@ -50,15 +63,17 @@ def _autostart_argv(
         raise ValueError(tr("自启动命令无效。"))
     explicit = data_dir is not None
     selected_data_dir = Path(data_dir or override).expanduser().resolve() if (data_dir or override) else None
-    installed_data_dir = Path(
-        environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming")
-    ) / "FireFlyCCW"
+    installed_data_dir = _installed_data_dir(environ)
     if selected_data_dir is not None:
-        portable = bool(override) or (
-            explicit
-            and selected_data_dir.resolve() != installed_data_dir.resolve()
-            and not _source_checkout()
+        # An explicit data directory only needs forwarding when it is not the
+        # platform's installed-app default (Windows only) or the app is
+        # portable/source-run. On macOS ``installed_data_dir`` is None, so an
+        # explicit directory stays portable rather than probing ``APPDATA``.
+        shares_installed_root = (
+            installed_data_dir is not None
+            and selected_data_dir.resolve() == installed_data_dir.resolve()
         )
+        portable = bool(override) or (explicit and not shares_installed_root and not _source_checkout())
         if portable:
             command.extend(["--data-dir", str(selected_data_dir)])
     return command

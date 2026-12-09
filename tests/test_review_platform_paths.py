@@ -27,6 +27,7 @@ def test_documents_finds_officecli_on_path_off_windows(monkeypatch, tmp_path):
     executable.parent.mkdir()
     executable.write_text("#!/bin/sh\n", encoding="utf-8")
     monkeypatch.setattr(platform_support, "IS_WINDOWS", False)
+    monkeypatch.setattr(platform_support, "IS_MACOS", True)
     monkeypatch.setattr(documents.shutil, "which", lambda name: str(executable))
     monkeypatch.setattr(
         Path, "home", classmethod(lambda cls: pytest.fail("AppData probed off Windows"))
@@ -38,9 +39,31 @@ def test_documents_finds_officecli_on_path_off_windows(monkeypatch, tmp_path):
     assert calls[0][0] == str(executable)
 
     # Without a PATH hit, macOS must not fall back to the Windows AppData install.
+    monkeypatch.setattr(platform_support, "IS_MACOS", False)
     monkeypatch.setattr(documents.shutil, "which", lambda name: None)
     with pytest.raises(ValueError, match="OfficeCLI"):
         documents.office("paragraphs")
+
+
+def test_documents_probes_macos_homebrew_paths(monkeypatch, tmp_path):
+    homebrew = tmp_path / "opt/homebrew/bin"
+    homebrew.mkdir(parents=True)
+    candidate = homebrew / "officecli"
+    candidate.write_text("#!/bin/sh\n", encoding="utf-8")
+    intel = tmp_path / "usr/local/bin/officecli"
+
+    monkeypatch.setattr(platform_support, "IS_WINDOWS", False)
+    monkeypatch.setattr(platform_support, "IS_MACOS", True)
+    monkeypatch.setattr(documents.shutil, "which", lambda name: None)
+    monkeypatch.setattr(documents, "MACOS_OFFICECLI_CANDIDATES", (intel, candidate))
+    monkeypatch.setattr(
+        Path, "home", classmethod(lambda cls: pytest.fail("AppData probed on macOS"))
+    )
+    calls = []
+    monkeypatch.setattr(documents.subprocess, "run", _fake_run(calls))
+
+    assert documents.office("paragraphs") == {"success": True}
+    assert calls[0][0] == str(candidate)
 
 
 def test_documents_probes_appdata_on_windows(monkeypatch, tmp_path):

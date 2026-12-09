@@ -14,7 +14,14 @@ uv run --locked fireflyccw check
 
 `--extra macos` 安装 PyObjC。CI 不安装该 extra，因此 Cocoa 相关用例会自动跳过；这是预期行为。
 
-交接基线（HEAD `fe55fea`）为 39 failed、842 passed、15 skipped，失败均在既有的 macOS Qt 存储/WebEngine 用例。本次收尾实测为 30 failed、854 passed、15 skipped（`-m "not gui"`；gui lane 另计 2 passed），失败集合同样属于这批既有用例。数量会随 Qt 缓存和运行顺序浮动，比较时以失败用例集合为准，不看绝对数字。
+全量套件实测（2026-12-09，macOS 14+/Apple Silicon）：
+
+| commit | command | result | date |
+| --- | --- | --- | --- |
+| `be4d6b7` | `QT_QPA_PLATFORM=offscreen QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu --no-sandbox" .venv/bin/python -m pytest -q` | 39 failed, 995 passed, 19 skipped（649 subtests passed） | 2026-12-09 |
+| `main` + task G | 同上 | 39 failed, 1004 passed, 19 skipped（649 subtests passed） | 2026-12-09 |
+
+两次运行的 `FAILED`/`SUBFAILED` 节点集合逐行一致，均为既有的 macOS Qt 存储/WebEngine 用例；新增的 9 个用例全部通过。上表未加 `-m "not gui"`：`gui` 标记的交互用例在 `offscreen` 下自动 skip，计入 skipped；用 `-m "not gui"` 显式排除时它们既不计 passed 也不计 skipped。数量会随 Qt 缓存和运行顺序浮动，比较时以失败用例集合为准。
 
 ## 2. 自动化测试分层
 
@@ -49,7 +56,7 @@ uv run --locked pytest -m gui -v
 
 | 编号 | 操作 | 预期 |
 | --- | --- | --- |
-| M1 | 双击 `start-fireflyccw.command`（源码 checkout） | 终端打开并显示启动进度；依赖同步完成后出现桌宠与对话窗口。应用输出只写入 `.fireflycw/logs/launcher.log`，不同步显示在终端 |
+| M1 | 双击 `start-fireflyccw.command`（源码 checkout） | 终端打开并显示启动进度；依赖同步完成后出现桌宠与对话窗口。应用输出只写入 `~/Library/Logs/FireFlyCCW/launcher.log`（HOME 不可写时回退到 `$TMPDIR/fireflyccw/launcher.log`），不再写入仓库或 `.app` |
 | M2 | 在未安装 `uv` 的机器上运行启动器 | 打印官方安装命令并退出，不自动下载安装 |
 | M3 | 挂载 `FireFlyCCW.dmg`，把应用拖入“应用程序”后首次打开 | 首次启动创建 `~/.fireflycw/venv` 并安装依赖；日志写入 `~/.fireflycw/logs/launcher.log`；需要联网 |
 | M4 | 未移除 quarantine 时直接双击 `.app` | 被 Gatekeeper 拦截；右键“打开”或执行 `xattr -dr com.apple.quarantine /Applications/FireFlyCCW.app` 后可启动 |
@@ -85,4 +92,4 @@ uv run --locked pytest -m gui -v
 - macOS 版本、芯片型号、是否 Apple Silicon；
 - 执行的命令与通过/失败计数；
 - M3/M4/M14/M15 的截图或日志片段；
-- 未通过项的复现步骤和 `~/.fireflycw/logs/launcher.log`、`desktop-error.log` 的相关行。
+- 未通过项的复现步骤和 `~/Library/Logs/FireFlyCCW/launcher.log`（源码启动器）或 `~/.fireflycw/logs/launcher.log`（打包启动器）、`desktop-error.log` 的相关行。

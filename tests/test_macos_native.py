@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 
+import pytest
 from PySide6.QtCore import QObject
 
 from fireflyccw import menu_bar
@@ -19,6 +20,7 @@ def test_session_payload_carries_platform(tmp_path, qapp):
         owner.deleteLater()
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS menu-bar integration")
 def test_menu_bar_actions_drive_existing_windows(monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(

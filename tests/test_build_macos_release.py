@@ -358,3 +358,101 @@ def test_make_dmg_shells_out_to_hdiutil(tmp_path, monkeypatch):
     assert "FireFlyCCW" in cmd
     assert str(dest) in cmd
     assert "UDZO" in cmd
+
+
+def test_macos_icon_asset_is_a_small_committed_icns():
+    icns = ROOT / "src/fireflyccw/conversation/web/assets/firefly_avatar.icns"
+    assert icns.is_file()
+    assert icns.read_bytes()[:4] == b"icns"
+    assert icns.stat().st_size < 200 * 1024
+
+
+def test_architecture_guard_allows_arm64_and_opt_in_x86_64():
+    from scripts import build_macos_release as b
+
+    assert b.architecture_error("arm64", allow_x86_64=False) is None
+    assert b.architecture_error("aarch64", allow_x86_64=False) is None
+    refusal = b.architecture_error("x86_64", allow_x86_64=False)
+    assert refusal is not None and "Apple Silicon" in refusal
+    assert b.architecture_error("x86_64", allow_x86_64=True) is None
+
+
+def test_build_script_refuses_an_intel_host_before_writing_anything(tmp_path, monkeypatch, capsys):
+    from scripts import build_macos_release as b
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(b, "host_machine", lambda: "x86_64")
+    dist = tmp_path / "dist"
+
+    assert b.main(["--dist-dir", str(dist)]) == 1
+    captured = capsys.readouterr()
+    assert "Apple Silicon" in captured.err
+    assert "--allow-x86_64" in captured.err
+    assert not dist.exists()
+
+
+def test_build_script_dry_run_warns_about_an_intel_host(tmp_path, monkeypatch, capsys):
+    from scripts import build_macos_release as b
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(b, "host_machine", lambda: "x86_64")
+
+    assert b.main(["--dry-run", "--dist-dir", str(tmp_path / "dist")]) == 0
+    captured = capsys.readouterr()
+    assert "warning:" in captured.err
+    assert "x86_64" in captured.out
+    assert "Apple Silicon" in captured.out
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX launcher run")
+def test_start_command_logs_outside_the_checkout(tmp_path):
+    if shutil.which("bash") is None:
+        pytest.skip("bash is not installed")
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    entry = checkout / "start-fireflyccw.command"
+    shutil.copy2(START_COMMAND, entry)
+    (checkout / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
+    (checkout / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+
+    result = subprocess.run(
+        ["bash", str(entry)],
+        env={"HOME": str(home), "PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path / "tmp")},
+        text=True,
+        capture_output=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 1
+    log = home / "Library/Logs/FireFlyCCW/launcher.log"
+    assert log.is_file()
+    assert "uv was not found" in log.read_text(encoding="utf-8")
+    assert not (checkout / ".fireflycw").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX launcher run")
+def test_start_command_falls_back_to_tmpdir_when_home_is_unwritable(tmp_path):
+    if shutil.which("bash") is None:
+        pytest.skip("bash is not installed")
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    entry = checkout / "start-fireflyccw.command"
+    shutil.copy2(START_COMMAND, entry)
+    (checkout / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
+    (checkout / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+    tmpdir = tmp_path / "tmp"
+
+    result = subprocess.run(
+        ["bash", str(entry)],
+        env={"HOME": "/dev/null", "PATH": "/usr/bin:/bin", "TMPDIR": str(tmpdir)},
+        text=True,
+        capture_output=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 1
+    log = tmpdir / "fireflyccw/launcher.log"
+    assert log.is_file()
+    assert "uv was not found" in log.read_text(encoding="utf-8")

@@ -8,8 +8,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
-LOG_DIR="${FIREFLY_DATA_DIR:-$ROOT}/.fireflycw/logs"
-mkdir -p "$LOG_DIR"
+# Keep launcher output out of the checkout (and out of the .app bundle): a
+# double-clicked source launch logs to the user's Logs folder, with TMPDIR as
+# the fallback when HOME is missing or unwritable.
+LOG_DIR="${HOME:-}/Library/Logs/FireFlyCCW"
+if [ -z "${HOME:-}" ] || ! mkdir -p "$LOG_DIR" 2>/dev/null; then
+    LOG_DIR="${TMPDIR:-/tmp}/fireflyccw"
+    mkdir -p "$LOG_DIR"
+fi
 LOG="$LOG_DIR/launcher.log"
 : >"$LOG"
 

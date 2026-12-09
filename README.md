@@ -145,7 +145,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 1. 在 `PATH`、`~/.local/bin`、`~/.cargo/bin`、`/opt/homebrew/bin`、`/usr/local/bin` 中查找 `uv`；找不到时打印安装命令并退出，不会静默安装。
 2. 执行 `uv sync --locked --inexact --extra macos --python 3.12` 安装锁定的依赖（`macos` extra 提供 PyObjC 原生窗口与屏幕录制能力）。
-3. 启动桌面端；启动进度显示在终端，应用输出（含启动失败堆栈）只写入 `.fireflycw/logs/launcher.log`。
+3. 启动桌面端；启动进度显示在终端，应用输出（含启动失败堆栈）只写入 `~/Library/Logs/FireFlyCCW/launcher.log`（HOME 不可写时回退到 `$TMPDIR/fireflyccw/launcher.log`），不会写进仓库或 `.app`。
 
 #### 安装 `.dmg`
 

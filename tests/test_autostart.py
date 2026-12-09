@@ -4,6 +4,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 from fireflyccw import autostart
 from fireflyccw.preferences import PreferencesBridge
 
@@ -207,3 +209,28 @@ def test_darwin_is_supported_and_reports_launch_agent_file(tmp_path, monkeypatch
     plist_path.parent.mkdir(parents=True)
     plist_path.write_bytes(b"plist")
     assert autostart.get_autostart_enabled()
+
+
+def test_installed_data_dir_is_windows_only(monkeypatch):
+    monkeypatch.setattr(autostart.sys, "platform", "darwin")
+    monkeypatch.setattr(
+        Path, "home", classmethod(lambda cls: pytest.fail("APPDATA probed on macOS"))
+    )
+    assert autostart._installed_data_dir({"APPDATA": "/tmp/appdata"}) is None
+
+
+def test_darwin_autostart_command_ignores_appdata(monkeypatch, tmp_path):
+    monkeypatch.setattr(autostart.sys, "platform", "darwin")
+    monkeypatch.setattr(
+        Path, "home", classmethod(lambda cls: pytest.fail("APPDATA probed on macOS"))
+    )
+    monkeypatch.setattr(autostart, "_source_checkout", lambda: False)
+    executable = tmp_path / "python3"
+    executable.touch()
+    portable = autostart.build_autostart_command(
+        executable=executable,
+        data_dir=tmp_path / "portable",
+        environ={"APPDATA": "/tmp/appdata"},
+    )
+    assert "--data-dir" in portable
+    assert str(tmp_path / "portable") in portable
