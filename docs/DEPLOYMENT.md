@@ -48,7 +48,7 @@ uv run --locked python scripts/build_macos_release.py --dist-dir dist
 .venv/bin/python scripts/make_macos_icon.py
 ```
 
-脚本仅支持 macOS，依赖 PyObjC（`uv sync --extra macos`），会覆盖同名 `.icns` 并在用时删除临时 `.iconset`。构建脚本只负责把该文件复制为 `Resources/firefly.icns`，不做二次渲染。
+脚本仅支持 macOS，依赖 PyObjC（`uv sync --extra macos`），会覆盖同名 `.icns` 并在用时删除临时 `.iconset`。构建脚本优先把该文件复制为 `Resources/firefly.icns`；只有文件缺失时才回退到用 `sips` + `iconutil` 从 PNG 重新渲染方形图标。
 
 `.app` 内容布局：
 

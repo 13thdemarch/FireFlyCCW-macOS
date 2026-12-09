@@ -248,6 +248,9 @@ def test_build_app_assembles_the_bundle_layout(tmp_path, monkeypatch):
         dest.write_bytes(b"icns")
         return dest
 
+    # Force the sips fallback: the committed .icns would otherwise be copied.
+    monkeypatch.setattr(b, "ICON_ICNS", Path("does-not-exist.icns"))
+
     monkeypatch.setattr(b, "_build_wheel", fake_wheel)
     monkeypatch.setattr(b, "_export_requirements", fake_requirements)
     monkeypatch.setattr(b, "_bundle_runtime", fake_runtime)
@@ -358,6 +361,42 @@ def test_make_dmg_shells_out_to_hdiutil(tmp_path, monkeypatch):
     assert "FireFlyCCW" in cmd
     assert str(dest) in cmd
     assert "UDZO" in cmd
+
+
+def test_build_app_copies_the_committed_squircle_icns(tmp_path, monkeypatch):
+    from scripts import build_macos_release as b
+
+    monkeypatch.setattr(b, "find_uv", lambda: Path("/usr/bin/uv"))
+
+    def fake_wheel(repo_root, uv, out_dir):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        wheel = out_dir / "fireflyccw-0.0.0-py3-none-any.whl"
+        wheel.write_bytes(b"wheel")
+        return wheel
+
+    def fake_requirements(repo_root, uv, dest):
+        dest.write_text("pyside6==6.10.3\n", encoding="utf-8")
+        return dest
+
+    def fake_runtime(runtime_dir, python_version, uv):
+        runtime_dir.mkdir(parents=True, exist_ok=True)
+        (runtime_dir / "uv").write_text("uv", encoding="utf-8")
+        (runtime_dir / "python").mkdir()
+        return runtime_dir
+
+    def explode(*_args, **_kwargs):
+        raise AssertionError("make_icns must not run when the .icns is committed")
+
+    monkeypatch.setattr(b, "_build_wheel", fake_wheel)
+    monkeypatch.setattr(b, "_export_requirements", fake_requirements)
+    monkeypatch.setattr(b, "_bundle_runtime", fake_runtime)
+    monkeypatch.setattr(b, "make_icns", explode)
+
+    app = b.build_app(tmp_path / "FireFlyCCW.app", repo_root=ROOT)
+
+    copied = (app / "Contents/Resources/firefly.icns").read_bytes()
+    assert copied == (ROOT / b.ICON_ICNS).read_bytes()
+    assert copied[:4] == b"icns"
 
 
 def test_macos_icon_asset_is_a_committed_squircle_icns():
