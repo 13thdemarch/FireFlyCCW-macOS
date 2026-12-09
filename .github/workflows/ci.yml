@@ -22,8 +22,44 @@ jobs:
       - run: node --check src/fireflyccw/conversation/web/ambient-effects.js
       - run: node --check src/fireflyccw/conversation/web/avatar-particles.js
       - run: uv run --locked fireflyccw check
+      - name: Test platform support
+        run: uv run --locked pytest tests/test_platform_support.py -q
       - run: uv build --out-dir dist --no-sources
       - shell: pwsh
         run: |
           $archives = Get-ChildItem dist -File | ForEach-Object { "--archive", $_.FullName }
           uv run --locked python scripts/check_package.py --source-root . @archives
+
+  macos:
+    runs-on: macos-latest
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --locked --extra dev --extra macos
+      - run: uv run --locked python scripts/check_package.py --source-root .
+      - run: uv run --locked fireflyccw check
+      - name: Test platform and macOS native support
+        run: >
+          uv run --locked pytest
+          tests/test_platform_support.py
+          tests/test_macos_native.py
+          tests/test_macos_desktop.py
+          tests/test_screen_companion_permission.py
+          tests/test_coding_shell_platform.py
+          tests/test_review_platform_paths.py
+          tests/test_autostart.py
+          -q
+      - name: Build an unsigned app and dmg (smoke, never published)
+        run: uv run --locked python scripts/build_macos_release.py --dist-dir /tmp/ffccw-dist
+      - name: Assert the unsigned artifacts exist
+        run: |
+          test -d /tmp/ffccw-dist/FireFlyCCW.app
+          test -f /tmp/ffccw-dist/FireFlyCCW.dmg
+      - run: uv build --out-dir dist --no-sources
