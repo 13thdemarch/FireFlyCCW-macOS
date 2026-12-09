@@ -6,6 +6,8 @@ import time
 
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 
+from fireflyccw.i18n import current_language, tr
+
 MAX_REASONING = 120_000
 MAX_STEPS = 128
 TRUNCATED = "\n…（内容过长，已截断）"
@@ -135,6 +137,8 @@ def needs_chinese_translation(text: str) -> bool:
 
 
 def translate_reasoning_to_chinese(model, reasoning: str, *, on_usage=None) -> str | None:
+    if current_language() == "en-US":
+        return None
     if not needs_chinese_translation(reasoning) or type(model).__name__ == "OfflineModel":
         return None
     prompt = (
@@ -188,6 +192,11 @@ _LABELS = {
     "edit_file": "编辑文件", "glob": "查找文件", "grep": "搜索文件", "delete": "删除文件",
     "task": "执行子任务",
 }
+
+
+def tool_label(name: str) -> str:
+    """Return the current language's label for a tool, with a localised fallback."""
+    return tr(_LABELS.get(name, "执行工具"))
 
 
 def safe_detail(value):
@@ -281,7 +290,7 @@ def tool_step(call):
         detail = " · ".join(part for part in (subagent, description) if part)
     return {
         "id": clipped(call.get("id"), 160), "tool": safe_detail(name),
-        "label": _LABELS.get(name, "执行工具"), "detail": detail,
+        "label": tool_label(name), "detail": detail,
         "status": "running", "result": "",
     }
 
