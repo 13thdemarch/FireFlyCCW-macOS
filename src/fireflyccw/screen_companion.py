@@ -29,6 +29,15 @@ from fireflyccw.character.firefly.voice_core import build_companion_persona_core
 
 logger = logging.getLogger(__name__)
 
+class CompanionVisionUnsupportedError(RuntimeError):
+    def __init__(self, model_name: str = ""):
+        self.model_name = str(model_name or "").strip()
+        label = f"（{self.model_name}）" if self.model_name else ""
+        super().__init__(
+            f"当前屏幕互动模型{label}不支持视觉/图片输入，无法查看屏幕。"
+            "请在「设置 → 桌面角色」为屏幕互动切换支持看图的模型（如 deepseek-flash）。"
+        )
+
 SCREEN_COMPANION_MODES = ("smart", "interval", "manual")
 SCREEN_COMPANION_MEMORY_MODES = ("off", "replies_only", "replies_and_habits")
 DEFAULT_SCREEN_MEMORY_MODE = "replies_and_habits"
@@ -142,6 +151,29 @@ def _parameter_unsupported(error: Exception, name: str) -> bool:
     text = str(error).lower()
     aliases = _PARAMETER_ALIASES.get(name, (name,))
     return any(alias in text for alias in aliases) and any(marker in text for marker in _UNSUPPORTED_MARKERS)
+
+
+def _response_has_unsupported_image_marker(response) -> bool:
+    reasoning, text = message_parts(response)
+    return "[unsupported image]" in reasoning.lower() or "[unsupported image]" in text.lower()
+
+
+def _is_vision_unsupported_error(error: Exception) -> bool:
+    text = str(error).lower()
+    return any(
+        phrase in text
+        for phrase in (
+            "does not support image",
+            "not support image",
+            "unsupported image",
+            "image input is not supported",
+            "does not support vision",
+            "not a vision model",
+            "不支持图片",
+            "不支持图像",
+            "不支持视觉",
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -790,12 +822,19 @@ def analyze_screen_with_model(
 
     model_key = screen_companion_model_key(model)
     caps = screen_companion_capabilities(model_key)
+    if caps.get("vision") is False:
+        model_name = getattr(model, "model_name", "") or getattr(model, "model", "")
+        raise CompanionVisionUnsupportedError(model_name)
     if (model_key and model_key[0] != "openai") or not caps.get("detail", True):
         image_url.pop("detail", None)
     started = time.perf_counter()
     try:
         response = model.invoke([msg])
     except Exception as error:
+        if _is_vision_unsupported_error(error) and not ("detail" in str(error).lower() and _parameter_unsupported(error, "detail")):
+            mark_screen_companion_capability(model_key, "vision", False)
+            model_name = getattr(model, "model_name", "") or getattr(model, "model", "")
+            raise CompanionVisionUnsupportedError(model_name) from error
         if (
             "detail" not in image_url
             or _parameter_unsupported(error, "reasoning")
@@ -806,12 +845,41 @@ def analyze_screen_with_model(
         image_url.pop("detail", None)
         if metrics is not None:
             metrics["fallback_used"] = True
-        response = model.invoke([msg])
+        try:
+            response = model.invoke([msg])
+        except Exception as fallback_error:
+            if _is_vision_unsupported_error(fallback_error):
+                mark_screen_companion_capability(model_key, "vision", False)
+                model_name = getattr(model, "model_name", "") or getattr(model, "model", "")
+                raise CompanionVisionUnsupportedError(model_name) from fallback_error
+            raise
     if metrics is not None:
         metrics["llm_ms"] = round((time.perf_counter() - started) * 1000, 1)
         metrics["model"] = getattr(model, "model_name", "") or getattr(model, "model", "")
     _record_companion_usage(model, [msg], response, on_usage)
+    if _response_has_unsupported_image_marker(response):
+        mark_screen_companion_capability(model_key, "vision", False)
+        model_name = getattr(model, "model_name", "") or getattr(model, "model", "")
+        raise CompanionVisionUnsupportedError(model_name)
     _, text = message_parts(response)
+    if not text.strip() and "detail" in image_url:
+        mark_screen_companion_capability(model_key, "detail", False)
+        caps["detail"] = False
+        image_url.pop("detail", None)
+        if metrics is not None:
+            metrics["fallback_used"] = True
+        try:
+            response = model.invoke([msg])
+        except Exception as error:
+            if _is_vision_unsupported_error(error):
+                model_name = getattr(model, "model_name", "") or getattr(model, "model", "")
+                raise CompanionVisionUnsupportedError(model_name) from error
+            raise
+        _record_companion_usage(model, [msg], response, on_usage)
+        if _response_has_unsupported_image_marker(response):
+            model_name = getattr(model, "model_name", "") or getattr(model, "model", "")
+            raise CompanionVisionUnsupportedError(model_name)
+        _, text = message_parts(response)
     return parse_companion_reply(text)
 
 
@@ -888,7 +956,7 @@ def reply_in_bubble_with_model(session: DesktopInteractionSession, *, model,
     model_key = screen_companion_model_key(model)
     caps = screen_companion_capabilities(model_key)
     image_url = None
-    if image_bytes:
+    if image_bytes and caps.get("vision", True):
         b64 = base64.b64encode(image_bytes).decode("ascii")
         image_url = {"url": f"data:image/jpeg;base64,{b64}", "detail": "high"}
         if (model_key and model_key[0] != "openai") or not caps.get("detail", True):
@@ -959,7 +1027,7 @@ def reply_in_bubble_with_model(session: DesktopInteractionSession, *, model,
                 sections.append(f"用户消息：{text_piece}")
         return [HumanMessage(content="\n\n".join(sections))]
 
-    def _call_model(call_messages):
+    def _call_model(call_messages, *, allow_action: bool = True):
         use_json_mode = bool(
             model_key and model_key[0] == "openai"
             and caps.get("response_format", True)
@@ -971,7 +1039,7 @@ def reply_in_bubble_with_model(session: DesktopInteractionSession, *, model,
         while True:
             invoker = model.bind(response_format={"type": "json_object"}) if use_json_mode else model
             try:
-                return invoker.invoke(active_messages)
+                response = invoker.invoke(active_messages)
             except Exception as error:
                 if _parameter_unsupported(error, "reasoning"):
                     raise
@@ -1007,9 +1075,56 @@ def reply_in_bubble_with_model(session: DesktopInteractionSession, *, model,
                         metrics["fallback_used"] = True
                     continue
                 raise
+            reasoning, raw_text = message_parts(response)
+            action_kind, _ = _parse_bubble_action(raw_text) if allow_action else ("", "")
+            parsed_msg = parse_companion_reply(raw_text)["message"]
+            usable = bool(parsed_msg) or (
+                allow_action and ((action_kind == "search" and search_enabled) or action_kind == "weather")
+            )
+            if usable:
+                _record_companion_usage(model, active_messages, response, on_usage)
+                return response
+            logger.warning(
+                "Screen companion returned unusable bubble response: use_json_mode=%s raw_len=%s stripped_len=%s reasoning_len=%s finish_reason=%s",
+                use_json_mode,
+                len(raw_text),
+                len(raw_text.strip()),
+                len(reasoning),
+                getattr(response, "response_metadata", {}).get("finish_reason")
+                if isinstance(getattr(response, "response_metadata", None), Mapping) else "",
+            )
+            if use_json_mode:
+                mark_screen_companion_capability(model_key, "response_format", False)
+                caps["response_format"] = False
+                use_json_mode = False
+                if metrics is not None:
+                    metrics["fallback_used"] = True
+                continue
+            if image_url is not None and "detail" in image_url:
+                mark_screen_companion_capability(model_key, "detail", False)
+                caps["detail"] = False
+                image_url.pop("detail", None)
+                if metrics is not None:
+                    metrics["fallback_used"] = True
+                continue
+            if not stripped_images:
+                next_messages, changed = _strip_images(active_messages)
+                if changed:
+                    active_messages = next_messages
+                    stripped_images = True
+                    if metrics is not None:
+                        metrics["fallback_used"] = True
+                    continue
+            if not flattened and len(active_messages) > 1:
+                active_messages = _flatten_to_single_human(active_messages)
+                flattened = True
+                if metrics is not None:
+                    metrics["fallback_used"] = True
+                continue
+            _record_companion_usage(model, active_messages, response, on_usage)
+            return response
 
     response = _call_model(messages)
-    _record_companion_usage(model, messages, response, on_usage)
     _, text = message_parts(response)
 
     action_kind, action_arg = _parse_bubble_action(text)
@@ -1052,8 +1167,8 @@ def reply_in_bubble_with_model(session: DesktopInteractionSession, *, model,
                 f'只输出单个 JSON 对象：{{"message":"回复内容","mood":"{_COMPANION_MOOD_ENUM}","quick_replies":["用户回复1","用户回复2"]}}'
             )),
         ]
-        response2 = _call_model(followup_messages)
-        _record_companion_usage(model, followup_messages, response2, on_usage)
+        response2 = _call_model(followup_messages, allow_action=False)
+        # Usage already recorded inside _call_model.
         _, text = message_parts(response2)
 
     result = parse_companion_reply(text)
@@ -1225,7 +1340,10 @@ class _CompanionWorker(QThread):
             )
             metrics["total_ms"] = round((time.perf_counter() - started) * 1000, 1)
             self.metricsReady.emit(metrics)
-            self.failed.emit(f"{type(error).__name__}", self.manual)
+            if isinstance(error, CompanionVisionUnsupportedError):
+                self.failed.emit(f"VISION_UNSUPPORTED:{error}", self.manual)
+            else:
+                self.failed.emit(f"{type(error).__name__}", self.manual)
 
 
 class ScreenCompanionController(QObject):
@@ -1823,6 +1941,11 @@ class ScreenCompanionController(QObject):
 
     def _on_worker_failed(self, error_name: str, manual: bool):
         self._mark_interaction()
+        if isinstance(error_name, str) and error_name.startswith("VISION_UNSUPPORTED:"):
+            detail = error_name.split(":", 1)[1].strip()
+            if manual:
+                self.notice.emit(detail)
+            return
         if manual:
             self.notice.emit(f"看屏互动未能完成（{error_name}），请检查模型是否支持视觉输入与网络连接。")
 
