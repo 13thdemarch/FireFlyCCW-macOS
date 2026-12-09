@@ -69,6 +69,29 @@ from fireflyccw.usage import TokenUsageStore
 
 logger = logging.getLogger(__name__)
 
+
+def _packaged_bundle_root(executable: str | Path | None = None) -> Path | None:
+    executable_path = Path(executable or sys.executable).resolve()
+    for candidate in (executable_path.parent.parent.parent, executable_path.parent.parent):
+        if (candidate / "app").is_dir() and (
+            (candidate / "start-fireflyccw.cmd").is_file()
+            or (candidate / "app" / "runtime-launcher.cmd").is_file()
+        ):
+            return candidate
+    return None
+
+
+def _restart_command(*, executable: str | Path | None = None, platform: str | None = None) -> list[str]:
+    current_platform = sys.platform if platform is None else platform
+    bundle_root = _packaged_bundle_root(executable)
+    if current_platform == "win32" and bundle_root is not None:
+        if (bundle_root / "app" / "pending-wheel.txt").is_file() and (
+            bundle_root / "start-fireflyccw.cmd"
+        ).is_file():
+            return ["cmd.exe", "/c", str(bundle_root / "start-fireflyccw.cmd")]
+    return [str(executable or sys.executable), "-m", "fireflyccw.cli", "desktop"]
+
+
 AVATAR_PNG = Path(__file__).resolve().parent / "conversation" / "web" / "assets" / "firefly_avatar.png"
 MOOD_ITEMS = [
     ("默认", "idle"),
@@ -2520,9 +2543,11 @@ def run_desktop(*, check: bool = False, screenshot: Path | None = None) -> int:
         environment = os.environ.copy()
         if "FIREFLY_DATA_DIR" in os.environ:
             environment["FIREFLY_DATA_DIR"] = str(Path(os.environ["FIREFLY_DATA_DIR"]).expanduser().resolve())
+        restart_command = _restart_command()
+        bundle_root = _packaged_bundle_root()
         subprocess.Popen(
-            [sys.executable, "-m", "fireflyccw.cli", "desktop"],
-            cwd=str(PROJECT_ROOT),
+            restart_command,
+            cwd=str(bundle_root if restart_command[0].lower() == "cmd.exe" and bundle_root else PROJECT_ROOT),
             env=environment,
             creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
         )

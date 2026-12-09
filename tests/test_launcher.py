@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from fireflyccw import cli, runtime
+from fireflyccw import desktop
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -510,4 +511,101 @@ def test_runtime_launcher_uses_preinstalled_bundled_python_offline(tmp_path: Pat
     assert "Using preinstalled bundled Python environment." in log_text
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows packaged runtime launcher tests")
+def test_runtime_launcher_applies_pending_wheel_offline(tmp_path: Path):
+    bundle = tmp_path / "FireFlyCCW (pending wheel)"
+    app_dir = bundle / "app"
+    bundled_py_dir = app_dir / "python"
+    bundled_py_dir.mkdir(parents=True)
+    shutil.copy2(REPO_ROOT / "packaging" / "windows" / "runtime-launcher.cmd", app_dir / "runtime-launcher.cmd")
+    wheel_name = "fireflyccw-0.1.3-py3-none-any.whl"
+    (app_dir / wheel_name).write_bytes(b"fake-wheel")
+    (app_dir / "requirements.lock.txt").write_text("pydantic==2.12.0\r\n", encoding="utf-8")
+    (app_dir / "package-stamp.txt").write_text("0.1.3-new\r\n", encoding="ascii")
+    (app_dir / "pending-wheel.txt").write_text(wheel_name + "\r\n", encoding="ascii")
+    (bundled_py_dir / ".fireflyccw-env-stamp").write_text("0.1.2-old\r\n", encoding="ascii")
+    shutil.copy2(sys.executable, bundled_py_dir / "python.exe")
+    venv_cfg = Path(sys.executable).resolve().parent.parent / "pyvenv.cfg"
+    if venv_cfg.is_file():
+        shutil.copy2(venv_cfg, app_dir / "pyvenv.cfg")
+    else:
+        (app_dir / "pyvenv.cfg").write_text(f"home = {sys.base_prefix}\r\n", encoding="utf-8")
+
+    entry = bundle / "start-fireflyccw.cmd"
+    entry.write_text(
+        "@echo off\r\n"
+        "setlocal\r\n"
+        "set \"FIREFLY_DIST_MODE=portable\"\r\n"
+        "call \"%~dp0app\\runtime-launcher.cmd\" %*\r\n"
+        "exit /b %ERRORLEVEL%\r\n",
+        encoding="ascii",
+    )
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    uv_calls_log = tmp_path / "uv-pending-calls.log"
+    (fake_bin / "uv.cmd").write_text(
+        "@echo off\r\n"
+        f"echo %*>>\"{uv_calls_log}\"\r\n"
+        "if \"%1\"==\"pip\" exit /b 0\r\n"
+        "if \"%1\"==\"--version\" exit /b 0\r\n"
+        "exit /b 1\r\n",
+        encoding="ascii",
+    )
+    env = {
+        "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+        "COMSPEC": os.environ.get("COMSPEC", r"C:\Windows\System32\cmd.exe"),
+        "PATH": f"{fake_bin};{os.path.join(os.environ.get('SystemRoot', r'C:\\Windows'), 'System32')}",
+        "PYTHONPATH": str(REPO_ROOT / "src"),
+        "TEMP": str(tmp_path),
+        "TMP": str(tmp_path),
+        "APPDATA": str(tmp_path / "appdata"),
+        "USERPROFILE": str(tmp_path / "home"),
+        "LOCALAPPDATA": str(tmp_path / "local"),
+        "FIREFLY_SETUP_ONLY": "1",
+        "FIREFLY_NO_AUTO_INSTALL": "1",
+        "FIREFLY_NO_PAUSE": "1",
+    }
+
+    result = subprocess.run(
+        ["cmd.exe", "/c", str(entry)],
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        env=env,
+        timeout=20,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = uv_calls_log.read_text(encoding="utf-8")
+    for flag in ("--offline", "--link-mode=copy", "--cache-dir", "--no-deps", "--reinstall"):
+        assert flag in calls
+    assert not (bundle / ".venv").exists()
+    assert (bundled_py_dir / ".fireflyccw-env-stamp").read_bytes() == (app_dir / "package-stamp.txt").read_bytes()
+    assert not (app_dir / "pending-wheel.txt").exists()
+
+
+def test_restart_command_uses_pending_wheel_launcher(tmp_path: Path):
+    bundle = tmp_path / "FireFlyCCW (pending)"
+    (bundle / "app").mkdir(parents=True)
+    executable = bundle / "app" / "python" / "python.exe"
+    executable.parent.mkdir()
+    executable.write_bytes(b"")
+    (bundle / "app" / "pending-wheel.txt").write_text("fireflyccw-0.1.3-py3-none-any.whl\n")
+    (bundle / "start-fireflyccw.cmd").write_text("@echo off\n", encoding="ascii")
+
+    assert desktop._restart_command(executable=executable, platform="win32") == [
+        "cmd.exe",
+        "/c",
+        str(bundle / "start-fireflyccw.cmd"),
+    ]
+
+
+def test_restart_command_defaults_to_python(tmp_path: Path):
+    executable = tmp_path / "python.exe"
+    assert desktop._restart_command(executable=executable, platform="win32") == [
+        str(executable),
+        "-m",
+        "fireflyccw.cli",
+        "desktop",
+    ]
 
