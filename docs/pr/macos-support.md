@@ -56,7 +56,7 @@ Run on macOS 14+ (Apple Silicon) with `QT_QPA_PLATFORM=offscreen QTWEBENGINE_CHR
 ## Notes for the maintainer
 
 - Windows behaviour is untouched: every macOS code path is gated by `sys.platform`/`IS_MACOS`, and the existing Windows tests keep passing (apart from the pre-existing failures noted above).
-- The branch is 12 commits on top of `v0.2.0`, rebuilt for review: the follow-up fixes `7c44370`, `c7c9afa`, `09aa43e` and `4989c6e` are squashed into the commits they fix, and the later macOS work from the fork (launcher log location, architecture guard, `_installed_data_dir` handling, `firefly.icns`, officecli locations, native test guard, and this testing checklist) is folded into the relevant commits. It does not include the fork's updater feed, local merge commits or the `.gitignore` chore.
+- The branch is 13 commits on top of `v0.2.0`, rebuilt for review: the follow-up fixes `7c44370`, `c7c9afa`, `09aa43e` and `4989c6e` are squashed into the commits they fix, and the later macOS work from the fork (launcher log location, architecture guard, `_installed_data_dir` handling, the squircle app icon, officecli locations, native test guard, and this testing checklist) is folded into the relevant commits. It does not include the fork's updater feed, local merge commits or the `.gitignore` chore.
 - `src/fireflyccw/i18n/en-US.json` is intentionally absent from this branch. The native strings added here (`autostart.py`, `menu_bar.py`, the ⌘ shortcut labels) are raw Chinese literals and are translated by the stacked English-UI PR, so this branch stays self-contained and reviewable on its own.
 - The DMG is unsigned and not notarized; users must right-click → Open or clear the quarantine attribute. Signing/notarization is deliberately out of scope. The package is Apple Silicon only.
 
@@ -68,4 +68,5 @@ Run on macOS 14+ (Apple Silicon) with `QT_QPA_PLATFORM=offscreen QTWEBENGINE_CHR
 - 提供未签名的 `FireFlyCCW.app` / `.dmg` 打包脚本和源码启动脚本 `start-fireflyccw.command`；源码启动日志写入 `~/Library/Logs/FireFlyCCW/`（HOME 不可写时回退到 `$TMPDIR`），打包应用日志写入 `~/.fireflycw/logs/`；打包仅支持 Apple Silicon。
 - CI 增加 Windows + macOS 矩阵：macOS 任务安装 PyObjC、运行平台相关测试，并构建一次未签名安装包做冒烟检查；发布任务负责上传 DMG。
 - 新增 macOS 原生快捷键（⌘N、⌘↩）、LaunchAgents 登录项和菜单栏图标；Windows 代码路径全部由 `sys.platform` 隔离。
-- 本分支基于 `v0.2.0`，共 12 个提交；原有后续修复已 squash 进对应提交，不包含 fork 的更新源改动；英文界面由后续 PR 叠加提供。
+- 应用图标按 macOS 规范渲染成圆角（squircle）：824 px 画面居中于 1024 px 画布，带柔和阴影与 1 px 内描边，由 `scripts/make_macos_icon.py` 从 `firefly_avatar.png` 重新生成。
+- 本分支基于 `v0.2.0`，共 13 个提交；原有后续修复已 squash 进对应提交，不包含 fork 的更新源改动；英文界面由后续 PR 叠加提供。

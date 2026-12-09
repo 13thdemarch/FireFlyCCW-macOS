@@ -53,7 +53,7 @@ Run on macOS with `QT_QPA_PLATFORM=offscreen QTWEBENGINE_CHROMIUM_FLAGS="--disab
 
 ## Notes for the maintainer
 
-- This PR is stacked on `pr/macos-support` (12 commits) and adds 5 commits across 102 files (+9444/−2315 vs the macOS branch). The suffix fixes from the fork's earlier attempt (`be4d6b7`) and the English limitation sentence from the later docs are folded into the last commit, so the stack is 17 commits in total and every commit is authored by the fork maintainer.
+- This PR is stacked on `pr/macos-support` (13 commits) and adds 5 commits across 102 files (+9444/−2315 vs the macOS branch). The suffix fixes from the fork's earlier attempt (`be4d6b7`) and the English limitation sentence from the later docs are folded into the last commit, so the stack is 18 commits in total and every commit is authored by the fork maintainer.
 - It can be split on request into: (1) core + catalogue + web runtime + switch, (2) Python-side surfaces, (3) assistant language, (4) checker/CI gate. The catalogue is the bulk of the diff and is mostly data.
 - English strings are first-pass translations and worth a native-speaker review; the catalogue is a single JSON file, so wording changes do not touch code.
 - Windows behaviour is untouched; the i18n layer is platform-neutral and macOS-specific strings introduced by the base branch are included in the catalogue.
@@ -66,4 +66,4 @@ Run on macOS with `QT_QPA_PLATFORM=offscreen QTWEBENGINE_CHROMIUM_FLAGS="--disab
 - 切换语言时通过启动遮罩与重绘钩子重建问候语、历史、提示、模型名、快捷键标签与菜单栏动作，无需重启，也不会先闪出未翻译文本。
 - 助手按当前界面语言回复：请求时追加语言指令，桥接与运行时错误也会翻译。
 - 新增 `scripts/check_i18n.py`、Python/Node 测试与 CI 门禁；检查器覆盖它登记的用户可见字符串入口，无法静态识别的动态文本由切换测试覆盖。
-- 本 PR 叠加在 `pr/macos-support` 之上，新增 5 个提交（相对 macOS 分支 102 个文件、+9444/−2315），可按需拆分为“核心+Web 运行时”“Python 界面”“助手语言”“检查器/CI”四个 PR。
+- 本 PR 叠加在 `pr/macos-support`（13 个提交）之上，新增 5 个提交（相对 macOS 分支 102 个文件、+9444/−2315），可按需拆分为“核心+Web 运行时”“Python 界面”“助手语言”“检查器/CI”四个 PR。
