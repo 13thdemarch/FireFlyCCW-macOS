@@ -11,6 +11,7 @@ from .core import (
     json_text, pack_within_budget, parse_iso, string_list, tokenize_for_fts,
     transaction, utc_now,
 )
+from ..i18n import tr
 
 
 HALF_LIVES = {
@@ -115,7 +116,7 @@ class ChatMemoryNetwork:
     def get_node(self, node_id: int) -> dict:
         row = self.db.execute("SELECT * FROM memory_nodes WHERE id=?", (node_id,)).fetchone()
         if row is None:
-            raise ValueError("记忆节点不存在。")
+            raise ValueError(tr("记忆节点不存在。"))
         return decode_row(row)
 
     def _index(self, node: dict):
@@ -158,22 +159,22 @@ class ChatMemoryNetwork:
         supersedes_id=None, force_new=False,
     ):
         if source not in {"auto", "manual"}:
-            raise ValueError("source 必须为 auto 或 manual。")
+            raise ValueError(tr("source 必须为 auto 或 manual。"))
         label = str(label or "").strip()
         summary = str(summary or "").strip()
         if node_type not in HALF_LIVES or not label:
-            raise ValueError("记忆类型或标签无效。")
+            raise ValueError(tr("记忆类型或标签无效。"))
         if len(label) > 120 or len(summary) > 2000:
-            raise ValueError("label 或 summary 超过长度上限。")
+            raise ValueError(tr("label 或 summary 超过长度上限。"))
         if epistemic_type not in {"explicit", "inferred"}:
-            raise ValueError("认知类型无效。")
+            raise ValueError(tr("认知类型无效。"))
         for name, value, lower in (("strength", strength, 0.1), ("activation", activation, 0)):
             if value is not None and (not math.isfinite(value) or not lower <= value <= 1):
                 raise ValueError(f"{name} 超出范围。")
         if decay_rate is not None and (not math.isfinite(decay_rate) or decay_rate < 0):
-            raise ValueError("decay_rate 必须为非负有限数。")
+            raise ValueError(tr("decay_rate 必须为非负有限数。"))
         if pinned is not None and pinned not in (True, False):
-            raise ValueError("pinned 必须为布尔值。")
+            raise ValueError(tr("pinned 必须为布尔值。"))
         if valid_from is not None:
             valid_from = parse_iso(valid_from).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         fp = fingerprint(summary or label)
@@ -187,7 +188,7 @@ class ChatMemoryNetwork:
         if node_id is not None:
             old = self.get_node(node_id)
             if old["status"] not in {"active", "dormant", "conflict"}:
-                raise ValueError("历史或删除节点不能直接覆盖，请显式新建。")
+                raise ValueError(tr("历史或删除节点不能直接覆盖，请显式新建。"))
         elif not force_new:
             row = self.db.execute(
                 "SELECT * FROM memory_nodes WHERE node_type=? AND status IN ('active','dormant') "
@@ -197,7 +198,7 @@ class ChatMemoryNetwork:
             old = decode_row(row) if row else None
         names = string_list(aliases) if aliases is not None else (old["aliases"] if old else [])
         if len(names) > 20 or any(len(name) > 120 for name in names):
-            raise ValueError("aliases 数量或长度超过上限。")
+            raise ValueError(tr("aliases 数量或长度超过上限。"))
         now = utc_now()
         conflict_with = None
         if old and old["pinned"] and source == "auto":
@@ -259,11 +260,11 @@ class ChatMemoryNetwork:
 
     def supersede_node(self, old_id: int, *, summary: str, source: str = "auto", **fields) -> dict | None:
         if "node_id" in fields:
-            raise ValueError("演化必须创建新节点，不能指定 node_id。")
+            raise ValueError(tr("演化必须创建新节点，不能指定 node_id。"))
         with transaction(self.db):
             old = self.get_node(old_id)
             if old["status"] not in {"active", "dormant"}:
-                raise ValueError("只有有效或休眠节点可以演化。")
+                raise ValueError(tr("只有有效或休眠节点可以演化。"))
             if old["pinned"] and source == "auto":
                 return self._upsert_node(
                     fields.pop("node_type", old["node_type"]), fields.pop("label", old["label"]),
@@ -280,7 +281,7 @@ class ChatMemoryNetwork:
             if result is None:
                 return None
             if parse_iso(result["valid_from"]) < parse_iso(old["valid_from"]):
-                raise ValueError("新版本的生效时间不能早于旧版本。")
+                raise ValueError(tr("新版本的生效时间不能早于旧版本。"))
             self.db.execute(
                 "UPDATE memory_nodes SET status='superseded',valid_to=?,updated_at=? WHERE id=?",
                 (result["valid_from"], now, old_id),
@@ -295,15 +296,15 @@ class ChatMemoryNetwork:
         quote_excerpt: str = "",
     ) -> dict:
         if not relation.strip() or source_id == target_id:
-            raise ValueError("边需要不同的端点和非空关系。")
+            raise ValueError(tr("边需要不同的端点和非空关系。"))
         if not math.isfinite(weight) or not 0.1 <= weight <= 1:
-            raise ValueError("边权必须在 0.1–1.0。")
+            raise ValueError(tr("边权必须在 0.1–1.0。"))
         now = utc_now()
         valid_from = parse_iso(valid_from or now).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         with transaction(self.db):
             for key in (source_id, target_id):
                 if self.get_node(key)["status"] not in {"active", "dormant"}:
-                    raise ValueError("边端点必须是有效或休眠节点。")
+                    raise ValueError(tr("边端点必须是有效或休眠节点。"))
             self.db.execute(
                 "INSERT INTO memory_edges "
                 "(source_id,target_id,relation,weight,status,valid_from,created_at,updated_at) "
@@ -333,7 +334,7 @@ class ChatMemoryNetwork:
         hops: int = 2, decay: float = 0.55, reinforce: bool = True,
     ) -> dict:
         if top_k < 1 or not 0 <= hops <= 6 or not math.isfinite(decay) or not 0 <= decay <= 1:
-            raise ValueError("top_k 必须为正数，hops 为 0–6，decay 为 0–1。")
+            raise ValueError(tr("top_k 必须为正数，hops 为 0–6，decay 为 0–1。"))
         # A read preview uses a deferred snapshot and never acquires a writer lock.
         if reinforce:
             with transaction(self.db):
@@ -503,7 +504,7 @@ class ChatMemoryNetwork:
 
     def render_context(self, recall_result: dict, *, max_tokens: int = 1600) -> str:
         if estimate_tokens(REFERENCE_NOTICE) > max_tokens:
-            raise ValueError("预算不足以保留长期记忆的实时查询提示。")
+            raise ValueError(tr("预算不足以保留长期记忆的实时查询提示。"))
         sections, seen = [], {}
         for title, key, priority in (("常驻记忆", "pinned", 0), ("关联记忆", "nodes", 1)):
             lines = []
@@ -531,7 +532,7 @@ class ChatMemoryNetwork:
         allowed = {"node_type", "label", "summary", "aliases", "epistemic_type", "strength",
                    "activation", "decay_rate", "pinned", "valid_from"}
         if changes.keys() - allowed:
-            raise ValueError("不支持的节点编辑字段。")
+            raise ValueError(tr("不支持的节点编辑字段。"))
         with transaction(self.db):
             old = self.get_node(node_id)
             fields = {key: old[key] for key in allowed}
@@ -570,13 +571,13 @@ class ChatMemoryNetwork:
                 "UPDATE memory_edges SET status='deleted',valid_to=?,updated_at=? WHERE id=?", (now, now, edge_id),
             )
             if not cursor.rowcount:
-                raise ValueError("记忆边不存在。")
+                raise ValueError(tr("记忆边不存在。"))
 
     def wake_node(self, node_id: int) -> dict:
         with transaction(self.db):
             node = self.get_node(node_id)
             if node["status"] not in {"active", "dormant"}:
-                raise ValueError("删除、冲突或历史节点不能通过唤醒恢复。")
+                raise ValueError(tr("删除、冲突或历史节点不能通过唤醒恢复。"))
             now = utc_now()
             self.db.execute(
                 "UPDATE memory_nodes SET status='active',strength=max(strength,0.3),activation=0.5,"
@@ -586,7 +587,7 @@ class ChatMemoryNetwork:
 
     def list_sources(self, target_id: int, *, target_kind: str = "node") -> list[dict]:
         if target_kind not in {"node", "edge"}:
-            raise ValueError("target_kind 必须为 node 或 edge。")
+            raise ValueError(tr("target_kind 必须为 node 或 edge。"))
         return [dict(row) for row in self.db.execute(
             "SELECT * FROM memory_sources WHERE target_kind=? AND target_id=? ORDER BY id",
             (target_kind, target_id),

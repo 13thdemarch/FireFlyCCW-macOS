@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .shell import redact_sensitive_text
 from .tools import IgnoreRules, _walk, is_binary, read_text_file, resolve_path
+from ..i18n import tr
 
 
 CODE_MODES = ("implement", "plan", "debug", "review")
@@ -98,7 +99,7 @@ def search_context_items(
 def _git_command(root: Path, args: list[str], timeout: float = 8) -> subprocess.CompletedProcess:
     executable = shutil.which("git")
     if not executable:
-        raise OSError("未安装 Git。")
+        raise OSError(tr("未安装 Git。"))
     return subprocess.run(
         [executable, *args],
         cwd=root,
@@ -206,10 +207,10 @@ def render_context_refs(
         if kind == "file":
             try:
                 if workspace_root is None:
-                    raise ValueError("未提供有效工作区。")
+                    raise ValueError(tr("未提供有效工作区。"))
                 target = resolve_path(workspace_root, path)
                 if not target.is_file():
-                    raise ValueError("文件不存在。")
+                    raise ValueError(tr("文件不存在。"))
                 text = read_text_file(target, min(code_max_file_bytes, 1024 * 1024))
                 body = redact_sensitive_text(_bounded_text(text, 8000))
                 blocks.append(f"文件 `{path}`：\n{body}")

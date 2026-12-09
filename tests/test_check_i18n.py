@@ -241,6 +241,52 @@ class CheckerTest(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.assert_finding(output, "1 tr() sites")
 
+    def test_untranslated_exception_literal_is_reported(self) -> None:
+        self.make_tree(
+            {},
+            {
+                "guard.py": (
+                    "def check(value):\n"
+                    "    if not value:\n"
+                    '        raise ValueError("保存失败")\n'
+                )
+            },
+        )
+        code, output = self.run_checker()
+        self.assertEqual(code, 1)
+        self.assert_finding(output, "guard.py:3", "untranslated UI string", "保存失败")
+
+    def test_translated_exception_literal_is_exempt(self) -> None:
+        self.make_tree(
+            {"保存失败": "Save failed"},
+            {
+                "guard.py": (
+                    PROGRAM
+                    + "def check(value):\n"
+                    "    if not value:\n"
+                    '        raise ValueError(tr("保存失败"))\n'
+                )
+            },
+        )
+        code, output = self.run_checker()
+        self.assertEqual(code, 0, output)
+        self.assertIn("i18n ok", output)
+
+    def test_pragma_exempts_exception_literal(self) -> None:
+        self.make_tree(
+            {},
+            {
+                "guard.py": (
+                    "def check(value):\n"
+                    "    if not value:\n"
+                    '        raise ValueError("保存失败")  # i18n: not-user-visible — invariant\n'
+                )
+            },
+        )
+        code, output = self.run_checker()
+        self.assertEqual(code, 0, output)
+        self.assertIn("i18n ok", output)
+
     # -- the real repository ---------------------------------------------
     def test_repository_is_clean(self) -> None:
         out = io.StringIO()

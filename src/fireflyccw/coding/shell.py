@@ -20,6 +20,7 @@ from langgraph.types import interrupt
 from .. import platform_support
 from .permissions import SessionPermissionState, classify_command_risk, normalize_prefix
 from .tools import resolve_path
+from ..i18n import tr
 
 __all__ = [
     "DEFAULT_TIMEOUT", "MAX_OUTPUT_BYTES", "MAX_TIMEOUT", "kill_process_tree",
@@ -182,14 +183,14 @@ def _run_shell_process(
     max_output_bytes: int = MAX_OUTPUT_BYTES,
 ) -> dict:
     if not isinstance(command, str) or not command.strip() or "\x00" in command:
-        raise ValueError("命令不能为空且不能包含空字节。")
+        raise ValueError(tr("命令不能为空且不能包含空字节。"))
     risk = classify_command_risk(command)
     if risk.get("blocked"):
         raise ValueError(f"命令被禁止：{risk.get('reason') or '危险命令'}")
     root = Path(workspace_root)
     target_cwd = resolve_path(root, cwd)
     if not target_cwd.is_dir():
-        raise ValueError("工作目录必须是工作区内的已有目录。")
+        raise ValueError(tr("工作目录必须是工作区内的已有目录。"))
 
     try:
         timeout = max(1, min(int(timeout), MAX_TIMEOUT))
@@ -309,7 +310,7 @@ def shell_tool(workspace_root: Path, *, permission_state: SessionPermissionState
         try:
             target_cwd = resolve_path(root, cwd)
             if not target_cwd.is_dir():
-                raise ValueError("工作目录必须是工作区内的已有目录。")
+                raise ValueError(tr("工作目录必须是工作区内的已有目录。"))
             rel_cwd = target_cwd.relative_to(root).as_posix() or "."
         except (OSError, ValueError) as error:
             command_event(call_id, str(command), str(cwd), "denied", reason=str(error))

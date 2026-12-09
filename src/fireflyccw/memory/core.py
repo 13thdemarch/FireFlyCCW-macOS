@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Event, Lock, Thread, current_thread
+from ..i18n import tr
 
 
 def connect_sqlite(path: Path) -> sqlite3.Connection:
@@ -98,7 +99,7 @@ def decode_row(row) -> dict:
 # i18n: not-user-visible — prompt/tool-layer text.
 def string_list(value) -> list[str]:
     if not isinstance(value, (list, tuple)) or any(not isinstance(item, str) for item in value):
-        raise ValueError("列表字段必须为字符串列表。")
+        raise ValueError(tr("列表字段必须为字符串列表。"))
     return [item.strip() for item in value if item.strip()]
 
 
@@ -106,7 +107,7 @@ def string_list(value) -> list[str]:
 def pack_within_budget(sections: list[tuple[str, str, int]], max_tokens: int) -> str:
     """Lower priority numbers win; include headers and separators in the budget."""
     if max_tokens < 0:
-        raise ValueError("Token 预算不能为负数。")
+        raise ValueError(tr("Token 预算不能为负数。"))
     output = ""
     for title, text, _priority in sorted(sections, key=lambda item: item[2]):
         if not text:
@@ -136,7 +137,7 @@ class MemoryJobQueue:
     def submit(self, function, *args, **kwargs) -> None:
         with self._lock:
             if self._stopping:
-                raise RuntimeError("记忆任务队列已停止接收任务。")
+                raise RuntimeError(tr("记忆任务队列已停止接收任务。"))
             self._jobs.put((function, args, kwargs))
 
     def _run(self):

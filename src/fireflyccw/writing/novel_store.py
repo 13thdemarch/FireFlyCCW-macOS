@@ -71,7 +71,7 @@ def _choice(value, allowed, label):
 # i18n: not-user-visible — prompt/tool-layer text.
 def _thread_id(value):
     if type(value) is not int or value < 1:
-        raise ValueError("thread_id 必须为正整数。")
+        raise ValueError(tr("thread_id 必须为正整数。"))
     return value
 
 
@@ -153,13 +153,13 @@ class ProjectNovelStore:
                 continue
             if field == "relationships":
                 if not isinstance(value, (dict, list)):
-                    raise ValueError("relationships 必须为对象或列表。")
+                    raise ValueError(tr("relationships 必须为对象或列表。"))
             elif field == "beats":
                 if not isinstance(value, list):
-                    raise ValueError("beats 必须为列表。")
+                    raise ValueError(tr("beats 必须为列表。"))
             elif field == "order_index":
                 if type(value) is not int:
-                    raise ValueError("order_index 必须为整数。")
+                    raise ValueError(tr("order_index 必须为整数。"))
             elif not isinstance(value, str):
                 raise ValueError(tr("{field} 必须为字符串。", field=field))
             _validate_value(value, field)
@@ -168,7 +168,7 @@ class ProjectNovelStore:
         with transaction(self.db):
             old = self._get(table, key) if key is not None else None
             if table == "plot_threads" and key is not None and old is None:
-                raise ValueError("指定的伏笔/情节线不存在。")
+                raise ValueError(tr("指定的伏笔/情节线不存在。"))
             if old is None and required and not _filled(values[required]):
                 raise ValueError(tr("新条目的 {required} 不能为空。", required=required))
             supplied = {}
@@ -288,11 +288,11 @@ class ProjectNovelStore:
 
     def search_bible(self, query: str, *, kind: str = "", limit: int = 10) -> dict:
         if not isinstance(query, str):
-            raise ValueError("query 必须为字符串。")
+            raise ValueError(tr("query 必须为字符串。"))
         if kind and kind not in _KINDS:
-            raise ValueError("kind 必须为 story_bible、characters、plot_threads 或 chapter_cards。")
+            raise ValueError(tr("kind 必须为 story_bible、characters、plot_threads 或 chapter_cards。"))
         if type(limit) is not int:
-            raise ValueError("limit 必须为整数。")
+            raise ValueError(tr("limit 必须为整数。"))
         limit = max(1, min(limit, 100))
         result = {"story_bible": {}, "characters": [], "plot_threads": [], "chapter_cards": []}
         clauses, params = [], []

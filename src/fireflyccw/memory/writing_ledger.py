@@ -11,6 +11,7 @@ from .core import (
     build_fts_query, connect_sqlite, decode_row, estimate_tokens, fingerprint,
     json_text, pack_within_budget, string_list, tokenize_for_fts, transaction, utc_now,
 )
+from ..i18n import tr
 
 
 class CharterLockedError(PermissionError):
@@ -129,7 +130,7 @@ class WritingMemoryLedger:
         if value is None:
             value = [] if default is None else default
         if not isinstance(value, (list, dict)):
-            raise ValueError("结构化字段必须为列表或对象。")
+            raise ValueError(tr("结构化字段必须为列表或对象。"))
         return json_text(value)
 
     def _index(self, kind, item_id, text):
@@ -148,14 +149,14 @@ class WritingMemoryLedger:
 
     def update_charter(self, *, actor="agent", reason="", locked=None, **changes) -> dict:
         if actor not in {"agent", "user"}:
-            raise ValueError("actor 必须为 agent 或 user。")
+            raise ValueError(tr("actor 必须为 agent 或 user。"))
         allowed = {"core_thesis", "doc_type", "scope_in", "scope_out", "audience_tone", "locked_rules"}
         if changes.keys() - allowed:
-            raise ValueError("不支持的方向锚字段。")
+            raise ValueError(tr("不支持的方向锚字段。"))
         with transaction(self.db):
             old = self.get_charter()
             if old["locked"] and actor == "agent":
-                raise CharterLockedError("方向锚已由用户锁定，agent 不得修改或解锁；请由用户显式调整。")
+                raise CharterLockedError(tr("方向锚已由用户锁定，agent 不得修改或解锁；请由用户显式调整。"))
             data = {key: old[key] for key in allowed}
             data.update(changes)
             for key in ("core_thesis", "doc_type", "audience_tone"):
@@ -188,7 +189,7 @@ class WritingMemoryLedger:
                        doc_hash="", written_summary="") -> dict:
         section_key = str(section_key or "").strip()
         if not section_key or status not in {"planned", "drafting", "drafted", "needs_revision", "done"}:
-            raise ValueError("章节 key 或状态无效。")
+            raise ValueError(tr("章节 key 或状态无效。"))
         now = utc_now()
         with transaction(self.db):
             self.db.execute(
@@ -217,11 +218,11 @@ class WritingMemoryLedger:
     def mark_section_drafted(self, section_key: str, *, doc_path: str, doc_hash: str,
                              written_summary: str, doc_anchor: str = "") -> dict:
         if not doc_path.strip() or not doc_hash.strip():
-            raise ValueError("已起草章节必须登记文档路径和哈希。")
+            raise ValueError(tr("已起草章节必须登记文档路径和哈希。"))
         with transaction(self.db):
             row = self.db.execute("SELECT * FROM outline_sections WHERE section_key=?", (section_key,)).fetchone()
             if row is None:
-                raise ValueError("章节不存在。")
+                raise ValueError(tr("章节不存在。"))
             self.db.execute(
                 "UPDATE outline_sections SET status='drafted',doc_path=?,doc_hash=?,doc_anchor=?,"
                 "written_summary=?,needs_verify=0,updated_at=? WHERE section_key=?",
@@ -238,12 +239,12 @@ class WritingMemoryLedger:
     def add_open_gap(self, section_key: str, gap_type: str, description: str, *, source_ref="") -> dict:
         section_key = str(section_key or "").strip()
         if gap_type not in {"data", "citation", "method", "argument", "formatting"} or not description.strip():
-            raise ValueError("待补项类型或描述无效。")
+            raise ValueError(tr("待补项类型或描述无效。"))
         with transaction(self.db):
             if section_key and not self.db.execute(
                 "SELECT 1 FROM outline_sections WHERE section_key=?", (section_key,)
             ).fetchone():
-                raise ValueError("章节不存在。")
+                raise ValueError(tr("章节不存在。"))
             cursor = self.db.execute(
                 "INSERT INTO open_gaps(section_key,gap_type,description,source_ref,created_at) VALUES (?,?,?,?,?)",
                 (section_key, gap_type, description.strip(), source_ref.strip(), utc_now()),
@@ -260,7 +261,7 @@ class WritingMemoryLedger:
                             (utc_now(), gap_id))
             row = self.db.execute("SELECT * FROM open_gaps WHERE id=?", (gap_id,)).fetchone()
             if row is None:
-                raise ValueError("待补项不存在。")
+                raise ValueError(tr("待补项不存在。"))
             return dict(row)
 
     def list_open_gaps(self, *, section_key: str = "", include_resolved=False) -> list[dict]:
@@ -278,9 +279,9 @@ class WritingMemoryLedger:
     def upsert_term(self, canonical_term: str, *, symbol="", aliases_forbidden=None, definition="",
                     first_section="", locked=False, actor="agent") -> dict:
         if actor not in {"agent", "user"}:
-            raise ValueError("actor 必须为 agent 或 user。")
+            raise ValueError(tr("actor 必须为 agent 或 user。"))
         if not canonical_term.strip():
-            raise ValueError("规范术语不能为空。")
+            raise ValueError(tr("规范术语不能为空。"))
         aliases = string_list(aliases_forbidden) if aliases_forbidden is not None else []
         symbol, definition, first_section = symbol.strip(), definition.strip(), first_section.strip()
         with transaction(self.db):
@@ -292,7 +293,7 @@ class WritingMemoryLedger:
                 or aliases != json.loads(old["aliases_forbidden_json"])
                 or int(locked) != old["locked"] or first_section != old["first_section"]
             ):
-                raise CharterLockedError("锁定术语不能被静默修改，请由用户显式修订。")
+                raise CharterLockedError(tr("锁定术语不能被静默修改，请由用户显式修订。"))
             now = utc_now()
             self.db.execute(
                 "INSERT INTO glossary_terms(canonical_term,symbol,aliases_forbidden_json,definition,first_section,locked,updated_at)"
@@ -312,9 +313,9 @@ class WritingMemoryLedger:
     def add_claim(self, claim_text: str, *, epistemic_type="working_hypothesis", qualifiers="",
                   source_section="", verified_in_section="", doc_path="", doc_hash="", status="active") -> dict:
         if epistemic_type not in {"user_requirement", "paper_evidence", "working_hypothesis", "missing_gap"}:
-            raise ValueError("主张类型无效。")
+            raise ValueError(tr("主张类型无效。"))
         if status not in {"active", "needs_verify", "retracted"} or not claim_text.strip():
-            raise ValueError("主张内容或状态无效。")
+            raise ValueError(tr("主张内容或状态无效。"))
         now = utc_now()
         with transaction(self.db):
             cursor = self.db.execute(
@@ -333,9 +334,9 @@ class WritingMemoryLedger:
                            unit_or_scope="", source_section="", doc_path="", doc_hash="",
                            needs_verify=False) -> dict:
         if not fact_key.strip() or not value_text.strip():
-            raise ValueError("锁定事实需要 key 和 value。")
+            raise ValueError(tr("锁定事实需要 key 和 value。"))
         if numeric_value is not None and not math.isfinite(float(numeric_value)):
-            raise ValueError("numeric_value 必须为有限数字。")
+            raise ValueError(tr("numeric_value 必须为有限数字。"))
         now = utc_now()
         with transaction(self.db):
             self.db.execute(
@@ -358,7 +359,7 @@ class WritingMemoryLedger:
     def record_revision_decision(self, summary: str, *, rationale="", affected_sections=None,
                                  forbidden_regression="", status="active") -> dict:
         if status not in {"active", "superseded"} or not summary.strip():
-            raise ValueError("修改决策无效。")
+            raise ValueError(tr("修改决策无效。"))
         with transaction(self.db):
             cursor = self.db.execute(
                 "INSERT INTO revision_decisions(summary,rationale,affected_sections_json,forbidden_regression,status,created_at)"
@@ -379,7 +380,7 @@ class WritingMemoryLedger:
         new_hash = str(new_hash or "").strip()
         affected = {"sections": [], "claims": [], "locked_facts": [], "alerts": []}
         if not doc_path.strip() or not new_hash.strip():
-            raise ValueError("文档路径和新哈希不能为空。")
+            raise ValueError(tr("文档路径和新哈希不能为空。"))
         with transaction(self.db):
             now = utc_now()
             for row in self.db.execute(
@@ -464,7 +465,7 @@ class WritingMemoryLedger:
 
     def audit_text(self, text: str, *, doc_path="", section_key="") -> list[dict]:
         if not isinstance(text, str):
-            raise ValueError("巡检文本必须是字符串。")
+            raise ValueError(tr("巡检文本必须是字符串。"))
         findings = []
         with transaction(self.db):
             for term in self.db.execute("SELECT * FROM glossary_terms").fetchall():
@@ -548,7 +549,7 @@ class WritingMemoryLedger:
             f"锁定规则：{'、'.join(charter['locked_rules'])}",
         ])
         if estimate_tokens("【方向锚】\n" + anchor) > max_tokens:
-            raise ValueError("方向锚超过控制简报预算，拒绝截断硬锁内容。")
+            raise ValueError(tr("方向锚超过控制简报预算，拒绝截断硬锁内容。"))
         sections = self.list_sections()
         current = next((item for item in sections if item["section_key"] == active_section), None)
         next_section = next((item for item in sections if item["status"] in {"planned", "drafting", "needs_revision"}), None)
@@ -644,5 +645,5 @@ class WritingMemoryLedger:
 # i18n: not-user-visible — prompt/tool-layer text.
 def open_writing_ledger(data_root: Path, project_id: str) -> WritingMemoryLedger:
     if not str(project_id).strip() or Path(project_id).name != project_id or project_id in {".", ".."}:
-        raise ValueError("project_id 必须是单个项目目录名。")
+        raise ValueError(tr("project_id 必须是单个项目目录名。"))
     return WritingMemoryLedger(Path(data_root) / "writing" / project_id)

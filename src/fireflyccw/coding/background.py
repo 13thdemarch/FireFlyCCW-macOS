@@ -25,6 +25,7 @@ from .shell import (
     sanitize_env,
 )
 from .tools import resolve_path
+from ..i18n import tr
 
 MAX_CONCURRENT_TASKS = 6
 
@@ -54,11 +55,11 @@ class BackgroundProcessManager:
             max_tasks = int(max_tasks)
             max_output_bytes = int(max_output_bytes)
         except (TypeError, ValueError) as error:
-            raise ValueError("任务和输出上限必须是整数。") from error
+            raise ValueError(tr("任务和输出上限必须是整数。")) from error
         if max_tasks < 1:
-            raise ValueError("max_tasks 必须大于 0。")
+            raise ValueError(tr("max_tasks 必须大于 0。"))
         if max_output_bytes < 0:
-            raise ValueError("max_output_bytes 不能小于 0。")
+            raise ValueError(tr("max_output_bytes 不能小于 0。"))
         self.max_tasks = max_tasks
         self.max_output_bytes = max_output_bytes
         self._lock = threading.Lock()
@@ -145,14 +146,14 @@ class BackgroundProcessManager:
         startup_wait: float = 0.8,
     ) -> dict:
         if not isinstance(command, str) or not command.strip() or "\x00" in command:
-            raise ValueError("命令不能为空且不能包含空字节。")
+            raise ValueError(tr("命令不能为空且不能包含空字节。"))
         risk = classify_command_risk(command)
         if risk.get("blocked"):
             raise ValueError(f"命令被禁止：{risk.get('reason') or '危险命令'}")
         root = Path(workspace_root)
         target_cwd = resolve_path(root, cwd)
         if not target_cwd.is_dir():
-            raise ValueError("工作目录必须是工作区内的已有目录。")
+            raise ValueError(tr("工作目录必须是工作区内的已有目录。"))
         try:
             startup_wait = max(0.0, float(startup_wait))
         except (TypeError, ValueError):
@@ -330,7 +331,7 @@ def background_shell_tools(
         try:
             target_cwd = resolve_path(root, cwd)
             if not target_cwd.is_dir():
-                raise ValueError("工作目录必须是工作区内的已有目录。")
+                raise ValueError(tr("工作目录必须是工作区内的已有目录。"))
             rel_cwd = target_cwd.relative_to(root).as_posix() or "."
         except (OSError, ValueError) as error:
             command_event(call_id, str(command), str(cwd), "denied", reason=str(error))

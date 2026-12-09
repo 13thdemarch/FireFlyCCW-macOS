@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from fireflyccw.review.documents import FORMATS, MAX_BYTES, decode, office, parse
 from fireflyccw.review.store import _excluded_name, _is_link, _scandir, _tree_order
+from ..i18n import tr
 
 _LOCK = RLock()
 MAX_OVERVIEW_SCAN_ITEMS = 10_000
@@ -45,16 +46,16 @@ def _version(data):
 def _path(root, value, *, create=False):
     # Agent paths are virtual POSIX paths, never host paths.
     if "\\" in value or ":" in value or ".." in value.split("/"):
-        raise ValueError("请使用当前项目内的文档路径，如 /documents/paper.docx。")
+        raise ValueError(tr("请使用当前项目内的文档路径，如 /documents/paper.docx。"))
     path = (root / value.lstrip("/")).resolve()
     if root not in path.parents or path.relative_to(root).parts[0] == "skills":
-        raise ValueError("文档必须位于当前项目目录内。")
+        raise ValueError(tr("文档必须位于当前项目目录内。"))
     if path.suffix.lower() not in FORMATS or (not create and not path.is_file()):
-        raise ValueError("文档不存在或格式不支持；支持 DOCX、TXT、Markdown、LaTeX。")
+        raise ValueError(tr("文档不存在或格式不支持；支持 DOCX、TXT、Markdown、LaTeX。"))
     if create and path.exists():
-        raise ValueError("同名文件已存在，不能覆盖；请读取后续写，或选择新文件名。")
+        raise ValueError(tr("同名文件已存在，不能覆盖；请读取后续写，或选择新文件名。"))
     if not create and path.stat().st_size > MAX_BYTES:
-        raise ValueError("文档超过 50 MB，请按章节拆分。")
+        raise ValueError(tr("文档超过 50 MB，请按章节拆分。"))
     return path
 
 
@@ -76,7 +77,7 @@ def _properties(unit, properties):
         if not value.strip() or len(value) > 120:
             raise ValueError(f"格式属性 {key} 的值无效。")
         if key == "align" and value not in {"left", "center", "right", "justify", "both", "distribute"}:
-            raise ValueError("align 必须为 left/center/right/justify/both/distribute。")
+            raise ValueError(tr("align 必须为 left/center/right/justify/both/distribute。"))
         if key not in {"style", "align", "font"}:
             units = "x|pt|cm|in" if key == "lineSpacing" else "pt|cm|in"
             if not re.fullmatch(rf"\d+(?:\.\d+)?(?:{units})", value):
@@ -96,7 +97,7 @@ def _atomic_save(path, before, output):
             os.link(temporary, path)
         else:
             if path.read_bytes() != before:
-                raise ValueError("文档在处理过程中发生变化，未保存，请重新读取。")
+                raise ValueError(tr("文档在处理过程中发生变化，未保存，请重新读取。"))
             os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -139,9 +140,9 @@ def _revise(root, file_path, version, edits):
     path = _path(root, file_path)
     before = path.read_bytes()
     if _version(before) != version:
-        raise ValueError("文档版本已变化，未保存，请重新 inspect_document。")
+        raise ValueError(tr("文档版本已变化，未保存，请重新 inspect_document。"))
     if not 1 <= len(edits) <= 40:
-        raise ValueError("每批请提交 1–40 处修改。")
+        raise ValueError(tr("每批请提交 1–40 处修改。"))
     docx = path.suffix.lower() == ".docx"
     parsed = parse(before, path.suffix.lower())
     units = {u["id"]: u for u in parsed["units"]}
@@ -156,17 +157,17 @@ def _revise(root, file_path, version, edits):
     for edit in edits:
         unit = units.get(edit.unit_id)
         if not unit or edit.unit_id in seen:
-            raise ValueError("段落/节不存在或重复；同一段落每批只提交一处合并后的修改。")
+            raise ValueError(tr("段落/节不存在或重复；同一段落每批只提交一处合并后的修改。"))
         seen.add(edit.unit_id)
         if not edit.quote and edit.replacement:
-            raise ValueError("替换文字必须提供非空的精确原文 quote。")
+            raise ValueError(tr("替换文字必须提供非空的精确原文 quote。"))
         if not edit.quote and not edit.properties:
-            raise ValueError("修改必须包含原文替换或格式属性。")
+            raise ValueError(tr("修改必须包含原文替换或格式属性。"))
         if edit.quote:
             if unit["text"].count(edit.quote) != 1 or edit.quote == edit.replacement:
-                raise ValueError("原文无法唯一匹配或替换前后相同，未保存。")
+                raise ValueError(tr("原文无法唯一匹配或替换前后相同，未保存。"))
             if docx and any(c in edit.quote + edit.replacement for c in "\r\n\v"):
-                raise ValueError("DOCX 当前只支持段落内替换，不支持跨段拆合或换行替换。")
+                raise ValueError(tr("DOCX 当前只支持段落内替换，不支持跨段拆合或换行替换。"))
             expected[unit["id"]] = unit["text"].replace(edit.quote, edit.replacement, 1)
             if docx:
                 commands.append({"command": "set", "path": unit["path"],
@@ -176,7 +177,7 @@ def _revise(root, file_path, version, edits):
                 replacements.append((start, start + len(edit.quote), edit.replacement))
         if edit.properties:
             if not docx:
-                raise ValueError("字体/段落/页面属性仅用于 DOCX；文本文件请修改对应标记。")
+                raise ValueError(tr("字体/段落/页面属性仅用于 DOCX；文本文件请修改对应标记。"))
             _properties(unit, edit.properties)
             commands.append({"command": "set", "path": unit["path"], "props": edit.properties})
         receipts.append({
@@ -195,14 +196,14 @@ def _revise(root, file_path, version, edits):
             output = working.read_bytes()
             updated = parse(output, ".docx")
             if [u["text"] for u in updated["units"]] != [text for text in expected.values() if text.strip()]:
-                raise ValueError("修改后的正文与预期不符，未保存。")
+                raise ValueError(tr("修改后的正文与预期不符，未保存。"))
             if office("validate", working)["data"]["count"]:
-                raise ValueError("修改后的 Word 未通过 OpenXML 结构校验，未保存。")
+                raise ValueError(tr("修改后的 Word 未通过 OpenXML 结构校验，未保存。"))
             for receipt, edit in zip(receipts, edits):
                 if edit.properties:
                     nodes = office("get", working, units[edit.unit_id]["path"])["data"]["results"]
                     if len(nodes) != 1:
-                        raise ValueError("无法唯一读回修改位置的格式，未保存。")
+                        raise ValueError(tr("无法唯一读回修改位置的格式，未保存。"))
                     receipt["actual_format"] = _verify_format(nodes[0], edit.properties)
     else:
         text, encoding = decode(before)
@@ -211,7 +212,7 @@ def _revise(root, file_path, version, edits):
         output = text.encode(encoding)
         parse(output, path.suffix.lower())
     if output == before:
-        raise ValueError("工具没有产生文件变更，请检查原文和格式参数。")
+        raise ValueError(tr("工具没有产生文件变更，请检查原文和格式参数。"))
     _atomic_save(path, before, output)
     return {"saved": True, "path": "/" + path.relative_to(root).as_posix(),
             "version": _version(output), "changes": receipts,
@@ -229,17 +230,17 @@ def document_tools(files_root):
         """快速概览项目目录树、各子目录文件数量与格式分布（不读取文件内容）。了解项目整体结构时优先调用一次此工具。"""
         try:
             if "\\" in path or ":" in path or "\0" in path or ".." in path.split("/"):
-                raise ValueError("请使用当前项目内的虚拟 POSIX 目录路径，如 /可用文献。")
+                raise ValueError(tr("请使用当前项目内的虚拟 POSIX 目录路径，如 /可用文献。"))
             directory = root
             for part in filter(lambda p: p not in {"", "."}, path.split("/")):
                 if _excluded_name(part.rstrip(" .")):
-                    raise ValueError("不能概览 skills、隐藏目录或被忽略的目录。")
+                    raise ValueError(tr("不能概览 skills、隐藏目录或被忽略的目录。"))
                 directory /= part
                 if _is_link(directory.stat(follow_symlinks=False)):
-                    raise ValueError("不能概览符号链接或 junction 目录。")
+                    raise ValueError(tr("不能概览符号链接或 junction 目录。"))
             directory = directory.resolve()
             if not directory.is_relative_to(root) or not directory.is_dir():
-                raise ValueError("目录必须位于当前项目工作区内。")
+                raise ValueError(tr("目录必须位于当前项目工作区内。"))
             max_depth = max(1, min(max_depth, 4))
             max_entries = max(10, min(max_entries, 200))
             totals = {"files": 0, "dirs": 0, "bytes": 0, "extensions": Counter()}
@@ -324,7 +325,7 @@ def document_tools(files_root):
                 data = path.read_bytes()
                 parsed = parse(data, path.suffix.lower(), allow_empty=True)
                 if start < 0 or not 1 <= limit <= 100:
-                    raise ValueError("start 必须非负，limit 必须在 1–100。")
+                    raise ValueError(tr("start 必须非负，limit 必须在 1–100。"))
                 sections = []
                 if path.suffix.lower() == ".docx":
                     with tempfile.TemporaryDirectory(prefix="firefly-inspect-") as folder:

@@ -11,6 +11,7 @@ from .chat_network import ChatMemoryNetwork
 from .code_ledger import CODE_MEMORY_KINDS, GuardrailLockedError, open_code_ledger
 from .middleware import render_writing_brief
 from .writing_ledger import CharterLockedError, open_writing_ledger
+from ..i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -130,7 +131,7 @@ def writing_memory_tools(data_root: Path, project_id: str) -> list:
         def manage(ledger):
             if action == "resolve":
                 if gap_id is None:
-                    raise ValueError("关闭待补项需要 gap_id。")
+                    raise ValueError(tr("关闭待补项需要 gap_id。"))
                 return {"gap": ledger.resolve_open_gap(gap_id)}
             return {"gap": ledger.add_open_gap(section_key, gap_type, description, source_ref=source_ref)}
         return _run(factory, manage)

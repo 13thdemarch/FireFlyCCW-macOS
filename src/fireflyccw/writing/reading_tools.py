@@ -12,6 +12,7 @@ from langchain_core.tools import tool
 from fireflyccw.memory.writing_ledger import open_writing_ledger
 
 from .reading_store import open_reading_store
+from ..i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +103,7 @@ def reading_tools(data_root: Path, project_id: str, *, on_change=None) -> list:
         def promote(store):
             note = store.get_paper_note(paper_key)
             if note is None:
-                raise ValueError("指定 paper_key 的文献卡不存在。")
+                raise ValueError(tr("指定 paper_key 的文献卡不存在。"))
             with closing(open_writing_ledger(data_root, project_id)) as ledger:
                 if target_type == "term":
                     item = ledger.upsert_term(
