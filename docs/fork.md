@@ -17,6 +17,9 @@ versioning, the update feed and local builds.
   `scripts/check_i18n.py` is the gate. See [i18n.md](i18n.md).
 - **Fork update feed.** `src/fireflyccw/updater.py` points at the fork's
   releases by default (`13thdemarch/FireFlyCCW-macOS`) instead of upstream.
+- **README language.** `README.md` is English and `README-CN.md` is the
+  upstream Chinese text; both start with a note that this checkout is the macOS
+  fork. Keep them in sync when features change.
 - **Windows packaging** still follows upstream. A fork release of the Windows
   artifacts must pass `--release-base-url` to `scripts/build_windows_release.py`;
   the script's default still points at upstream.

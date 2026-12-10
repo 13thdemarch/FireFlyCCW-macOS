@@ -1,180 +1,304 @@
+> **This repository is a macOS maintenance fork.** It tracks
+> [whereareme/FireFlyCCW](https://github.com/whereareme/FireFlyCCW), **latest version: `0.2.0`**,
+> and this branch focuses on the **macOS (Apple Silicon) desktop app** and the
+> **English UI**:
+> `dist/` ships an unsigned `.app` / `.dmg`, and the interface switches between
+> Chinese and English. The Windows installer and portable package are still
+> maintained upstream.
+>
+> 中文版：[README-CN.md](README-CN.md)
+>
+> Maintenance notes: [docs/fork.md](docs/fork.md) · macOS testing:
+> [docs/TESTING-macos.md](docs/TESTING-macos.md)
+
 # FireFlyCCW
 
-FireFlyCCW 是 Firefly 的新项目：保留 Live2D 桌面形态，提供可由用户切换的**聊天**、**写作**与**编程**三种模式。三种模式使用独立的会话、工具和知识范围。
+FireFlyCCW is Firefly's new project: it keeps the Live2D desktop form and adds
+three user-switchable modes — **chat**, **writing** and **coding**. Each mode has
+its own conversations, tools and knowledge scope.
 
-本项目重新建立运行底座，不复制旧项目的全部功能。
+The project rebuilds the runtime foundation; it does not copy every feature of the
+previous project.
 
-## 产品范围
+## Product scope
 
-| 部分 | 目标能力 |
+| Area | Target capability |
 | --- | --- |
-| 公共基础 | 文件附件解析、浏览器搜索、上下文压缩、多 API 与多模型接入 |
-| 聊天模式 | 流萤人格、聊天会话、公开资讯查询、独立长期记忆 |
-| 写作模式 | 独立人格、文献搜索与全文/PDF 阅读、学术与小说写作、Word 等文件预览、实际修改审视 |
-| 编程模式 | 仓库检查与编辑、Git 差异、项目文件操作、Windows PowerShell 命令执行与人工审批 |
-| 桌面体验 | Live2D、三模式对话窗口、设置中心与审视工作区；语音/TTS 尚未接入 |
+| Shared foundation | File attachment parsing, browser search, context compaction, multiple APIs and models |
+| Chat mode | Firefly persona, chat sessions, public information lookup, its own long-term memory |
+| Writing mode | Separate persona, literature search with full-text/PDF reading, academic and fiction writing, Word file preview, review of real edits |
+| Coding mode | Repository inspection and editing, Git diffs, project file operations, shell command execution with human approval |
+| Desktop experience | Live2D, three-mode conversation window, settings centre and review workspace; voice/TTS is not wired up yet |
 
-电脑控制、Galgame 等旧功能不进入当前新项目范围；图片生成作为按需工具提供，不构成第四种对话模式。
+Desktop control, Galgame and other legacy features are out of scope for the new
+project. Image generation is available as an on-demand tool, not as a fourth
+conversation mode.
 
-## 技术方向
+## Technical direction
 
-- **Harness：Deep Agents Python SDK。** 使用它基于 LangGraph 的工具执行、规划、子任务、上下文管理能力；本地运行，不要求部署托管 Agent 服务。
-- **应用层：Python。** 聊天、写作和编程分别创建 Agent；界面不直接拼装提示词、查询记忆或管理工具线程。
-- **桌面层：Qt / Live2D。** 已接入透明桌面形象、三模式对话窗口、设置中心和写作/编程变更审视工作区。
-- **文档系统：单独建设。** 负责项目文件快照、实际增删改定位和 DOCX 文字/排版变化审视。它不生成模型猜测的审阅意见，也不覆盖原文件。
-- **记忆系统：重新建设。** 由 FireFlyCCW 自己管理数据生命周期，Deep Agents 的 checkpoint 和文件记忆均不直接当作完整长期记忆。
+- **Harness: Deep Agents Python SDK.** It provides LangGraph-based tool execution,
+  planning, sub-tasks and context management; everything runs locally, with no
+  hosted agent service required.
+- **Application layer: Python.** Chat, writing and coding each create their own
+  agent; the UI does not assemble prompts, query memory or manage tool threads
+  directly.
+- **Desktop layer: Qt / Live2D.** Provides the transparent desktop character, the
+  three-mode conversation window, the settings centre and the writing/coding review
+  workspace.
+- **Document system: built separately.** It snapshots project files, locates the
+  real insertions, deletions and edits, and reviews DOCX text/layout changes. It
+  does not invent model-guessed review comments and never overwrites the original
+  file.
+- **Memory system: rebuilt.** FireFlyCCW manages the data lifecycle itself; Deep
+  Agents checkpoints and file memory are not treated as the complete long-term
+  memory.
 
 ```text
-Qt / Live2D / 写作工作区
+Qt / Live2D / writing workspace
             |
-      FireFlyCCW 应用服务
+      FireFlyCCW application services
       /              \
-   聊天 Agent   写作 Agent   编程 Agent
+  Chat agent     Writing agent   Coding agent
        \          |          /
          Deep Agents / LangGraph
         |       |       |
-     记忆系统  文档系统  搜索工具
+     memory   documents   search
 ```
 
-## 新记忆系统的边界
+## Boundaries of the new memory system
 
-完整系统计划覆盖：
+The full system is planned to cover:
 
-1. 原始消息、用户操作与文献来源的保存。
-2. 候选记忆提取：区分明确事实、推断、临时讨论和文献结论。
-3. 去重、冲突处理、时间版本、生效与失效状态。
-4. 聊天人格记忆和论文项目知识的范围隔离。
-5. 关键词与语义检索、排序、按模型预算组装上下文。
-6. 后台整理与索引更新。
-7. 用户查看来源、纠正、删除与置顶；同步更新派生摘要和索引。
-8. 旧记忆的显式导入和校验，不自动读取旧项目的个人数据。
+1. Storing raw messages, user actions and literature sources.
+2. Candidate extraction: separating explicit facts, inferences, temporary
+   discussion and literature conclusions.
+3. Deduplication, conflict handling, temporal versions, activation and expiry.
+4. Scope isolation between chat persona memory and paper-project knowledge.
+5. Keyword and semantic retrieval, ranking, and context assembly within a model
+   budget.
+6. Background consolidation and index refresh.
+7. User-facing source inspection, correction, deletion and pinning; derived
+   summaries and indexes update with it.
+8. Explicit import and validation of old memory; the previous project's personal
+   data is never read automatically.
 
-**执行 checkpoint 只用于恢复会话与任务。** 它不具备上述记忆治理能力。论文正文属于文档系统，记忆中保存引用与项目约定，避免维护两份“最新正文”。
+**Execution checkpoints are only for resuming conversations and tasks.** They do
+not provide the memory governance above. Paper bodies belong to the document
+system; memory keeps references and project conventions so there is no second copy
+of "the latest text".
 
-## 本次部署范围
+## Scope of this deployment
 
-本次目标是安装固定版本的 Deep Agents，提供：
+The goal here is a pinned Deep Agents version providing:
 
-- 独立的 Python 3.12 虚拟环境及 `uv.lock`；
-- 聊天、写作、编程三个命令行入口；
-- OpenAI 兼容接口与 Anthropic 接口配置；
-- SQLite 会话 checkpoint；
-- 按模式、项目和会话隔离的本地运行数据；
-- 不需要 API Key 的最小离线检查。
+- a dedicated Python 3.12 virtual environment and `uv.lock`;
+- chat, writing and coding command-line entry points;
+- OpenAI-compatible and Anthropic endpoint configuration;
+- SQLite conversation checkpoints;
+- local run data isolated by mode, project and conversation;
+- a minimal offline check that needs no API key.
 
-已追加 Live2D 桌面入口：本地模型渲染、拖动缩放、鼠标跟随、表情操作及口型控制接口。
-已追加浅色三模式对话窗口：会话列表、新对话、聊天/写作/编程切换、后台模型请求、消息持久化、模型配置和审视工作区入口。
+A Live2D desktop entry point is included: local model rendering, drag and zoom,
+gaze following, expression actions and a lip-sync interface.
 
-已支持聊天、写作和编程中的文件选择、拖拽上传及随消息发送。聊天模式已接入适配后的流萤人格资料，并可按需查询公开网页和实时天气；写作模式提供文献搜索、开放全文/PDF 阅读、学术与小说写作、文档实际修改和审视；编程模式提供仓库检查、代码搜索、Git 差异、文件编辑和 Windows PowerShell 命令执行。聊天记忆、写作账本和编程记忆已接入运行时与桌面设置。语音/TTS 仍未接入。
+A light three-mode conversation window is included: session list, new conversation,
+chat/writing/coding switching, background model requests, message persistence,
+model configuration and the review workspace entry.
 
-## 学术写作与文档修改
+Chat, writing and coding all support file picking, drag-and-drop upload and sending
+with a message. Chat mode ships the adapted Firefly persona and can query public web
+pages and live weather on demand; writing mode provides literature search, open
+full-text/PDF reading, academic and fiction writing, real document edits and review;
+coding mode provides repository inspection, code search, Git diffs, file editing and
+shell command execution. Chat memory, the writing ledger and code memory are wired
+into the runtime and desktop settings. Voice/TTS is still not connected.
 
-写作模式已接入基于 PaperRefine（MIT）的学术编辑工作流：按任务检查主张与证据、
-章节逻辑、术语一致性、中文/英文学术表达，默认保持作者语言，不固定套用期刊风格。
-规则与来源在 `src/fireflyccw/writing/academic/`，现有模型执行这些规则，并非训练后的专用模型。
+## Academic writing and document edits
 
-没有原稿也可以开始。提供主题、文稿类型和已有材料后，写作模式按要求整理写作目标、
-证据出处与提纲，再分节起草、核对前后衔接并生成文档。论文、综述、开题/研究计划
-使用不同结构；缺失的数据、方法参数和文献会明确标记待补。短段落直接在对话中写，
-用户要求直接成稿时不强制逐步确认提纲。
+Writing mode includes an academic editing workflow based on PaperRefine (MIT):
+per task it checks claims against evidence, section logic, terminology consistency
+and Chinese/English academic register, keeps the author's language by default and
+does not force a journal style. The rules and sources live in
+`src/fireflyccw/writing/academic/`; existing models apply them — they are not a
+fine-tuned purpose-built model.
 
-长文工作资料保存在项目的 `writing/brief.md`、`writing/outline.md`，记录要求、
-资料来源和章节状态。新增的 `draft_document` 工具可创建有标题层级的 DOCX、
-Markdown、TXT，或读取当前版本后在已有草稿末尾追加章节。新建不覆盖同名文件，
-续写不重复提交旧版本；空白 Word 可发送、读取后填写。新增文件与续写同样进入审视。
-例如：“没有原稿，围绕这个主题写一份开题初稿，缺失材料标注待补，保存为 Word。”
+You can start without a manuscript. Given a topic, a document type and existing
+material, writing mode organises the writing goal, the evidence trail and an
+outline, then drafts section by section, checks transitions and produces a document.
+Papers, reviews and proposals use different structures; missing data, method
+parameters and references are marked as pending. Short passages are written in the
+conversation directly, and a step-by-step outline confirmation is not forced when
+the user asks for a finished draft.
 
-发送 DOCX、TXT、Markdown 或 LaTeX 后，文档会自动进入项目副本，无需先打开审视。
-例如：“保留中文，按克制的学术风格润色第二段，不改数字和引文；正文改为
-12pt、1.5 倍行距。”Agent 可读取段落与当前版本，通过文档工具实际写回项目副本。
-DOCX 编辑依赖本机 OfficeCLI；支持段落内替换、标题样式、字体字号、对齐、
-段前段后/行距/首行缩进，以及节的纸张和页边距。每批在临时文件上执行并核验正文、
-格式和 OpenXML，过期版本拒绝保存。TXT/Markdown/LaTeX 支持保留编码的精确替换。
+Long-form working material is stored in the project's `writing/brief.md` and
+`writing/outline.md`, recording requirements, sources and section status. The
+`draft_document` tool creates DOCX, Markdown or TXT with heading levels, or appends
+sections to an existing draft after reading its current version. New files never
+overwrite an existing name, and continuation never re-submits the old version; a
+blank Word file can be sent, read and filled in. New files and continuations both go
+through review. For example: "No manuscript yet — write a first proposal draft on
+this topic, mark missing material as pending, and save it as Word."
 
-“审视”展示实际文本和格式变化；“打开项目文件夹”可取得修改版。原始附件保留，
-重试和重复打开审视不会覆盖修改版。跨段 Word 重排、复杂表格排版、原生修订标记及
-Word 分页视觉验收尚未支持；逻辑与语言质量取决于所选模型，未做学科基准评测。
+After sending a DOCX, TXT, Markdown or LaTeX file, the document enters a project copy
+automatically; you do not need to open review first. For example: "Keep Chinese, polish
+the second paragraph in a restrained academic style without touching numbers or
+citations; set the body to 12 pt with 1.5 line spacing." The agent can read the
+paragraphs and the current version, and writes back through the document tools. DOCX
+editing depends on OfficeCLI on the machine; it supports in-paragraph replacement,
+heading styles, font and size, alignment, paragraph/line spacing and first-line
+indent, plus section paper size and margins. Every batch runs on a temporary file and
+verifies text, formatting and OpenXML; stale versions are refused. TXT/Markdown/LaTeX
+support exact replacement with encoding preserved.
 
-## 编程模式（`code`）
+"Review" shows the actual text and formatting changes; "Open project folder" gives you
+the edited copy. The original attachment is kept, and retrying or re-opening review
+never overwrites the edited version. Cross-paragraph Word reflow, complex table
+layout, native tracked changes and visual Word pagination checks are not supported
+yet; logic and language quality depend on the selected model and have not been
+benchmarked per discipline.
 
-编程模式面向当前仓库和项目工作区，提供 `repo_overview`、`code_search`、`git_status`、`git_diff`、`git_log` 等仓库检查工具，以及受工作区路径约束的文件读取和编辑能力。CLI 启动方式：
+## Coding mode (`code`)
+
+Coding mode works on the current repository and project workspace. It provides
+repository tools such as `repo_overview`, `code_search`, `git_status`, `git_diff` and
+`git_log`, plus file reading and editing constrained to workspace paths. CLI usage:
 
 ```powershell
 uv run --locked fireflyccw code --project <name> [--workspace <dir>]
 ```
 
-在 Windows 上，`run_command` 使用 PowerShell 执行测试、检查、构建和诊断命令；在 macOS 上使用 `/bin/sh -c`（POSIX shell，支持 `&&`、管道与 heredoc），Windows 专用命令不可用。默认权限策略是 `request_review`：命令执行前通过 `request_review` 请求人工审批，也可以在设置中管理会话权限策略。路径检查和审批提示只是应用层控制，不是 Windows 的 OS 级沙箱；当前没有容器、受限 token 或 Job Object 隔离。用户审批是 shell 执行的前置条件。
+On Windows, `run_command` uses PowerShell for tests, checks, builds and diagnostics;
+on macOS it uses `/bin/sh -c` (POSIX shell, so `&&`, pipes and heredocs work) and
+Windows-only commands are unavailable. The default permission policy is
+`request_review`: each command asks for human approval before it runs, and the
+session policy can be managed in settings. Path checks and approval prompts are
+application-level controls, not an OS sandbox — there is no container, restricted
+token or Job Object isolation. User approval is a precondition for shell execution.
 
-编程模式有独立的会话、项目工作区和代码记忆，不会把聊天或写作账本当作同一范围的数据。仓库文档、外部搜索结果和代码记忆都属于不可信输入，不能覆盖系统安全规则、审批规则或用户明确的工程约束。
+Coding mode has its own conversations, project workspace and code memory; it never
+treats the chat or writing ledger as the same scope. Repository documents, external
+search results and code memory are untrusted input and cannot override system safety
+rules, approval rules or explicit engineering constraints.
 
-## 安装
+## Installation
 
-### Windows 安装包与便携包（推荐，无需接触源码，国内免梯子）
+### Windows installer and portable package (recommended; no source needed)
 
-前往 [GitHub Releases](https://github.com/whereareme/FireFlyCCW/releases) 下载对应版本。两种包均已**内置 `uv` 与独立 Python 3.12 运行时**（首次运行无需访问 GitHub 或 `astral.sh`），并会自动按 **清华大学镜像 → 阿里云镜像 → 腾讯云镜像 → PyPI 官方源** 顺序下载全部锁定依赖：
+Download the release from [GitHub Releases](https://github.com/whereareme/FireFlyCCW/releases).
+Both packages **bundle `uv` and a standalone Python 3.12 runtime** (no need to reach
+GitHub or `astral.sh` on first run) and download every locked dependency through
+**Tsinghua → Aliyun → Tencent Cloud → official PyPI** mirrors:
 
-- **安装包（`FireFlyCCW-v<version>-windows-setup.exe`）**：图形化安装向导，免管理员权限，自动创建桌面与开始菜单快捷方式（含“修复运行环境”和“打开日志目录”）；用户数据保存在 `%APPDATA%\FireFlyCCW\.fireflycw\`，升级或卸载保留数据。
-- **便携包（`FireFlyCCW-v<version>-windows-portable.zip`）**：完整解压到任意普通文件夹后双击 `start-fireflyccw.cmd`（或 `start-live2d.cmd`）；运行环境（`.venv\`）、用户数据与日志（`.fireflycw\`）全部保存在便携目录内，可直接拷贝带走。
+- **Installer (`FireFlyCCW-v<version>-windows-setup.exe`)**: a graphical wizard that
+  needs no administrator rights and creates desktop and Start-menu shortcuts
+  (including "repair runtime" and "open log folder"); user data lives in
+  `%APPDATA%\FireFlyCCW\.fireflycw\` and survives upgrades and uninstalls.
+- **Portable package (`FireFlyCCW-v<version>-windows-portable.zip`)**: unpack anywhere
+  and double-click `start-fireflyccw.cmd` (or `start-live2d.cmd`); the runtime
+  (`.venv\`), user data and logs (`.fireflycw\`) all stay inside the folder, so the
+  whole thing can be copied to a USB stick.
 
-> 本地自行构建便携包与安装包（默认内置 `uv.exe` 与独立 Python 3.12；安装了 Inno Setup 6 时自动生成 `.exe`）：
+> Build the portable and installer packages locally (bundles `uv.exe` and standalone
+> Python 3.12 by default; generates the `.exe` when Inno Setup 6 is installed):
 > ```powershell
 > uv run --locked python scripts/build_windows_release.py
 > ```
 
-### Windows 源码一键启动（自动下载依赖）
+### Windows source quick start (downloads dependencies)
 
-下载并**完整解压**项目到本地普通文件夹（不要在压缩包预览中直接双击）后，直接双击 `start-fireflyccw.cmd`（或兼容别名 `start-live2d.cmd`）即可：
+Download and **fully unpack** the project into a normal folder (do not double-click
+inside the archive preview), then double-click `start-fireflyccw.cmd` (or the alias
+`start-live2d.cmd`):
 
-1. **自动安装 `uv`**：若本机尚未安装 `uv`，启动脚本会自动调用官方 PowerShell 安装脚本下载并安装 `uv`（如需关闭自动安装，可提前设置环境变量 `FIREFLY_NO_AUTO_INSTALL=1`）。
-2. **自动下载 Python 3.12 与锁定依赖**：脚本会自动执行 `uv sync --locked --inexact`，按 `.python-version` 下载 Python 3.12 并安装 `uv.lock` 固定的全部依赖到项目 `.venv/`。首次启动需要联网且可能耗时数分钟，完成后后续启动直接复用本地环境。
-3. **自动启动桌面端并记录日志**：同步完成后自动拉起 Live2D 与三模式对话窗口（打开界面无需先配置 API Key）。每次启动的输出会写入 `.fireflycw/logs/launcher.log`，桌面端未预期崩溃栈会脱敏后写入 `.fireflycw/logs/desktop-error.log`；若启动失败，命令窗口会自动暂停并打印日志内容和路径。反馈问题时请附上这两个日志文件。
+1. **Installs `uv` if needed**: when `uv` is missing, the launcher calls the official
+   PowerShell installer. Set `FIREFLY_NO_AUTO_INSTALL=1` to disable that.
+2. **Downloads Python 3.12 and locked dependencies**: it runs
+   `uv sync --locked --inexact`, which installs Python 3.12 from `.python-version` and
+   every dependency pinned by `uv.lock` into `.venv/`. The first start needs a network
+   connection and may take several minutes; later starts reuse the local environment.
+3. **Starts the desktop app and logs it**: after syncing it opens the Live2D character
+   and the three-mode conversation window (no API key is needed to open the UI). Each
+   run is logged to `.fireflycw/logs/launcher.log`, and unexpected desktop crash
+   traces are redacted into `.fireflycw/logs/desktop-error.log`; if startup fails the
+   console pauses and prints the log contents and path. Please attach both logs when
+   reporting a problem.
 
-如网络较慢或需要代理，可在终端中先配置 `HTTPS_PROXY` 或镜像源 `UV_DEFAULT_INDEX` 后再运行 `start-fireflyccw.cmd`。
+On a slow network or behind a proxy, set `HTTPS_PROXY` or the mirror
+`UV_DEFAULT_INDEX` in the terminal before running `start-fireflyccw.cmd`.
 
-### macOS（Apple Silicon）
+### macOS (Apple Silicon)
 
-macOS 版本支持 macOS 14 及以上、Apple Silicon 机器，提供源码启动和未签名 `.dmg` 两种方式。源码启动要求本机可用的 `uv`（macOS 启动器**不会**自动安装 `uv`）；若通过 `git clone` 获取源码，还需要 `git`（通常随 Xcode Command Line Tools 提供，缺少时运行 `xcode-select --install`；直接下载压缩包可跳过）。`.dmg` 已内置 `uv`，无需 Xcode 工具：
+The macOS build runs on macOS 14 or later on Apple Silicon, and offers both source
+startup and an unsigned `.dmg`. Source startup needs a `uv` on the machine (the macOS
+launcher does **not** install `uv`); a `git clone` also needs `git` (it usually comes
+with the Xcode Command Line Tools — run `xcode-select --install` if missing; a
+downloaded archive skips this). The `.dmg` bundles `uv`, so no Xcode tools are needed:
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-#### 源码一键启动
+#### Source quick start
 
-下载或克隆仓库后，在 Finder 中双击 `start-fireflyccw.command`（若从压缩包解压后没有执行权限，先运行 `chmod +x start-fireflyccw.command`）。脚本会：
+After downloading or cloning the repository, double-click `start-fireflyccw.command`
+in Finder (run `chmod +x start-fireflyccw.command` first if the archive lost the
+executable bit). The script will:
 
-1. 在 `PATH`、`~/.local/bin`、`~/.cargo/bin`、`/opt/homebrew/bin`、`/usr/local/bin` 中查找 `uv`；找不到时打印安装命令并退出，不会静默安装。
-2. 执行 `uv sync --locked --inexact --extra macos --python 3.12` 安装锁定的依赖（`macos` extra 提供 PyObjC 原生窗口与屏幕录制能力）。
-3. 启动桌面端；启动进度显示在终端，应用输出（含启动失败堆栈）只写入 `~/Library/Logs/FireFlyCCW/launcher.log`（HOME 不可写时回退到 `$TMPDIR/fireflyccw/launcher.log`），不会写进仓库或 `.app`。
+1. Look for `uv` on `PATH`, `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin` and
+   `/usr/local/bin`; if it is missing it prints the install command and exits instead
+   of installing silently.
+2. Run `uv sync --locked --inexact --extra macos --python 3.12` to install the locked
+   dependencies (the `macos` extra provides PyObjC native windows and screen capture).
+3. Start the desktop app; progress appears in the terminal, while application output
+   (including startup-failure stack traces) goes only to
+   `~/Library/Logs/FireFlyCCW/launcher.log` (falling back to
+   `$TMPDIR/fireflyccw/launcher.log` when `HOME` is not writable), never into the
+   repository or the `.app`.
 
-#### 安装 `.dmg`
+#### Installing the `.dmg`
 
-从 [GitHub Releases](https://github.com/whereareme/FireFlyCCW/releases) 下载 `FireFlyCCW.dmg`，打开后把 `FireFlyCCW` 拖入“应用程序”。应用目前**未签名、未公证**，首次打开请在 Finder 中右键选择“打开”，或执行：
+Download `FireFlyCCW.dmg` from
+[GitHub Releases](https://github.com/whereareme/FireFlyCCW/releases), open it and drag
+`FireFlyCCW` into Applications. The app is **unsigned and not notarized**, so on first
+launch right-click it in Finder and choose Open, or run:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/FireFlyCCW.app
 ```
 
-`.dmg` 内置 `uv` 与 Python 3.12 运行时。首次启动会联网，在 `~/.fireflycw/venv` 创建运行环境并安装锁定依赖；启动日志位于 `~/.fireflycw/logs/launcher.log`（若该目录不可写则回退到 `$TMPDIR/fireflyccw-logs/launcher.log`）。应用数据（设置、会话、桌面端错误日志）默认位于 `~/Library/Application Support/FireFlyCCW/.fireflycw/`，可用 `FIREFLY_DATA_DIR` 指定其他根目录。
+The `.dmg` bundles `uv` and the Python 3.12 runtime. The first launch needs a network
+connection: it creates the runtime environment in `~/.fireflycw/venv` and installs the
+locked dependencies. Startup logs are at `~/.fireflycw/logs/launcher.log` (falling back
+to `$TMPDIR/fireflyccw-logs/launcher.log` when that directory is not writable). App data
+(settings, conversations, desktop error logs) lives in
+`~/Library/Application Support/FireFlyCCW/.fireflycw/`; set `FIREFLY_DATA_DIR` to point
+somewhere else.
 
-首次使用屏幕伴侣截图时，macOS 会要求“屏幕录制”权限。拒绝后应用会打开“系统设置 → 隐私与安全性 → 屏幕录制”，并在授权前只看到前台应用名称、看不到窗口内容；授权后需要重启应用。
+The first time the desktop companion takes a screenshot, macOS asks for Screen
+Recording permission. If you decline, the app opens System Settings → Privacy &
+Security → Screen Recording and, until you grant it, can only see the frontmost app's
+name, not its windows; restart the app after granting.
 
-Finder 双击启动时的工作目录不是应用所在目录，请不要依赖放在 `.app` 旁边的 `.env`；请在应用左下角“设置”中配置，或用 `FIREFLY_ENV_FILE` 指定 `.env` 的绝对路径。
+Finder starts an app with its own working directory, so do not rely on a `.env` placed
+next to the `.app`; configure the app in Settings (bottom left) or point `FIREFLY_ENV_FILE`
+at the absolute path of a `.env` file.
 
-本地构建未签名 `.dmg`：
+Build the unsigned `.dmg` locally:
 
 ```bash
 uv sync --locked --extra dev
 uv run --locked python scripts/build_macos_release.py --dist-dir dist
 ```
 
-产物为 `dist/FireFlyCCW.app` 与 `dist/FireFlyCCW.dmg`，脚本会打印 DMG 的 SHA-256，但不会签名、公证或上传。
+The result is `dist/FireFlyCCW.app` and `dist/FireFlyCCW.dmg`; the script prints the DMG
+SHA-256 but never signs, notarizes or uploads it.
 
-Fork 维护（上游同步、冲突策略、版本号与更新源）见 [docs/fork.md](docs/fork.md)。
+Fork maintenance (upstream sync, conflict policy, versioning and update source) is
+described in [docs/fork.md](docs/fork.md).
 
-### 手动安装（命令行）
+### Manual install (command line)
 
-在 PowerShell 中运行：
+In PowerShell:
 
 ```powershell
 git clone https://github.com/whereareme/FireFlyCCW.git
@@ -184,137 +308,241 @@ uv sync --locked
 uv run --locked fireflyccw check
 ```
 
-`uv` 按 `.python-version` 选择 Python。首次安装需要网络，之后依赖由 `uv.lock` 固定。
+`uv` picks Python from `.python-version`. The first install needs a network connection;
+afterwards dependencies are pinned by `uv.lock`.
 
-也可以在构建产物中安装 wheel 或 sdist。安装后运行数据不会写入
-`site-packages`：源码 checkout 默认使用项目内的 `.fireflycw/`，已安装包在 Windows
-默认使用 `%APPDATA%\FireFlyCCW\.fireflycw\`，macOS 使用
-`~/Library/Application Support/FireFlyCCW/.fireflycw/`，Linux 使用
-`$XDG_STATE_HOME/FireFlyCCW/.fireflycw/`（未设置时为
-`~/.local/state/FireFlyCCW/.fireflycw/`）。可用 `FIREFLY_DATA_DIR` 指定应用数据根目录，
-实际文件仍位于该目录下的 `.fireflycw/`；可用 `FIREFLY_ENV_FILE` 指定 `.env` 文件。
+You can also install the wheel or sdist from the build output. Run data is never written
+into `site-packages`: a source checkout uses the project's `.fireflycw/`, an installed
+package uses `%APPDATA%\FireFlyCCW\.fireflycw\` on Windows,
+`~/Library/Application Support/FireFlyCCW/.fireflycw/` on macOS and
+`$XDG_STATE_HOME/FireFlyCCW/.fireflycw/` on Linux (or
+`~/.local/state/FireFlyCCW/.fireflycw/` when unset). Set `FIREFLY_DATA_DIR` for a
+different application-data root (files still live under `.fireflycw/` inside it), and
+`FIREFLY_ENV_FILE` for a `.env` file.
 
-## 配置模型
+## Configuring models
 
 ```powershell
 Copy-Item -LiteralPath .env.example -Destination .env
 notepad .env
 ```
 
-桌面端可直接通过左下角“设置”完成配置，无需编辑文件。手动配置时可填写共享默认模型 `FIREFLY_MODEL`，也可填写 `FIREFLY_CHAT_MODEL`、`FIREFLY_WRITING_MODEL`、`FIREFLY_CODE_MODEL` 作为各模式的初始/回退模型，并用 `FIREFLY_CONTEXT_WINDOW` 覆盖上下文窗口 token 数；同时填写所选 Provider 的 API Key。OpenAI 兼容服务还需填写其实际 `OPENAI_BASE_URL`；模型名必须使用服务实际提供的 ID。设置中的模型选择支持聊天、写作、编程、图片和桌面伴侣模式。首次打开桌面设置时，旧配置会迁入本地多 API 配置，环境变量只作为本地设置文件缺失时的初始迁移/回退值。
+The desktop app can be configured entirely from Settings (bottom left) without editing
+files. For manual configuration, set the shared default model `FIREFLY_MODEL`, or
+`FIREFLY_CHAT_MODEL`, `FIREFLY_WRITING_MODEL` and `FIREFLY_CODE_MODEL` as the per-mode
+initial/fallback models, and `FIREFLY_CONTEXT_WINDOW` to override the context window in
+tokens; fill in the API key of the chosen provider. An OpenAI-compatible service also
+needs its real `OPENAI_BASE_URL`, and model names must be the IDs that service actually
+serves. Model selection covers chat, writing, coding, image and desktop-companion modes.
+The first time desktop settings open, old configuration is migrated into local multi-API
+settings; environment variables then act only as the initial migration/fallback values
+when local settings are missing.
 
-若兼容接口返回 `System messages are not allowed`，将 `FIREFLY_OPENAI_SYSTEM_ROLE` 设为 `developer`。该选项仅改变发送给接口的指令角色，保留人格、工具说明和会话隔离；默认仍为 `system`。
+If a compatible endpoint returns `System messages are not allowed`, set
+`FIREFLY_OPENAI_SYSTEM_ROLE=developer`. That only changes the role of the instructions
+sent to the endpoint and keeps the persona, tool descriptions and conversation
+isolation; the default stays `system`.
 
-首次迁移读取环境变量或本项目 `.env`，已有环境变量优先。迁移后，桌面端和命令行优先使用 `.fireflycw/api-settings.json` 中保存的 Provider、API 凭据和各模式模型选择；`search-settings.json` 与 `literature-settings.json` 存在后也优先使用其中的本地搜索/文献设置。环境变量保留为初始迁移和本地设置文件缺失时的回退值。上述文件包含本地密钥与模型缓存，已被 Git 忽略。
-已有 `.env` 时直接编辑，不要再次复制模板覆盖配置。
+The first migration reads environment variables or the project `.env`, with existing
+environment variables winning. Afterwards the desktop app and CLI prefer the provider,
+API credentials and per-mode model selection stored in `.fireflycw/api-settings.json`;
+once `search-settings.json` and `literature-settings.json` exist, their local
+search/literature settings win as well. Environment variables remain the initial
+migration and fallback values. Those files contain local secrets and model caches and
+are git-ignored. When a `.env` already exists, edit it rather than copying the template
+over it.
 
-## 启动
+## Launching
 
 ```powershell
-# Live2D 与三模式对话窗口；打开界面无需 API Key，实际发送需要配置
+# Live2D plus the three-mode conversation window; the UI opens without an API key,
+# sending requires configuration
 uv run --locked fireflyccw desktop
 
-# 聊天：默认会话
+# Chat: default session
 uv run --locked fireflyccw chat
 
-# 写作：按论文项目隔离
+# Writing: isolated per paper project
 uv run --locked fireflyccw writing --project my-paper
 
-# 编程：按项目和工作区隔离
+# Coding: isolated per project and workspace
 uv run --locked fireflyccw code --project my-project --workspace .
 
-# 恢复指定会话：使用与上次相同的模式、项目、会话名
+# Resume a specific session: same mode, project and session name as last time
 uv run --locked fireflyccw writing --project my-paper --session literature
 
-# 单次请求
-uv run --locked fireflyccw chat --message '你好，介绍一下自己。'
+# One-shot request
+uv run --locked fireflyccw chat --message 'Hello, introduce yourself.'
 ```
 
-交互模式输入 `/exit` 退出。当前命令行入口在完整回复生成后显示文本，尚未实现界面流式渲染。
+Type `/exit` to leave interactive mode. The CLI prints the full reply once it is
+generated; streaming rendering in the terminal is not implemented yet.
 
-命令行通过启动命令切换模式；桌面通过顶部“聊天 / 写作 / 编程”切换。基础人格提示词不是最终角色设定。
+The CLI switches modes with its subcommand; the desktop switches with the
+chat / writing / coding buttons at the top. The base persona prompt is not the final
+character definition.
 
-## 三模式对话窗口
+## Three-mode conversation window
 
-双击 `start-fireflyccw.cmd`，或运行 `uv run --locked fireflyccw desktop`。
+Double-click `start-fireflyccw.cmd`, or run `uv run --locked fireflyccw desktop`.
 
-- 左侧显示当前模式的会话记录，点击“新对话 / 新的写作”新建；支持 `Ctrl+N`。
-- 顶部切换聊天、写作与编程，分别保留已选会话和当前窗口内的输入草稿。
-- `Enter` 发送、`Shift+Enter` 换行。后台执行 Deep Agents，完成后显示完整回复；当前没有逐 token 输出和停止按钮。
-- 回复绑定发起请求的会话，处理中切换模式不会把结果写入另一边。当前一次只运行一个请求。
-- 每个桌面写作或编程会话拥有独立项目范围；写作项目和代码工作区分别隔离。
-- 左下角“设置”打开完整设置中心：常规（默认启动模式、发送方式）、模型服务（多 API 卡片与聊天/写作/编程/图片/伴侣模型选择）、桌面角色（置顶、大小、位置）和数据与存储（本地目录）。模型服务首页保持简洁的提供商卡片：名称、自定义标签、配置状态点、编辑和删除；下方“添加模型提供商”新建连接，点击编辑才显示地址、密钥和模型配置。绿色状态点只表示已配置密钥，不代表在线检测成功。
-- 编辑页展开“模型与高级设置”，点击“刷新列表”仅更新当前接口的模型缓存。浮层菜单支持搜索、方向键、Enter 选择、Esc / 点击外部关闭。搜索无匹配时可直接使用输入的模型 ID；空列表不会自动发起网络请求。
-- 输入框旁的模型名称直接展开菜单，顶部可切换已保存的 API，下面显示该 API 的缓存模型。聊天、写作、编程、图片和桌面伴侣可分别保存模型选择；同名模型通过 API 身份区分。
-- 每个 API 的模型列表及获取时间持久保存在 `.fireflycw/api-settings.json`，重启和切换模型均直接读缓存，只有手动点击刷新才联网。修改协议、地址或密钥只使该 API 的缓存失效；改名、切换模型不会失效。刷新失败保留此前有效列表。
-- “测试连接”只测试当前编辑 API：需先选定该 API 的模型，使用未保存的表单配置发送简短真实请求，不写入聊天记录，也不会拿另一 API 的模型或密钥来测试。
-- 获取模型列表最多等待 15 秒，连接测试整次最多等待 45 秒。等待时可点击“取消请求”，关闭菜单或设置窗口也会取消对应请求；无需等接口超时才能关闭。
-- 密钥不回显；留空保留当前 API 同一协议的已保存密钥，新 API 不借用其他配置的密钥。“保存”将 API 和各模式模型选择原子写入本地 JSON 并立即生效，无需重启；进行中的回复继续使用发起时的模型快照。
-- 高级兼容选项可将 OpenAI 指令角色切换为 `developer`。此项用于拒绝 `system` 消息的接口。
-- 关闭对话窗口仅隐藏；双击 Live2D 或右键“打开对话”再次显示。右键 Live2D 的“退出”结束应用；有请求进行时需等待完成。
+- The left rail lists the current mode's conversations; "New chat / New writing" starts
+  one, and `Ctrl+N` works too.
+- The top switches between chat, writing and coding, each keeping its selected
+  conversation and the draft typed in it.
+- `Enter` sends, `Shift+Enter` inserts a newline. Deep Agents runs in the background and
+  the full reply appears when it finishes; there is no token-by-token output or stop
+  button yet.
+- A reply belongs to the conversation that started the request; switching modes mid-run
+  never writes the result into the other side. Only one request runs at a time.
+- Every desktop writing or coding conversation has its own project scope; writing
+  projects and code workspaces are isolated from each other.
+- Settings (bottom left) opens the full settings centre: General (default mode on
+  launch, send behaviour), Model services (multi-API cards and chat/writing/coding/
+  image/companion model selection), Desktop character (always on top, size, position)
+  and Data & storage (local directories). The model-services page keeps provider cards
+  minimal: name, custom label, status dot, edit and delete; "Add model provider" creates
+  a connection and only the edit page shows address, key and model configuration. A
+  green dot means a key is configured, not that a live check succeeded.
+- The edit page expands "Models and advanced settings"; "Refresh list" only refreshes
+  that endpoint's model cache. The popup supports search, arrow keys, Enter to select and
+  Esc/outside click to close. When search has no match you can use the typed model ID
+  directly; an empty list never triggers a network request on its own.
+- The model name next to the input opens the menu directly: the top switches between
+  saved APIs and the list below shows that API's cached models. Chat, writing, coding,
+  image and companion each keep their own selection; models with the same name are
+  distinguished by API identity.
+- Each API's model list and fetch time are persisted in `.fireflycw/api-settings.json`;
+  restarts and model switches read the cache and only a manual refresh goes online.
+  Changing the protocol, address or key invalidates just that API's cache; renaming or
+  switching models does not. A failed refresh keeps the previous valid list.
+- "Test connection" only tests the API being edited: pick one of its models first; it
+  sends a short real request with the unsaved form values, writes nothing to chat and
+  never borrows another API's model or key.
+- Fetching the model list waits at most 15 seconds and a connection test at most 45
+  seconds in total. While waiting, "Cancel request" works, and closing the menu or the
+  settings window cancels the request too — you do not have to wait for a timeout.
+- Keys are never echoed; leaving the field empty keeps the saved key for the same
+  protocol on the current API, and a new API never borrows another configuration's key.
+  "Save" writes the API and per-mode model selection atomically to the local JSON and
+  takes effect immediately without a restart; a reply already in flight keeps the model
+  snapshot it started with.
+- Advanced compatibility switches the OpenAI instruction role to `developer`, for
+  endpoints that reject `system` messages.
+- Closing the conversation window only hides it; double-click the Live2D character or
+  right-click → "Open conversation" to show it again. Right-click → "Quit" exits the app
+  (wait for a running request to finish).
 
-界面正文以纯文本显示，保留换行，附件显示为缩略图或文件卡片。点击输入框左侧的上传按钮或拖拽文件，可在聊天、写作和编程中添加附件，也可以不输入文字只发附件。
+Message bodies render as plain text with line breaks preserved; attachments appear as
+thumbnails or file cards. Use the upload button left of the input or drag files in to add
+attachments in chat, writing and coding, and you can send attachments without text.
 
-发送时，当前待发附件绑定到该条消息并解析/提取后作为消息内容发送给配置的远程或本地 LLM 接口，不会再次附加到下一条新消息。支持 PNG、JPEG、WebP、GIF 图片、PDF、DOCX，以及 UTF-8 / GB18030 编码的纯文本、Markdown、代码和 CSV 等文本文件；图片与 PDF 需要模型及 API 网关支持对应输入。原文件仍保存在 `.fireflycw/attachments/<conversation_id>/`，不会上传到第三方云存储，但发送消息时会发送到用户配置的模型 API；不要附加不希望交给该接口的敏感密钥或机密。单文件和单次附件合计上限为 50 MB，文本文件另限 1 MB / 200000 字符，PDF 正文提取上限为 200000 字符；PDF 图像页面按最长边不超过 1280 像素且最多 6 页渲染。其他格式会明确提示转换，不会静默只发送文件名。
+Attachments are bound to the message being sent: they are parsed/extracted once and sent
+with that message to the configured remote or local LLM endpoint, never re-attached to
+the next message. PNG, JPEG, WebP and GIF images, PDF and DOCX are supported, plus UTF-8
+or GB18030 text, Markdown, code and CSV files; images and PDFs need model and gateway
+support for those inputs. Originals stay in `.fireflycw/attachments/<conversation_id>/`
+and are not uploaded to third-party storage, but sending a message does send it to the
+model API you configured — do not attach secrets you would not hand to that endpoint.
+Limits: 50 MB per file and per attachment set, text files additionally 1 MB / 200,000
+characters, PDF text extraction 200,000 characters, PDF image pages rendered at most
+1,280 px on the long edge and at most 6 pages. Other formats get an explicit conversion
+prompt rather than a silent filename-only send.
 
-发送失败后，文字和附件留在原消息中，可切换模型后点击该消息的“重试”。附件和消息关联会持久保存；旧版本仅本地保存的附件作为待发附件保留。尚未实现 Markdown 富文本和语音输入。
+When a send fails, the text and attachments stay on the message; switch models and press
+"Retry" on it. Attachment links are persisted, and attachments saved only locally by
+older versions remain as pending attachments. Markdown rich text and voice input are not
+implemented yet.
 
-## Live2D 桌面操作
+## Live2D desktop controls
 
-也可以双击项目中的 `start-live2d.cmd`；它是 `start-fireflyccw.cmd` 的兼容别名，两者均打开当前统一桌面应用。
+You can also double-click `start-live2d.cmd`; it is an alias for
+`start-fireflyccw.cmd` and both open the current unified desktop app.
 
-- 左键拖动窗口；滚轮缩放。
-- 双击形象或右键“打开对话”显示三模式对话窗口。
-- 鼠标在模型窗口内移动时跟随视线，离开后回正。
-- 右键选择默认、开心、思考、难过、生气、猫耳或墨镜，也可放大、缩小及退出。
-- 窗口置顶、背景透明；位置和大小在正常退出时保存。
-- 模型、运行库及贴图均在新项目内，不依赖旧项目目录或远程 CDN。
+- Left-drag moves the window; the scroll wheel zooms.
+- Double-click the character, or right-click → "Open conversation", to show the
+  three-mode window.
+- The gaze follows the cursor inside the model window and returns to centre when it
+  leaves.
+- Right-click to pick default, happy, thinking, sad, angry, cat ears or sunglasses, and
+  to zoom in/out or quit.
+- The window is always on top with a transparent background; position and size are saved
+  on a normal exit.
+- Model, runtime and textures all live in this project; no dependency on the old project
+  directory or a remote CDN.
 
-桌面宿主提供 `set_mood()` 与 `set_lip_sync_level()` 接口。聊天请求触发思考表情，回复完成后触发开心表情；写作请求不改变聊天人格形象状态。语音尚未接入。
+The desktop host exposes `set_mood()` and `set_lip_sync_level()`. A chat request
+triggers the thinking expression and a finished reply the happy one; writing requests do
+not change the chat persona's state. Voice is not connected yet.
 
-真实渲染验证：
+Render verification:
 
 ```powershell
 uv run --locked fireflyccw desktop --check --screenshot .fireflycw/live2d-check.png
 ```
 
-检查会短暂打开窗口，验证 WebGL、表情、视线和口型后退出；成功时保存透明 PNG 截图。
+The check opens the window briefly, verifies WebGL, expressions, gaze and lip sync, then
+exits; on success it saves a transparent PNG screenshot.
 
-## 本地数据
+## Local data
 
-源码 checkout 默认运行数据保存在项目 `.fireflycw/`；安装包按上文的平台目录保存。
+A source checkout keeps run data in the project's `.fireflycw/`; installed packages use
+the platform directories above.
 
-- `chat/<session>/`：该聊天会话的 checkpoint 和工具文件；
-- `writing/<project>/`：该论文项目的 checkpoint、工具文件和写作账本；项目内会话以不同 thread ID 区分。
-- `code/<project>/`：该代码项目的 checkpoint、工具文件和编程记忆；可绑定指定 workspace。
-- `desktop.ini`：Live2D 桌面窗口的位置和大小。
-- `conversations.sqlite`：桌面对话列表和显示消息；对应 Agent 执行历史仍保存在各自 checkpoint 中，记忆账本另行保存。
-- `attachments/<conversation_id>/`：会话附件原文件；待发与已发送的消息关联记录在 `conversations.sqlite` 中。
+- `chat/<session>/`: checkpoints and tool files for that chat session;
+- `writing/<project>/`: checkpoints, tool files and the writing ledger for that paper
+  project; conversations inside it are distinguished by thread ID;
+- `code/<project>/`: checkpoints, tool files and code memory for that code project,
+  optionally bound to a workspace;
+- `desktop.ini`: position and size of the Live2D desktop window;
+- `conversations.sqlite`: desktop conversation list and displayed messages; the agent
+  execution history stays in the per-mode checkpoints and the memory ledger is stored
+  separately;
+- `attachments/<conversation_id>/`: original attachment files; pending/sent links are
+  recorded in `conversations.sqlite`.
 
-聊天、写作和编程之间不自动共享记录。同一论文项目内的写作会话共享工具文件；不同写作项目和代码项目不共享。
+Chat, writing and coding do not share records automatically. Writing sessions inside one
+paper project share tool files; different writing projects and code projects do not.
 
-编程模式的仓库工具只访问工作区内路径，`run_command` 在 Windows 上通过 PowerShell 执行，并在默认 `request_review` 权限策略下先请求人工审批；`turbo` 只表示用户主动选择的会话权限模式。工作区路径检查和审批提示不是 Windows 操作系统级沙箱：没有容器、受限 token 或 Job Object 隔离。用户必须在 shell 执行前批准命令，并自行承担已批准命令对系统和工作区的影响。
+Coding-mode repository tools only touch paths inside the workspace; `run_command` uses
+PowerShell on Windows and, under the default `request_review` policy, asks for human
+approval first. `turbo` only means the user deliberately chose that session permission
+mode. Workspace path checks and approval prompts are not an OS sandbox: there is no
+container, restricted token or Job Object isolation. You must approve a command before
+the shell runs it, and you accept the effect approved commands have on the system and the
+workspace.
 
-## 开源协议与第三方资源声明
+## License and third-party resources
 
-本项目自研代码采用 [MIT License](LICENSE) 开源。
+The project's own code is released under the [MIT License](LICENSE).
 
-随包的第三方运行库、Live2D 模型及角色相关资源**不适用**本项目的 MIT 协议，仍受各自原有协议与权利归属约束。`src/fireflyccw/live2d/ATTRIBUTION.md` 和 `src/fireflyccw/live2d/UPSTREAM-LICENSE` 是分发时必须保留的说明文件：
+Bundled third-party runtimes, Live2D models and character-related assets are **not**
+covered by that MIT license and remain under their own terms and ownership.
+`src/fireflyccw/live2d/ATTRIBUTION.md` and `src/fireflyccw/live2d/UPSTREAM-LICENSE` must
+be kept when redistributing:
 
-- `src/fireflyccw/live2d/assets/live2d/firefly/`（来自 `Scighost/Firefly`，上游署名 `bilibili@是依七哒`）：按上游说明仅限个人学习和技术研究用途，**禁止商业用途**。
-- `src/fireflyccw/live2d/assets/live2d/Core/live2dcubismcore.min.js`：适用 Live2D Proprietary Software License（专有软件许可），需遵守 Live2D 官方许可条款。
-- 角色设定与头像等流萤（Firefly）相关素材涉及二次创作内容，相关 IP 权利归原版权方所有，仅供学习与交流使用；如有侵权请联系移除。
-- PixiJS 与 `pixi-live2d-display` 保留各自的 MIT 声明。
-- PaperRefine 学术规则资料按 `src/fireflyccw/writing/academic/LICENSE.paper-refine` 中的 MIT 协议使用。
+- `src/fireflyccw/live2d/assets/live2d/firefly/` (from `Scighost/Firefly`, upstream
+  credit `bilibili@是依七哒`): per the upstream notice, personal study and technical
+  research only — **commercial use is prohibited**.
+- `src/fireflyccw/live2d/assets/live2d/Core/live2dcubismcore.min.js`: under the Live2D
+  Proprietary Software License; follow Live2D's official terms.
+- The character setting and avatar are fan-created content for Firefly; the IP belongs
+  to its rights holders and is for study and exchange only. Contact us for removal if
+  needed.
+- PixiJS and `pixi-live2d-display` keep their own MIT notices.
+- The PaperRefine academic-rule material is used under the MIT license in
+  `src/fireflyccw/writing/academic/LICENSE.paper-refine`.
 
-如果需要商业分发或替换角色资源，请先移除受限模型与角色素材并替换为拥有相应分发权限的资源；不要把当前仓库中的模型文件单独重新打包成通用素材包。
+For commercial distribution, or to swap the character assets, first remove the
+restricted models and character art and replace them with assets you may distribute; do
+not repackage the model files in this repository as a general-purpose asset pack.
 
-## 官方资料
+## Official documentation
 
-- Deep Agents：<https://docs.langchain.com/oss/python/deepagents/overview>
-- SDK 快速开始：<https://docs.langchain.com/oss/python/deepagents/quickstart>
-- 持久化执行：<https://docs.langchain.com/oss/python/langgraph/durable-execution>
-- Deep Agents 源码：<https://github.com/langchain-ai/deepagents>
+- Deep Agents: <https://docs.langchain.com/oss/python/deepagents/overview>
+- SDK quick start: <https://docs.langchain.com/oss/python/deepagents/quickstart>
+- Durable execution: <https://docs.langchain.com/oss/python/langgraph/durable-execution>
+- Deep Agents source: <https://github.com/langchain-ai/deepagents>
 
-部署记录见 `docs/DEPLOYMENT.md`。
-Live2D 来源与运行库说明见 `src/fireflyccw/live2d/ATTRIBUTION.md`。
+Deployment notes live in `docs/DEPLOYMENT.md`.
+Live2D sourcing and runtime notes live in `src/fireflyccw/live2d/ATTRIBUTION.md`.
