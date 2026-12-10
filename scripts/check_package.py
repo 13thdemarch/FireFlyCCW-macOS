@@ -36,7 +36,7 @@ def check_source(root: Path) -> list[str]:
     for relative in REQUIRED_PREFIXES:
         if not any((root / "src" / relative).glob("**/*")):
             errors.append(f"missing source directory: src/{relative}")
-    for relative in ("README.md", "docs/DEPLOYMENT.md"):
+    for relative in ("README.md", "README-CN.md", "docs/DEPLOYMENT.md"):
         path = root / relative
         if path.is_file():
             text = path.read_text(encoding="utf-8")
