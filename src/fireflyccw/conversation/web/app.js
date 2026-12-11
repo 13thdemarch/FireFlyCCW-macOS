@@ -3349,6 +3349,9 @@ function fitSelectToOptions(select) {
   select.style.width = `${Math.ceil(widest + chrome)}px`;
 }
 function fitPreferenceSelects(root = document) {
+  // field-sizing: content (Chromium 123+) already fits the control to its
+  // longest option; measuring is only needed where that property is missing.
+  if (window.CSS && CSS.supports("field-sizing", "content")) return;
   root.querySelectorAll(".preference-row select").forEach(fitSelectToOptions);
 }
 function openSettings(section = "general") {

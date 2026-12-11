@@ -63,11 +63,14 @@ def test_preference_select_sizes_to_its_longest_option() -> None:
     row = next(block for block in rules if block.lstrip().startswith(".preference-row {"))
     select = next(block for block in rules if block.lstrip().startswith(".preference-row select {"))
     assert "flex-wrap: wrap" in row
+    assert "field-sizing: content" in select
+    assert "width: auto" in select
     assert "min-width: 184px" in select
     assert "max-width: 100%" in select
 
     # CSS cannot size a select to its longest option, so app.js measures it.
     app_js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
     assert "function fitSelectToOptions(select)" in app_js
+    assert 'CSS.supports("field-sizing", "content")' in app_js
     assert 'querySelectorAll(".preference-row select")' in app_js
     assert 'fitPreferenceSelects($("settings-dialog"))' in app_js
