@@ -2627,7 +2627,16 @@ function applyTutorPayload(payload) {
 
 const TUTOR_MAX_CHARS = 20000;
 
+function updateTutorCounter() {
+  const counter = $("tutor-counter");
+  const prompt = $("tutor-prompt");
+  if (!counter || !prompt) return;
+  counter.textContent = `${prompt.value.length} / ${TUTOR_MAX_CHARS}`;
+  counter.classList.toggle("is-over", prompt.value.length > TUTOR_MAX_CHARS);
+}
+
 function markTutorDirty() {
+  updateTutorCounter();
   setTutorStatus(t("有未保存的修改"));
   if ($("tutor-save")) $("tutor-save").disabled = false;
 }
@@ -2661,7 +2670,16 @@ if ($("tutor-save")) $("tutor-save").onclick = () => {
 function loadTutorSettings() {
   if (!tutorBridge || typeof tutorBridge.load !== "function") return;
   if ($("tutor-save")) $("tutor-save").disabled = true;
-  tutorBridge.load(raw => applyTutorPayload(parseBridgePayload(raw)));
+  tutorBridge.load(raw => {
+    const payload = parseBridgePayload(raw, { ok: false, message: t("读取家教设定失败。") });
+    if (!payload || payload.ok === false) {
+      setTutorStatus((payload && payload.message) || t("读取家教设定失败。"), true);
+      if ($("tutor-save")) $("tutor-save").disabled = false;
+      return;
+    }
+    applyTutorPayload(payload);
+    updateTutorCounter();
+  });
 }
 const codeSettingControls = {
   "pref-code-default-mode": "code_default_mode",

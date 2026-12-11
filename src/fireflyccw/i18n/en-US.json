@@ -2364,6 +2364,7 @@
   "请选择有效的本地项目文件夹。": "Choose a valid local project folder.",
   "读写源码与受控测试": "Read/write source and controlled tests",
   "读取在线全文": "Read full text online",
+  "读取家教设定失败。": "Could not read the tutor instruction.",
   "读取小说设定集失败。": "Failed to read the story bible.",
   "读取文件": "Read file",
   "读取文档": "Read document",

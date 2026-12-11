@@ -1,3 +1,5 @@
+import hashlib
+
 import pytest
 
 from fireflyccw import i18n, runtime, screen_companion
@@ -33,10 +35,18 @@ def test_chat_prompt_has_no_block_when_disabled(tmp_path, monkeypatch):
     assert "【Tutor Mode】" not in runtime._prompts()["chat"]
 
 
+CHAT_PERSONA_SHA256 = "071d445633c5ba6b95696f0dd61e5a25841c4f4bb1fe23b68e9d7af9d22e0f36"
+
+
 def test_persona_and_boundaries_still_lead(tmp_path, monkeypatch):
+    core = build_chat_persona_core()
+    # Pin the core itself, otherwise the prefix check only proves nothing was prepended.
+    assert hashlib.sha256(core.encode()).hexdigest() == CHAT_PERSONA_SHA256
     _enable(tmp_path, monkeypatch)
     chat = runtime._prompts()["chat"]
-    assert chat.startswith(build_chat_persona_core())
+    assert chat.startswith(core)
+    assert "【Tutor Mode】" in chat[len(core):]
+    assert chat.rstrip().endswith("用户设定：教中文")
 
 
 def test_screen_companion_prompt_is_unchanged(tmp_path, monkeypatch):

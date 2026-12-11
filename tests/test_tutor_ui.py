@@ -18,6 +18,15 @@ def test_app_js_loads_and_saves_tutor_settings():
     assert "tutorBridge.save(" in js
 
 
+def test_tutor_editor_shows_a_counter_and_reports_a_failed_load():
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    assert 'id="tutor-counter"' in html
+    js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    assert "updateTutorCounter()" in js
+    load = js.split("function loadTutorSettings() {", 1)[1].split("\n}", 1)[0]
+    assert "读取家教设定失败。" in load
+
+
 def test_tutor_prompt_is_not_silently_truncated_by_the_textarea():
     html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
     section = html.split('id="chat-settings"', 1)[1]

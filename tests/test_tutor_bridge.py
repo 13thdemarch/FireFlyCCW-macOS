@@ -1,4 +1,7 @@
 import json
+import os
+
+import pytest
 
 from fireflyccw.tutor.bridge import TutorBridge
 from fireflyccw.tutor.store import MAX_PROMPT_CHARS, TutorSettings, load_settings, save_settings
@@ -50,5 +53,19 @@ def test_save_reports_a_missing_directory_as_an_error(tmp_path):
     blocked.write_text("not a directory", encoding="utf-8")
     bridge = TutorBridge(None, path=blocked / "tutor-settings.json")
     payload = json.loads(bridge.save(True, "hi"))
+    assert payload["ok"] is False
+    assert payload["message"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+def test_save_reports_an_unwritable_directory_as_an_error(tmp_path):
+    blocked = tmp_path / "blocked"
+    blocked.mkdir()
+    blocked.chmod(0o500)
+    try:
+        bridge = TutorBridge(None, path=blocked / "tutor-settings.json")
+        payload = json.loads(bridge.save(True, "hi"))
+    finally:
+        blocked.chmod(0o700)
     assert payload["ok"] is False
     assert payload["message"]
