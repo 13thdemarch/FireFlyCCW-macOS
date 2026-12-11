@@ -141,7 +141,7 @@ const searchQuotaState = {
   keenable: {status: "idle"},
   tavily: {status: "idle"},
 };
-let preferencesBridge, preferencesState = {start_mode: "chat", send_key: "enter"};
+let preferencesBridge, tutorBridge = null, preferencesState = {start_mode: "chat", send_key: "enter"};
 let updateManifest = null;
 let updateReleaseUrl = "";
 let updateCheckResult = null;
@@ -2671,9 +2671,10 @@ if ($("tutor-save")) $("tutor-save").onclick = () => {
     }
   });
 };
-if (tutorBridge && typeof tutorBridge.load === "function") {
+function loadTutorSettings() {
+  if (!tutorBridge || typeof tutorBridge.load !== "function") return;
   if ($("tutor-save")) $("tutor-save").disabled = true;
-  window.setTimeout(() => tutorBridge.load(raw => applyTutorPayload(parseBridgePayload(raw))), 0);
+  tutorBridge.load(raw => applyTutorPayload(parseBridgePayload(raw)));
 }
 const codeSettingControls = {
   "pref-code-default-mode": "code_default_mode",
@@ -3622,6 +3623,7 @@ new QWebChannel(qt.webChannelTransport, channel => {
   window.reviewUI.bind(channel.objects.review);
   window.workspaceUI?.bind(bridge, channel.objects.review);
   preferencesBridge.changed.connect(applyPreferences);
+  loadTutorSettings();
   preferencesBridge.updateProgress.connect(raw => {
     const payload = parseBridgePayload(raw, {});
     renderUpdateProgress(payload);
