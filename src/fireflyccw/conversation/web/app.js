@@ -3327,6 +3327,30 @@ function removeApiProfile(id) {
     settingsStatus(result.message, result.ok ? "success" : "error");
   });
 }
+function fitSelectToOptions(select) {
+  // A <select> sizes itself to its default intrinsic width and truncates long
+  // options; measuring the widest label keeps "Moderately natural (default)"
+  // readable without hard-coding a per-language width.
+  if (!select || !select.options.length) return;
+  const computed = getComputedStyle(select);
+  const measure = document.createElement("span");
+  measure.style.cssText =
+    "position:absolute;left:-9999px;top:0;visibility:hidden;white-space:pre;" +
+    `font-family:${computed.fontFamily};font-size:${computed.fontSize};` +
+    `font-weight:${computed.fontWeight};letter-spacing:${computed.letterSpacing}`;
+  document.body.appendChild(measure);
+  let widest = 0;
+  for (const option of select.options) {
+    measure.textContent = option.textContent || "";
+    widest = Math.max(widest, measure.getBoundingClientRect().width);
+  }
+  measure.remove();
+  const chrome = 46; // horizontal padding plus the disclosure arrow
+  select.style.width = `${Math.ceil(widest + chrome)}px`;
+}
+function fitPreferenceSelects(root = document) {
+  root.querySelectorAll(".preference-row select").forEach(fitSelectToOptions);
+}
 function openSettings(section = "general") {
   saveDraft();
   for (const mode of ["chat", "writing", "code"]) refreshArchived(mode);
@@ -3346,6 +3370,7 @@ function openSettings(section = "general") {
     preferencesBridge.snapshot(rawPreferences => {
       applyPreferences(rawPreferences);
       selectSettingsSection(section);
+      fitPreferenceSelects($("settings-dialog"));
       if (!$("settings-dialog").open) $("settings-dialog").showModal();
       focusSettingsTitle();
     });
@@ -3591,6 +3616,7 @@ new QWebChannel(qt.webChannelTransport, channel => {
       try {
         FlyI18n.setCatalog(JSON.parse(payload));
         FlyI18n.apply();
+        fitPreferenceSelects();
       } catch (error) {
         // An unreadable catalog keeps the Chinese source rather than blocking boot.
       } finally {

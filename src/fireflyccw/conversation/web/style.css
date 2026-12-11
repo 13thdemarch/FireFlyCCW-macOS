@@ -2489,6 +2489,7 @@ textarea::placeholder { color: var(--muted); }
   align-items: center;
   justify-content: space-between;
   gap: 20px;
+  flex-wrap: wrap;
   padding: 16px 0;
   border-bottom: 1px solid var(--line);
 }
@@ -2498,7 +2499,12 @@ textarea::placeholder { color: var(--muted); }
 .preference-row p { font-size: var(--small); color: var(--muted); margin: 4px 0 0; line-height: 1.55; }
 .preference-row select {
   flex-shrink: 0;
-  width: 184px;
+  /* A fixed 184 px truncated English labels such as "Moderately natural
+     (default)". Chromium resolves max-content to a select's default width, so
+     app.js measures the widest option and sets the width inline; these bounds
+     only keep the result inside a narrow drawer. */
+  min-width: 184px;
+  max-width: 100%;
   padding: 8px 11px;
   border: 1px solid var(--line-strong);
   border-radius: 9px;
