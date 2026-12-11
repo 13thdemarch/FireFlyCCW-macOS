@@ -1050,6 +1050,19 @@
       </footer>
     </section>
     <section id="chat-settings" class="settings-panel" hidden>
+      <div class="preference-row tutor-switch-row">
+        <div><label for="tutor-enabled">家教模式</label><p>打开后，涉及语言学习的话题会按你写的设定来辅导；其他话题照常以流萤的身份聊天。</p></div>
+        <label class="memory-switch"><input id="tutor-enabled" type="checkbox">启用</label>
+      </div>
+      <div class="tutor-editor">
+        <label for="tutor-prompt">家教设定</label>
+        <p>用任何语言写下你的要求，例如：你是我的中文老师，请纠正我的语法，用越南语解释。</p>
+        <textarea id="tutor-prompt" rows="6" maxlength="20000" placeholder="例如：你是我的中文老师，请纠正我的语法……" data-i18n-placeholder></textarea>
+        <div class="tutor-actions">
+          <span id="tutor-status" class="tutor-status"></span>
+          <button id="tutor-save" type="button" class="primary-button">保存</button>
+        </div>
+      </div>
       <div class="preference-row chat-expression-row">
         <div><label for="chat-expression-frequency">流萤发表情频率</label><p>控制流萤在聊天回复中使用 Emoji、颜文字与流萤贴图的频率，下一条消息即生效。</p></div>
         <select id="chat-expression-frequency">
