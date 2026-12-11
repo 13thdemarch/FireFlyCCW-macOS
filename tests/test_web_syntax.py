@@ -56,21 +56,21 @@ def test_memory_governance_row_wraps_instead_of_overflowing() -> None:
 
 
 def test_preference_select_sizes_to_its_longest_option() -> None:
-    """A fixed 184 px width cut English labels down to "Moderately natural (…)";
-    the setting rows must size selects to their widest option and wrap."""
+    """Settings rows use the custom .ff-select control; a fixed 184 px wrapper
+    cut English labels down to "Moderately natural (…)", so the wrapper must
+    hug its trigger and the row must wrap on narrow drawers."""
     css = (WEB_DIR / "style.css").read_text(encoding="utf-8")
     rules = [block for block in css.split("}") if block.strip()]
     row = next(block for block in rules if block.lstrip().startswith(".preference-row {"))
-    select = next(block for block in rules if block.lstrip().startswith(".preference-row select {"))
+    wrapper = next(
+        block for block in rules if block.lstrip().startswith(".preference-row .ff-select {")
+    )
+    trigger = next(
+        block for block in rules
+        if block.lstrip().startswith(".preference-row .ff-select-trigger {")
+    )
     assert "flex-wrap: wrap" in row
-    assert "field-sizing: content" in select
-    assert "width: auto" in select
-    assert "min-width: 184px" in select
-    assert "max-width: 100%" in select
-
-    # CSS cannot size a select to its longest option, so app.js measures it.
-    app_js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
-    assert "function fitSelectToOptions(select)" in app_js
-    assert 'CSS.supports("field-sizing", "content")' in app_js
-    assert 'querySelectorAll(".preference-row select")' in app_js
-    assert 'fitPreferenceSelects($("settings-dialog"))' in app_js
+    assert "width: max-content" in wrapper
+    assert "min-width: 184px" in wrapper
+    assert "max-width: 100%" in wrapper
+    assert "width: auto" in trigger
