@@ -2505,6 +2505,33 @@ textarea::placeholder { color: var(--muted); }
   font-size: var(--small);
 }
 .preference-row .secondary-button { flex-shrink: 0; }
+.tutor-switch-row { border-bottom: 0; padding-bottom: 4px; }
+.tutor-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.tutor-editor label { font-size: var(--small); font-weight: 600; color: var(--ink); }
+.tutor-editor p { font-size: var(--small); color: var(--muted); margin: 0 0 4px; line-height: 1.55; }
+.tutor-editor textarea {
+  width: 100%;
+  min-height: 96px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--small);
+  line-height: 1.6;
+}
+.tutor-editor textarea:focus { outline: none; border-color: var(--accent); }
+.tutor-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.tutor-status { font-size: var(--small); color: var(--muted); margin-right: auto; }
+.tutor-status.is-error { color: var(--danger, #e5484d); }
 .avatar-model-row { align-items: flex-start; }
 .avatar-model-row .preference-label { display: block; }
 .avatar-model-row p { max-width: 430px; }

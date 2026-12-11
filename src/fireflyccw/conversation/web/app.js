@@ -2607,6 +2607,51 @@ if ($("chat-expression-frequency")) {
   $("chat-expression-frequency").onchange = () =>
     preferencesBridge.setValue("chat_expression_frequency", $("chat-expression-frequency").value, preferenceResult);
 }
+
+function setTutorStatus(text, isError = false) {
+  const status = $("tutor-status");
+  if (!status) return;
+  status.textContent = text || "";
+  status.classList.toggle("is-error", Boolean(isError));
+}
+
+function applyTutorPayload(payload) {
+  if (!payload) return false;
+  if ($("tutor-enabled")) $("tutor-enabled").checked = Boolean(payload.enabled);
+  if ($("tutor-prompt") && typeof payload.prompt === "string") {
+    $("tutor-prompt").value = payload.prompt;
+  }
+  setTutorStatus(payload.message || "", payload.ok === false);
+  return payload.ok !== false;
+}
+
+function markTutorDirty() {
+  setTutorStatus(t("有未保存的修改"));
+  if ($("tutor-save")) $("tutor-save").disabled = false;
+}
+
+if ($("tutor-enabled")) $("tutor-enabled").onchange = markTutorDirty;
+if ($("tutor-prompt")) $("tutor-prompt").oninput = markTutorDirty;
+if ($("tutor-save")) $("tutor-save").onclick = () => {
+  if (!tutorBridge || typeof tutorBridge.save !== "function") return;
+  const enabled = Boolean($("tutor-enabled")?.checked);
+  const prompt = $("tutor-prompt")?.value || "";
+  $("tutor-save").disabled = true;
+  tutorBridge.save(enabled, prompt, raw => {
+    const payload = parseBridgePayload(raw, { ok: false, message: t("保存家教设定失败。") });
+    const saved = applyTutorPayload(payload);
+    if (saved) {
+      setTutorStatus(t("家教设定已保存"));
+      $("tutor-save").disabled = true;
+    } else {
+      $("tutor-save").disabled = false;
+    }
+  });
+};
+if (tutorBridge && typeof tutorBridge.load === "function") {
+  if ($("tutor-save")) $("tutor-save").disabled = true;
+  window.setTimeout(() => tutorBridge.load(raw => applyTutorPayload(parseBridgePayload(raw))), 0);
+}
 const codeSettingControls = {
   "pref-code-default-mode": "code_default_mode",
   "pref-code-permission-mode": "code_permission_mode",
