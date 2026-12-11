@@ -18,8 +18,22 @@ def test_app_js_loads_and_saves_tutor_settings():
     assert "tutorBridge.save(" in js
 
 
-def test_tutor_prompt_is_length_capped_in_the_ui():
+def test_tutor_prompt_is_not_silently_truncated_by_the_textarea():
     html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
     section = html.split('id="chat-settings"', 1)[1]
     textarea = section.split('id="tutor-prompt"', 1)[1].split("</textarea>", 1)[0]
-    assert 'maxlength="20000"' in textarea
+    # A maxlength would cut an over-long paste without telling the user.
+    assert "maxlength" not in textarea
+
+
+def test_tutor_save_rejects_an_over_long_prompt_in_the_ui():
+    js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    from fireflyccw.tutor.store import MAX_PROMPT_CHARS
+
+    assert f"TUTOR_MAX_CHARS = {MAX_PROMPT_CHARS}" in js
+    handler = js.split("tutorBridge.save(enabled, prompt, raw => {", 1)[1].split("  });", 1)[0]
+    assert "prompt.length > TUTOR_MAX_CHARS" in js
+    # A rejected save must leave the editor alone and only report the error.
+    failure = handler.split("payload.ok === false", 1)[1].split("return;", 1)[0]
+    assert "applyTutorPayload" not in failure
+    assert "setTutorStatus(" in failure

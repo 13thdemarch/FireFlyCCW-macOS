@@ -28,3 +28,27 @@ def test_save_rejects_overlong_prompt(tmp_path):
 def test_save_rejects_non_bool_flag(tmp_path):
     bridge = TutorBridge(None, path=tmp_path / "t.json")
     assert json.loads(bridge.save("yes", "x"))["ok"] is False
+
+
+def test_overlong_message_follows_the_ui_language(tmp_path):
+    from fireflyccw import i18n
+
+    i18n.set_language("en-US")
+    try:
+        bridge = TutorBridge(None, path=tmp_path / "t.json")
+        payload = json.loads(bridge.save(True, "x" * (MAX_PROMPT_CHARS + 1)))
+    finally:
+        i18n.set_language("zh-CN")
+    assert payload["ok"] is False
+    assert payload["message"] == (
+        "The tutor instruction may be at most 20000 characters."
+    )
+
+
+def test_save_reports_a_missing_directory_as_an_error(tmp_path):
+    blocked = tmp_path / "blocked"
+    blocked.write_text("not a directory", encoding="utf-8")
+    bridge = TutorBridge(None, path=blocked / "tutor-settings.json")
+    payload = json.loads(bridge.save(True, "hi"))
+    assert payload["ok"] is False
+    assert payload["message"]

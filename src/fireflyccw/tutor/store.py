@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Mapping
 
 from ..api_profiles import data_paths
+from ..i18n import tr
 
 MAX_PROMPT_CHARS = 20000
 
@@ -45,12 +46,14 @@ def save_settings(settings: TutorSettings, path: Path | None = None) -> None:
     """Write the settings, refusing a prompt longer than ``MAX_PROMPT_CHARS``."""
     if len(settings.prompt) > MAX_PROMPT_CHARS:
         raise ValueError(
-            f"tutor prompt is longer than {MAX_PROMPT_CHARS} characters"
+            tr("家教设定最多 {limit} 个字符。", limit=MAX_PROMPT_CHARS)
         )
     target = Path(path) if path is not None else store_path()
     target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix(target.suffix + ".tmp")
     payload = {"enabled": bool(settings.enabled), "prompt": settings.prompt}
-    target.write_text(
+    temporary.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+    os.replace(temporary, target)

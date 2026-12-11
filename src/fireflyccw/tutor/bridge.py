@@ -7,6 +7,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Slot
 
+from ..i18n import tr
+
 from .store import load_settings, save_settings, store_path, TutorSettings
 
 
@@ -40,7 +42,7 @@ class TutorBridge(QObject):
             return self._payload(
                 ok=False,
                 settings=current,
-                message="enabled must be a boolean",
+                message=tr("家教设定保存参数无效。"),
             )
         settings = TutorSettings(enabled=enabled, prompt=str(prompt or ""))
         try:

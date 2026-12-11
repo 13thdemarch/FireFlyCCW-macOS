@@ -26,6 +26,14 @@ ENGLISH_REASONING = (
 
 
 @pytest.fixture(autouse=True)
+def _no_tutor_settings(tmp_path, monkeypatch):
+    """The golden prompt hashes must not depend on a user's tutor settings."""
+    from fireflyccw.tutor import prompt as tutor_prompt
+
+    monkeypatch.setattr(tutor_prompt, "TUTOR_SETTINGS_PATH", tmp_path / "absent.json")
+
+
+@pytest.fixture(autouse=True)
 def _isolate_language():
     saved = i18n._language
     saved_catalog = i18n._catalog
