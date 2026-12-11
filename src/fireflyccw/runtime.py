@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .i18n import current_language, tr
+from .tutor.prompt import tutor_suffix
 
 import hashlib
 import json
@@ -147,6 +148,7 @@ def _prompts() -> dict[str, str]:
             "如需输出推理或思考过程，请优先使用中文。",
             "If you output reasoning or a thinking process, use English.",
         )
+        + tutor_suffix()
     ),
     "writing": (
         "你是 FireFlyCCW 写作模式中的专业学术写作助理，与聊天模式的人格独立。"
