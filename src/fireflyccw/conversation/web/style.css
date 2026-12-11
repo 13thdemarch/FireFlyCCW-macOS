@@ -2536,6 +2536,8 @@ textarea::placeholder { color: var(--muted); }
 .tutor-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
 .tutor-status { font-size: var(--small); color: var(--muted); margin-right: auto; }
 .tutor-status.is-error { color: var(--danger, #e5484d); }
+.tutor-counter { font-size: var(--small); color: var(--muted); font-variant-numeric: tabular-nums; }
+.tutor-counter.is-over { color: var(--danger, #e5484d); }
 .avatar-model-row { align-items: flex-start; }
 .avatar-model-row .preference-label { display: block; }
 .avatar-model-row p { max-width: 430px; }
