@@ -56,6 +56,7 @@ from fireflyccw.settings import (
     sanitize_error_detail,
 )
 from fireflyccw.preferences import PreferencesBridge
+from fireflyccw.tutor.bridge import TutorBridge
 from fireflyccw.review.bridge import ReviewBridge, summarize_review
 from fireflyccw.context import ContextCompactionError, compact_context, read_context
 from fireflyccw.thinking import (
@@ -2674,6 +2675,8 @@ class ConversationWindow(QMainWindow):
         self.channel.registerObject("bridge", self.bridge)
         self.channel.registerObject("settings", self.settings)
         self.channel.registerObject("preferences", self.preferences)
+        self.tutor = TutorBridge(self, path=root / "tutor-settings.json")
+        self.channel.registerObject("tutor", self.tutor)
         self.usage = UsageBridge(self, root=root)
         self.bridge.usage_bridge = self.usage
         self.channel.registerObject("usage", self.usage)

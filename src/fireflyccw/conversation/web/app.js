@@ -3541,6 +3541,7 @@ new QWebChannel(qt.webChannelTransport, channel => {
   bindArchivedToolbars();
   settingsBridge = channel.objects.settings;
   preferencesBridge = channel.objects.preferences;
+  tutorBridge = channel.objects.tutor;
   window.FireflyMemory?.init(channel.objects.memory, bridge);
   window.FireflyCode?.bindMemory?.(channel.objects.memory);
   window.FireflyReading?.init(channel.objects.reading, bridge);
