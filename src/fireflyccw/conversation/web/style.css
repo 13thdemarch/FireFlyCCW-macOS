@@ -2509,7 +2509,9 @@ textarea::placeholder { color: var(--muted); }
   font-size: var(--small);
 }
 .preference-row .secondary-button { flex-shrink: 0; }
-.tutor-switch-row { border-bottom: 0; padding-bottom: 4px; }
+/* First block of the panel: no extra top padding, so it sits at the same
+   distance from the dialog header as the other tabs. */
+#chat-settings > .tutor-switch-row { border-bottom: 0; padding-top: 0; padding-bottom: 4px; }
 .tutor-editor {
   display: flex;
   flex-direction: column;
