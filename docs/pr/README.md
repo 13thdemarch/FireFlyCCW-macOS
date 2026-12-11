@@ -1,11 +1,12 @@
 # Upstream PR handoff
 
-Two branches are ready to publish against `whereareme/FireFlyCCW`:
+Three branches are ready to publish against `whereareme/FireFlyCCW`:
 
 | Branch | Tip | Base | PR text |
 | --- | --- | --- | --- |
 | `pr/macos-support` | `906c13a` | `v0.2.0` (`8873974`) | [`macos-support.md`](macos-support.md) |
 | `pr/english-ui` | `f452073` | `pr/macos-support` (`906c13a`) | [`english-ui.md`](english-ui.md) |
+| `pr/tutor-mode` | `e1bd949` | `pr/english-ui` (`f452073`) | [`tutor-mode.md`](tutor-mode.md) |
 
 Both branches were rebuilt from the upstream tag, not from the fork's `main`, so they exclude the fork's
 updater feed, the local merge of `v0.1.3`, the `.gitignore` chore and `.superpowers/`. The macOS branch is
@@ -23,6 +24,7 @@ The branches live in this checkout only. From the repository root:
 # origin is the fork (SSH); push both branches there first.
 git push -u origin pr/macos-support
 git push -u origin pr/english-ui
+git push -u origin pr/tutor-mode
 ```
 
 `origin` must point at the fork (`git remote -v`). Never push to `upstream`; the PR is opened from the fork's
