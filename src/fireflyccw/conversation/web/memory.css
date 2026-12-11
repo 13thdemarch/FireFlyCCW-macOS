@@ -38,9 +38,10 @@ body.memory-zoom #settings-dialog{width:min(1180px,calc(100vw - 28px));height:mi
 .chat-memory-control-row{display:flex;align-items:center;gap:7px;min-width:0}
 .chat-memory-recall-row input[type=search]{flex:1 1 auto;min-width:0}
 .chat-memory-recall-row select,.chat-memory-recall-row .ff-select{flex:0 0 116px;width:116px}
-.chat-memory-governance-row{justify-content:space-between}
+.chat-memory-governance-row{justify-content:space-between;flex-wrap:wrap;row-gap:6px}
 .chat-memory-view-controls,.chat-memory-action-group{display:flex;align-items:center;gap:5px;min-width:0}
-.chat-memory-action-group{flex-wrap:nowrap}
+.chat-memory-view-controls{flex:0 0 auto}
+.chat-memory-action-group{flex:1 1 auto;flex-wrap:wrap;justify-content:flex-end;row-gap:6px}
 .chat-memory-controls button{padding:4px 7px;white-space:nowrap}
 .chat-memory-layout{height:390px}
 .chat-memory-canvas-column{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;gap:6px}

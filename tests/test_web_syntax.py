@@ -41,3 +41,15 @@ def test_body_font_prefers_a_latin_system_face_over_cjk_only_families() -> None:
     assert any(name in stack for name in latin)
     assert all(stack.index(name) < min(stack.index(cjk_name) for cjk_name in cjk if cjk_name in stack)
                for name in latin if name in stack)
+
+
+def test_memory_governance_row_wraps_instead_of_overflowing() -> None:
+    """The Chat-mode memory governance row holds six actions; at the settings
+    drawer width English labels are longer than Chinese, so both the row and the
+    action group must wrap instead of spilling past the panel edge."""
+    css = (WEB_DIR / "memory.css").read_text(encoding="utf-8")
+    rules = [block for block in css.split("}") if block.strip()]
+    governance = next(block for block in rules if block.lstrip().startswith(".chat-memory-governance-row{"))
+    actions = next(block for block in rules if block.lstrip().startswith(".chat-memory-action-group{"))
+    assert "flex-wrap:wrap" in governance
+    assert "flex-wrap:wrap" in actions
