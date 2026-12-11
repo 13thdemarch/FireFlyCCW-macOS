@@ -5,9 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..i18n import tr
-from .store import load_settings, store_path
+from .store import load_settings
 
-TUTOR_SETTINGS_PATH: Path = store_path()
+# Only an override for tests; the real path is resolved per call so that
+# ``--data-dir`` and ``FIREFLY_DATA_DIR`` loaded after import still apply.
+TUTOR_SETTINGS_PATH: Path | None = None
 
 _HEADER = "【Tutor Mode】"
 

@@ -1057,10 +1057,10 @@
       <div class="tutor-editor">
         <label for="tutor-prompt">家教设定</label>
         <p>用任何语言写下你的要求，例如：你是我的中文老师，请纠正我的语法，用越南语解释。</p>
-        <textarea id="tutor-prompt" rows="6" maxlength="20000" placeholder="例如：你是我的中文老师，请纠正我的语法……" data-i18n-placeholder></textarea>
+        <textarea id="tutor-prompt" rows="6" placeholder="例如：你是我的中文老师，请纠正我的语法……" data-i18n-placeholder></textarea>
         <div class="tutor-actions">
-          <span id="tutor-status" class="tutor-status"></span>
-          <button id="tutor-save" type="button" class="primary-button">保存</button>
+          <span id="tutor-status" class="tutor-status" role="status" aria-live="polite"></span>
+          <button id="tutor-save" type="button" class="primary-button" disabled>保存</button>
         </div>
       </div>
       <div class="preference-row chat-expression-row">

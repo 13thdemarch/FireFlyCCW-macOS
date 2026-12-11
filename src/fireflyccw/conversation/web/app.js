@@ -2625,6 +2625,8 @@ function applyTutorPayload(payload) {
   return payload.ok !== false;
 }
 
+const TUTOR_MAX_CHARS = 20000;
+
 function markTutorDirty() {
   setTutorStatus(t("有未保存的修改"));
   if ($("tutor-save")) $("tutor-save").disabled = false;
@@ -2637,15 +2639,23 @@ if ($("tutor-save")) $("tutor-save").onclick = () => {
   const enabled = Boolean($("tutor-enabled")?.checked);
   const prompt = $("tutor-prompt")?.value || "";
   $("tutor-save").disabled = true;
+  if (prompt.length > TUTOR_MAX_CHARS) {
+    const tooLong = t("家教设定最多 {limit} 个字符。", { limit: String(TUTOR_MAX_CHARS) });
+    setTutorStatus(tooLong, true);
+    $("tutor-save").disabled = false;
+    return;
+  }
   tutorBridge.save(enabled, prompt, raw => {
     const payload = parseBridgePayload(raw, { ok: false, message: t("保存家教设定失败。") });
-    const saved = applyTutorPayload(payload);
-    if (saved) {
-      setTutorStatus(t("家教设定已保存"));
-      $("tutor-save").disabled = true;
-    } else {
+    if (!payload || payload.ok === false) {
+      // A rejected save must never replace what the user typed.
+      setTutorStatus((payload && payload.message) || t("保存家教设定失败。"), true);
       $("tutor-save").disabled = false;
+      return;
     }
+    applyTutorPayload(payload);
+    setTutorStatus(t("家教设定已保存"));
+    $("tutor-save").disabled = true;
   });
 };
 function loadTutorSettings() {
