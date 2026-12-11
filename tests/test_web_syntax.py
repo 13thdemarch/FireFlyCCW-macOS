@@ -74,3 +74,23 @@ def test_preference_select_sizes_to_its_longest_option() -> None:
     assert "min-width: 184px" in wrapper
     assert "max-width: 100%" in wrapper
     assert "width: auto" in trigger
+
+
+def test_memory_governance_row_fits_its_six_buttons_on_one_line() -> None:
+    """At the settings drawer width the six governance buttons are 584 px with
+    6 px side padding and a 4 px gap; at 7 px and 5 px they measured 601 px
+    against a 589 px group, so "Full screen" dropped onto a lonely second row."""
+    css = (WEB_DIR / "memory.css").read_text(encoding="utf-8")
+    rules = [block for block in css.split("}") if block.strip()]
+    group = next(
+        block for block in rules
+        if block.lstrip().startswith(".chat-memory-view-controls,.chat-memory-action-group{")
+    )
+    compact = " ".join(css.split())
+    actions = next(
+        block for block in rules
+        if block.lstrip().startswith(".chat-memory-action-group{")
+    )
+    assert "gap:4px" in group
+    assert "flex-wrap:wrap" in actions
+    assert ".chat-memory-controls button{padding:4px 6px;white-space:nowrap}" in compact
